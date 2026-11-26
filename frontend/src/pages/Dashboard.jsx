@@ -209,7 +209,8 @@ export default function Dashboard() {
   // cartao: cada uma vira um pagamento proprio.
   const payableInvoices = useMemo(() => nextInvoices
     .filter((invoice) => invoice.payable)
-    .map(({ card_id, invoice_month, invoice_year, total }) => ({ card_id, invoice_month, invoice_year, total })), [nextInvoices])
+    // O total do pagamento: o credito de uma fatura anterior abate (payment_total).
+    .map(({ card_id, invoice_month, invoice_year, total, payment_total }) => ({ card_id, invoice_month, invoice_year, total: payment_total ?? total })), [nextInvoices])
 
   const payableTotal = payableInvoices.reduce((acc, invoice) => acc + invoice.total, 0)
 
