@@ -149,6 +149,9 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
     tax_inputs = ("proceeds_type", "amount_per_unit", "eligible_quantity", "gross_amount")
     if proceeds_type == INTEREST_TYPE:
         tax_inputs += ("payment_date", "asset_id")
+    # O do JCP, com a data com (15% ate 2025, 17,5% depois) e o tipo no metadata.
+    if proceeds_type == "JCP":
+        tax_inputs += ("record_date", "metadata")
     should_recalculate_tax = (
         not tax_was_provided
         and (
