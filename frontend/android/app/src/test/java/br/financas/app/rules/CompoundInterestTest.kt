@@ -14,6 +14,7 @@ import br.financas.app.rules.CompoundInterest.compoundSchedule
 import br.financas.app.rules.CompoundInterest.durationText
 import br.financas.app.rules.CompoundInterest.futureValue
 import br.financas.app.rules.CompoundInterest.monthlyFromAnnual
+import br.financas.app.rules.CompoundInterest.parseAmount
 import br.financas.app.rules.CompoundInterest.parseNumber
 import br.financas.app.rules.CompoundInterest.periodLabel
 import br.financas.app.rules.CompoundInterest.readForm
@@ -44,6 +45,21 @@ class CompoundInterestTest {
         assertEquals(0.5, parseNumber("0,5")!!, 0.0)
         assertNull(parseNumber(""))
         assertNull(parseNumber("abc"))
+    }
+
+    // node: 'amounts are typed in reais: 10.000 is ten thousand'
+    @Test
+    fun amountsAreTypedInReais() {
+        assertEquals(10000.0, parseAmount("10.000")!!, 0.0)
+        assertEquals(1234.56, parseAmount("1.234,56")!!, 0.0)
+        assertEquals(1234.56, parseAmount("1234.56")!!, 0.0)
+        assertEquals(0.5, parseAmount("0,5")!!, 0.0)
+        assertEquals(-1.0, parseAmount("-1")!!, 0.0)
+        assertNull(parseAmount(""))
+        assertNull(parseAmount("abc"))
+        val input = ok(readForm(DEFAULT_FORM.copy(initial = "10.000", monthly = "1.500")))
+        assertEquals(10000.0, input.initial, 0.0)
+        assertEquals(1500.0, input.monthly, 0.0)
     }
 
     // node: 'annual and monthly rates are equivalent, never proportional'

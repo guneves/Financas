@@ -10,6 +10,8 @@
 // conversao de services/goals.py (monthly_rate) —, nunca pela proporcional ia/12.
 // A inflacao entra pela relacao de Fisher: (1+real) = (1+nominal)/(1+inflacao).
 
+import { parseMoneyInput } from './monthlyPlan.js'
+
 export const MAX_MONTHS = 1200 // 100 anos
 export const MAX_RATE_PERCENT = 1000
 
@@ -34,6 +36,18 @@ export function parseNumber(value) {
   return Number.isFinite(number) ? number : null
 }
 
+// Um valor em reais (Valor inicial, Aporte mensal): parseMoneyInput, como todo
+// valor digitado no app — "10.000" e dez mil, nao 10 (parseNumber le o ponto
+// sem virgula como decimal, certo para taxa e periodo). Um "-" na frente vale
+// (readForm recusa o negativo); vazio ou ilegivel e null.
+export function parseAmount(value) {
+  const text = String(value ?? '').trim()
+  const negative = text.startsWith('-')
+  const amount = parseMoneyInput(negative ? text.slice(1) : text)
+  if (amount === null || !Number.isFinite(amount)) return null
+  return negative ? -amount : amount
+}
+
 export function monthlyFromAnnual(annualPercent) {
   return ((1 + annualPercent / 100) ** (1 / 12) - 1) * 100
 }
@@ -49,8 +63,8 @@ export function realAnnualRate(annualPercent, inflationPercent) {
 
 // O formulario em numeros, ou { error } com o texto para a tela.
 export function readForm(form) {
-  const initial = parseNumber(form.initial) ?? 0
-  const monthly = parseNumber(form.monthly) ?? 0
+  const initial = parseAmount(form.initial) ?? 0
+  const monthly = parseAmount(form.monthly) ?? 0
   const rate = parseNumber(form.rate) ?? 0
   const period = parseNumber(form.period)
   const inflation = parseNumber(form.inflation)

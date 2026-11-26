@@ -240,6 +240,23 @@ def test_manual_jcp_uses_the_rate_of_its_record_date(client, auth, source):
         assert response.get_json()["tax_amount"] == expected
 
 
+def test_moving_a_jcp_record_date_into_2026_takes_the_new_rate(client, auth, source):
+    # A aliquota do JCP e a da data com: mudar so a data com de 2025 para 2026
+    # (sem mandar o IR) deixava os 15% de antes.
+    asset_id = trade(client, auth, "BBAS3", 100, 20.0, "2025-01-02")["asset_id"]
+    created = client.post("/api/investment-proceeds", headers=auth, json={
+        "asset_id": asset_id, "proceeds_type": "JCP",
+        "record_date": "2025-12-01", "payment_date": "2026-03-10", "amount_per_unit": 1.0,
+    }).get_json()
+    assert created["tax_amount"] == 15.0
+    response = client.patch(f"/api/investment-proceeds/{created['id']}", headers=auth, json={
+        "record_date": "2026-01-05",
+    })
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()["tax_amount"] == 17.5
+    assert response.get_json()["net_amount"] == 82.5
+
+
 def test_renamed_ticker_is_asked_by_its_new_code(monkeypatch):
     asked = []
 

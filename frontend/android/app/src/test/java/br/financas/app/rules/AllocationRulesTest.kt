@@ -32,6 +32,12 @@ class AllocationRulesTest {
         assertEquals(BigDecimal.ZERO, AllocationRules.contribution(""))
         assertEquals(BigDecimal.ZERO, AllocationRules.contribution("abc"))
         assertEquals(BigDecimal.ZERO, AllocationRules.contribution("-10"))
+        // O valor em reais como se escreve no Brasil (parseMoneyInput): "1.500" e mil e quinhentos.
+        assertEquals(money("1500"), AllocationRules.contribution("1.500"))
+        assertEquals(money("1234.56"), AllocationRules.contribution("1.234,56"))
+        assertEquals(money("1234.56"), AllocationRules.contribution("R$ 1.234,56"))
+        assertEquals(money("0.5"), AllocationRules.contribution("0.500"))
+        assertEquals(BigDecimal.ZERO, AllocationRules.contribution("1.2.3"))
     }
 
     @Test

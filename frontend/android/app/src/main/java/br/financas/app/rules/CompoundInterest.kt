@@ -5,6 +5,8 @@
 package br.financas.app.rules
 
 import br.financas.app.core.Js
+import br.financas.app.core.MoneyInput
+import br.financas.app.core.parseMoneyInput
 import kotlin.math.floor
 import kotlin.math.pow
 
@@ -100,6 +102,20 @@ object CompoundInterest {
         return Js.number(normalized)?.takeIf { it.isFinite() }
     }
 
+    /**
+     * Um valor em reais (Valor inicial, Aporte mensal): parseMoneyInput, como todo valor digitado
+     * no app — "10.000" e dez mil, nao 10 (o [parseNumber] le o ponto sem virgula como decimal,
+     * certo para taxa e periodo). Um "-" na frente vale (a tela recusa o negativo); vazio ou
+     * ilegivel e null.
+     */
+    fun parseAmount(value: String?): Double? {
+        val text = Js.trim(value ?: "")
+        val negative = text.startsWith("-")
+        val parsed = parseMoneyInput(if (negative) text.substring(1) else text) as? MoneyInput.Amount ?: return null
+        val number = parsed.value.toDouble()
+        return if (negative) -number else number
+    }
+
     fun monthlyFromAnnual(annualPercent: Double): Double = ((1 + annualPercent / 100).pow(1.0 / 12) - 1) * 100
 
     fun annualFromMonthly(monthlyPercent: Double): Double = ((1 + monthlyPercent / 100).pow(12) - 1) * 100
@@ -109,8 +125,8 @@ object CompoundInterest {
         ((1 + annualPercent / 100) / (1 + inflationPercent / 100) - 1) * 100
 
     fun readForm(form: Form): Reading {
-        val initial = parseNumber(form.initial) ?: 0.0
-        val monthly = parseNumber(form.monthly) ?: 0.0
+        val initial = parseAmount(form.initial) ?: 0.0
+        val monthly = parseAmount(form.monthly) ?: 0.0
         val rate = parseNumber(form.rate) ?: 0.0
         val period = parseNumber(form.period)
         val inflation = parseNumber(form.inflation)

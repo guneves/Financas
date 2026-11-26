@@ -31,6 +31,7 @@ import {
 import { toast } from '../lib/toast'
 import { formatCurrency, formatDateBR, formatPercent, formatUnitCurrency, getLocalDateString, monthLabel, shortMonthLabel } from '../lib/format'
 import { confirmAction } from '../lib/confirm'
+import { parseMoneyInput } from '../lib/monthlyPlan'
 import { MASKED_TEXT, usePrivateAxisFormatter, usePrivateFormatter, useValuesHidden } from '../lib/privacy'
 import ExportSheet from '../components/ExportSheet'
 import { syncProceeds, useProceedsSync } from '../lib/proceedsSync'
@@ -218,8 +219,10 @@ export default function Proventos() {
   const buildPayload = () => {
     const amountPerUnit = parseNumberInput(form.amount_per_unit)
     const eligibleQuantity = parseNumberInput(form.eligible_quantity)
-    const grossAmount = parseNumberInput(form.gross_amount)
-    const taxAmount = parseNumberInput(form.tax_amount)
+    // Valor bruto e IR sao reais: "1.500" e mil e quinhentos (parseMoneyInput,
+    // ProceedsForm.parseMoney no APK); por cota e quantidade seguem parseNumberInput.
+    const grossAmount = parseMoneyInput(form.gross_amount)
+    const taxAmount = parseMoneyInput(form.tax_amount)
 
     if (!form.asset_id) throw new Error('Selecione o ativo na lista.')
     const asset = assetsById.get(form.asset_id)

@@ -6,7 +6,9 @@
 // Puro: nada de Android nem de Compose, roda nos testes de JVM.
 package br.financas.app.rules
 
+import br.financas.app.core.MoneyInput
 import br.financas.app.core.formatPercent
+import br.financas.app.core.parseMoneyInput
 import java.math.BigDecimal
 
 object AllocationRules {
@@ -32,10 +34,13 @@ object AllocationRules {
         else -> Drift("${formatPercent(diff, 1, signed = true)} p.p.", diff.abs() >= DRIFT_WARNING)
     }
 
-    /** O "Quanto vai aportar?": Number(texto com virgula) || 0 — ilegivel ou vazio vale 0. */
+    /**
+     * O "Quanto vai aportar?", um valor em reais lido por parseMoneyInput ("1.500" = 1500,
+     * "1.234,56"); ilegivel, vazio ou nao positivo vale 0. Trocar so a virgula por ponto lia
+     * "1.500" como R$ 1,50 e "1.234,56" como nada.
+     */
     fun contribution(raw: String?): BigDecimal {
-        val text = (raw ?: "").trim().replaceFirst(',', '.')
-        val value = text.toBigDecimalOrNull() ?: return BigDecimal.ZERO
+        val value = (parseMoneyInput(raw) as? MoneyInput.Amount)?.value ?: return BigDecimal.ZERO
         return if (value.signum() > 0) value else BigDecimal.ZERO
     }
 
