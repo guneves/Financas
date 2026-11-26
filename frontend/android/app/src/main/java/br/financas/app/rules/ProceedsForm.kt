@@ -6,6 +6,8 @@
 package br.financas.app.rules
 
 import br.financas.app.core.Js
+import br.financas.app.core.MoneyInput
+import br.financas.app.core.parseMoneyInput
 import java.math.BigDecimal
 
 object ProceedsForm {
@@ -48,6 +50,17 @@ object ProceedsForm {
         return normalized.toBigDecimalOrNull()?.let { Number.Value(it) } ?: Number.Invalid
     }
 
+    /**
+     * Um valor em reais do formulario (valor bruto, IR): parseMoneyInput, como todo valor digitado
+     * no app — "1.500" e mil e quinhentos, nao R$ 1,50. Vazio = ausente; ilegivel = [Invalid].
+     * Valor por cota e quantidade continuam em [parse] (mais casas, o ponto e decimal).
+     */
+    fun parseMoney(raw: String?): Number = when (val parsed = parseMoneyInput(raw)) {
+        MoneyInput.Empty -> Number.Blank
+        MoneyInput.Invalid -> Number.Invalid
+        is MoneyInput.Amount -> Number.Value(parsed.value)
+    }
+
     private fun Number.valueOrNull(): BigDecimal? = (this as? Number.Value)?.value
 
     /**
@@ -58,8 +71,8 @@ object ProceedsForm {
     fun payload(form: Form, asset: ProceedsRules.Asset?, editing: Boolean): Map<String, Any?> {
         val amountPerUnit = parse(form.amountPerUnit)
         val eligibleQuantity = parse(form.eligibleQuantity)
-        val grossAmount = parse(form.grossAmount)
-        val taxAmount = parse(form.taxAmount)
+        val grossAmount = parseMoney(form.grossAmount)
+        val taxAmount = parseMoney(form.taxAmount)
         if (form.assetId.isEmpty()) throw FormError("Selecione o ativo na lista.")
         val taxField = ProceedsRules.proceedsTaxField(form.proceedsType)
         if (ProceedsRules.proceedsLayout(form.proceedsType, asset) == "FIXED") {

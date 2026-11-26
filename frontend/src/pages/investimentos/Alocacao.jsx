@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Scale, Sparkles, Target } from 'lucide-react'
 import { allocationApi } from '../../lib/dataApi'
 import { formatCurrency, formatPercent } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { usePrivateFormatter } from '../../lib/privacy'
 import { invalidateServerData, keepPreviousData, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
@@ -230,7 +231,10 @@ export default function Alocacao() {
   const [contributionInput, setContributionInput] = useState('')
   const [editing, setEditing] = useState(false)
   const [openClasses, setOpenClasses] = useState({})
-  const contribution = useDebouncedValue(Number(String(contributionInput).replace(',', '.')) || 0, 350)
+  // Um valor em reais (parseMoneyInput, AllocationRules.contribution no APK):
+  // "1.500" e mil e quinhentos; ilegivel, vazio ou nao positivo vale 0.
+  const typedContribution = parseMoneyInput(contributionInput)
+  const contribution = useDebouncedValue(Number.isFinite(typedContribution) && typedContribution > 0 ? typedContribution : 0, 350)
 
   const query = useQuery({
     queryKey: ['investimentos', 'alocacao', contribution],
