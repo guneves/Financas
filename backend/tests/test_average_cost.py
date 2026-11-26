@@ -265,3 +265,14 @@ def test_a_profitable_sale_does_not_drop_the_position_from_the_evolution(client,
     last = response.get_json()["evolution"][-1]
     assert last["valorAplicado"] == pytest.approx(400.0)
     assert last["patrimonioBruto"] == pytest.approx(40 * 30.0)
+
+
+def test_a_fractional_full_exit_leaves_no_ghost_position(client, auth):
+    # 0,1 + 0,2 - 0,3 em ponto flutuante sobra 5,55e-17: a venda de tudo (a
+    # validacao aceita, a tolerancia e 1e-6) deixava na Posicao uma linha de
+    # quantidade "0" com o resto do custo.
+    trade(client, auth, "OURO", 0.1, 300.0, "2025-01-10", asset_class="OTHER")
+    trade(client, auth, "OURO", 0.2, 330.0, "2025-02-10", asset_class="OTHER")
+    trade(client, auth, "OURO", -0.3, 400.0, "2025-03-10", asset_class="OTHER")
+    body = client.get("/api/investments/portfolio", headers=auth).get_json()
+    assert [item["ticker"] for item in body["assets"] if item["ticker"] == "OURO"] == []

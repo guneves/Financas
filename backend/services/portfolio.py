@@ -44,6 +44,12 @@ from applog import get_logger
 
 logger = get_logger(__name__)
 
+# Abaixo disto a quantidade e o resto do ponto flutuante de uma venda de tudo
+# (0,1 + 0,2 - 0,3 = 5,55e-17): a posicao esta zerada. A mesma tolerancia do
+# custo medio (apply_average_cost) e da validacao da venda.
+QUANTITY_EPSILON = 0.000001
+
+
 def asset_market_kind(asset_class, ticker):
     """ACAO, ETF, BDR ou FII de um ativo cotado, CRIPTO de um criptoativo; None nas demais.
 
@@ -176,7 +182,7 @@ def add_movement_to_positions(positions, investment):
 
 def position_is_open(position):
     """Posicao com quantidade e aplicado positivos (e titulo de renda fixa nao encerrado)."""
-    if position["quantity"] <= 0 or position["applied"] <= 0:
+    if position["quantity"] <= QUANTITY_EPSILON or position["applied"] <= 0:
         return False
     return not (position["class"] == "FIXED_INCOME" and fixed_income_title_closed(position["applied"]))
 
@@ -350,7 +356,7 @@ def open_asset_ids(investments):
         if asset_id:
             key = str(asset_id)
             quantities[key] = quantities.get(key, 0) + safe_float(inv.get("quantity"))
-    return {asset_id for asset_id, quantity in quantities.items() if quantity > 0.000001}
+    return {asset_id for asset_id, quantity in quantities.items() if quantity > QUANTITY_EPSILON}
 
 
 def unique_market_asset_targets(investments, open_ids=None):
@@ -728,7 +734,7 @@ def build_portfolio_snapshot(current_user_id):
     treasury_entries = []
 
     for data in grouped_assets.values():
-        if data["total_quantity"] <= 0:
+        if data["total_quantity"] <= QUANTITY_EPSILON:
             continue
         # Renda fixa toda resgatada continua com quantidade 1 e aplicado 0: encerrada.
         if data["class"] == "FIXED_INCOME" and fixed_income_title_closed(data["total_invested"]):
