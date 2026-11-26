@@ -472,3 +472,67 @@ class TestAutopay:
         # The other user's read pays nothing of ours: that happens on our read.
         rows = client.get("/api/cc-expenses", headers=other_user["headers"]).get_json()
         assert rows == []
+
+
+def create_dollar_account(client, auth, name="Wise", initial_balance=1000):
+    response = client.post(
+        "/api/accounts",
+        headers=auth,
+        json={"name": name, "type": "CHECKING", "currency": "USD", "initial_balance": initial_balance},
+    )
+    assert response.status_code == 201, response.get_data(as_text=True)
+    return response.get_json()
+
+
+class TestTheGlobalAccountPaysNoInvoice:
+    """A Conta global (047) e em dolar e nao paga fatura (dono 2026-10-27): uma
+    fatura de R$ 120 saindo dela tirava US$ 120 do saldo da Wise."""
+
+    def test_pay_invoice_refuses_it(self, client, auth, today):
+        wise = create_dollar_account(client, auth)
+        card = create_card(client, auth)
+        add_line(client, auth, card, 10, 2026, amount=120)
+        today.set(date(2026, 10, 5))
+
+        response = pay(client, auth, card, 10, 2026, account_id=wise["id"])
+
+        assert response.status_code == 400, response.get_data(as_text=True)
+        assert payments(client, auth) == []
+        assert balance(client, auth, wise["id"]) == 1000
+
+    @pytest.mark.parametrize("on_create", [True, False])
+    def test_it_is_not_an_autopay_account(self, client, auth, today, on_create):
+        wise = create_dollar_account(client, auth)
+        if on_create:
+            response = client.post(
+                "/api/credit-cards", headers=auth,
+                json={"name": "Cartao", "due_day": 10, "closing_day": 3, "autopay_account_id": wise["id"]},
+            )
+        else:
+            card = create_card(client, auth)
+            response = client.patch(
+                f"/api/credit-cards/{card['id']}", headers=auth, json={"autopay_account_id": wise["id"]},
+            )
+        assert response.status_code == 400, response.get_data(as_text=True)
+
+    def test_a_stored_one_never_debits_and_pay_falls_back_to_a_reais_account(self, client, auth, today):
+        # Um cartao gravado antes desta regra com a Wise no debito automatico.
+        wise = create_dollar_account(client, auth)
+        create_account(client, auth, name="Banco")
+        card = create_card(client, auth)
+        add_line(client, auth, card, 10, 2026, amount=120)
+        db = importlib.import_module("db")
+        with db.get_db() as conn:
+            conn.execute(
+                "UPDATE credit_cards SET autopay_account_id = ?, autopay_start_date = '2026-09-01' WHERE id = ?",
+                (wise["id"], card["id"]),
+            )
+
+        today.set(date(2026, 10, 10))
+        assert payments(client, auth) == []
+        assert balance(client, auth, wise["id"]) == 1000
+
+        response = pay(client, auth, card, 10, 2026)
+        assert response.status_code == 201, response.get_data(as_text=True)
+        assert response.get_json()["transaction"]["account_id"] != wise["id"]
+        assert balance(client, auth, wise["id"]) == 1000
