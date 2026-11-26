@@ -40,7 +40,7 @@ REMOVED com reason `orphan`, as deteccoes perdem o alvo. O pull conta em
 
 from datetime import timedelta
 
-from dates import parse_iso_date
+from dates import parse_iso_date, parse_iso_datetime
 from db import utc_timestamp
 from money import to_cents
 from services import global_account, inbox, invoices, open_finance_auto, open_finance_check, open_finance_inbox
@@ -132,11 +132,44 @@ def ripe(conn, current_user_id, row, today_text):
     return bool(after) and open_finance_auto.bank_refreshed_since(conn, current_user_id, f"{after}T23:59:59Z")
 
 
+def _bank_day(conn, current_user_id, of_account):
+    """O dia (local) do ultimo refresh do banco que a Pluggy conhece, ou None."""
+    row = conn.execute(
+        "SELECT pluggy_updated_at FROM open_finance_items WHERE id = ? AND user_id = ?",
+        (of_account["of_item_id"], current_user_id),
+    ).fetchone()
+    moment = parse_iso_datetime(row["pluggy_updated_at"]) if row else None
+    return moment.astimezone().date().isoformat() if moment else None
+
+
+def ahead_of_bank(conn, current_user_id, of_account, today_text):
+    """A conta tem um lancamento do app (ate hoje) do dia do refresh do banco em
+    diante que nenhuma transacao da Pluggy reclama: o saldo do banco pode ainda
+    nao conte-lo (o "esperando o banco" da Conferencia). Sem o refresh, True."""
+    bank_day = _bank_day(conn, current_user_id, of_account)
+    if not bank_day:
+        return True
+    rows = conn.execute(
+        """
+        SELECT id FROM transactions
+        WHERE user_id = ? AND (account_id = ? OR transfer_account_id = ?) AND date BETWEEN ? AND ?
+        """,
+        (current_user_id, of_account["account_id"], of_account["account_id"], bank_day, today_text),
+    ).fetchall()
+    return any(not inbox.pluggy_claimed(conn, current_user_id, "transactions", row["id"]) for row in rows)
+
+
 def account_difference(conn, current_user_id, of_account, today_text=None):
     """A diferenca banco - app da Conferencia, em centavos (ou None): o app ate
     hoje, como na tela. Com o saldo inteiro, um lancamento futuro digitado (um
-    boleto agendado de X) virava uma diferenca de +X, e a orfa de X, real, saia."""
+    boleto agendado de X) virava uma diferenca de +X, e a orfa de X, real, saia.
+
+    None tambem enquanto o app tem um lancamento que o banco ainda nao contou
+    (`ahead_of_bank()`): a compra avisada hoje, de X, fazia uma diferenca de +X,
+    e a orfa antiga de X, real e ja no saldo, saia. Na duvida, fica."""
     today_text = today_text or invoices.local_today().strftime("%Y-%m-%d")
+    if ahead_of_bank(conn, current_user_id, of_account, today_text):
+        return None
     balance_row = next(
         (row for row in account_balance_rows(conn, current_user_id) if row["id"] == of_account["account_id"]), None,
     )
