@@ -451,7 +451,7 @@ private fun CardRow(card: CreditCardDto, viewModel: AjustesViewModel) {
             Field(stringResource(R.string.ajustes_autopay)) {
                 SelectField(
                     value = card.autopayAccountId.orEmpty(),
-                    options = viewModel.activeAccounts.map { SelectOption(it.id, it.name) },
+                    options = viewModel.autopayAccounts.map { SelectOption(it.id, it.name) },
                     onSelect = { if (it != card.autopayAccountId.orEmpty()) viewModel.setAutopay(card, it) },
                     placeholder = stringResource(R.string.ajustes_autopay_off),
                 )
@@ -482,7 +482,7 @@ private fun CardFields(
         }
         if (withAutopay) {
             Field(stringResource(R.string.ajustes_autopay), hint = stringResource(R.string.ajustes_autopay_hint)) {
-                SelectField(form.autopayAccountId, viewModel.activeAccounts.map { SelectOption(it.id, it.name) }, { onChange(form.copy(autopayAccountId = it)) }, placeholder = stringResource(R.string.ajustes_autopay_off))
+                SelectField(form.autopayAccountId, viewModel.autopayAccounts.map { SelectOption(it.id, it.name) }, { onChange(form.copy(autopayAccountId = it)) }, placeholder = stringResource(R.string.ajustes_autopay_off))
             }
         }
     }

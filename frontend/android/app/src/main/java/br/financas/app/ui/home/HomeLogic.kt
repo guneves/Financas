@@ -142,7 +142,10 @@ object HomeLogic {
 
     /** As proximas faturas ja fechadas: so elas podem ser pagas, uma por cartao. */
     fun payableInvoices(invoices: List<NextInvoiceDto>): List<PayInvoice> =
-        invoices.filter { it.payable }.map { PayInvoice(it.cardId, it.invoiceMonth, it.invoiceYear, it.total) }
+        invoices.filter { it.payable }.map { PayInvoice(it.cardId, it.invoiceMonth, it.invoiceYear, paymentTotal(it.total, it.paymentTotal)) }
+
+    /** O valor do Pagar: o que sai da conta (`payment_total`, com o credito de uma fatura anterior); sem ele, o total. */
+    fun paymentTotal(total: BigDecimal, paymentTotal: BigDecimal?): BigDecimal = paymentTotal ?: total
 
     /** "Pagar" do aviso de fatura fechada (e do quadro): null quando nao ha o que pagar. */
     fun payableRequest(invoices: List<NextInvoiceDto>): PayRequest? {

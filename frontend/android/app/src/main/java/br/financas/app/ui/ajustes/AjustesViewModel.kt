@@ -346,6 +346,9 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
     // ---- Contas ----
 
     val activeAccounts: List<AccountDto> get() = accounts.value.orEmpty().filter { !it.isArchived }
+
+    /** O debito automatico do cartao: nunca a Conta global (em dolar, nao paga fatura; o servidor recusa). */
+    val autopayAccounts: List<AccountDto> get() = activeAccounts.filter { !br.financas.app.rules.GlobalAccount.isGlobal(it) }
     val archivedAccounts: List<AccountDto> get() = accounts.value.orEmpty().filter { it.isArchived }
 
     /** A conta da carteira: a primeira Corretora ativa em reais (pickPortfolioAccountId). */

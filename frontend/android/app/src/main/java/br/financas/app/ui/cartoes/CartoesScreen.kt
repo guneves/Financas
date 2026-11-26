@@ -511,7 +511,7 @@ private fun PaySheet(target: PayTarget, viewModel: CartoesViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closePay, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.payBusy)
                 AppButton(
-                    text = stringResource(R.string.home_pay_confirm, formatCurrency(target.invoice.total)),
+                    text = stringResource(R.string.home_pay_confirm, formatCurrency(HomeLogic.paymentTotal(target.invoice.total, target.invoice.paymentTotal))),
                     onClick = viewModel::confirmPay,
                     loading = viewModel.payBusy,
                     modifier = Modifier.weight(1f),
@@ -533,7 +533,7 @@ private fun PaySheet(target: PayTarget, viewModel: CartoesViewModel) {
                     onSelect = viewModel::choosePayAccount,
                 )
             }
-            if (selected != null && HomeLogic.shortfall(selected, target.invoice.total)) {
+            if (selected != null && HomeLogic.shortfall(selected, HomeLogic.paymentTotal(target.invoice.total, target.invoice.paymentTotal))) {
                 AlertMessage(message = HomeLogic.shortfallText(selected, viewModel.hidden), tone = AlertTone.WARNING, dismissLabel = stringResource(R.string.lanc_dismiss))
             }
         }
