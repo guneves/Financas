@@ -243,11 +243,16 @@ def invoice_panels(conn, current_user_id, today, current_key):
             "invoice_year": invoice["invoice_year"],
                     "installment_amount": Decimal(str(row["amount"] or 0)),
                     "remaining": 0,
+                    "remaining_amount": Decimal("0"),
                     "total_installments": total,
                     "next_invoice_month": invoice["invoice_month"],
                     "next_invoice_year": invoice["invoice_year"],
                 }
             group["remaining"] += 1
+            # A soma das parcelas em aberto: o centavo do resto vai nas
+            # primeiras (`split_installments()`), entao a proxima x quantas
+            # faltam passava do que a compra ainda cobra.
+            group["remaining_amount"] += Decimal(str(row["amount"] or 0))
             if (invoice["invoice_year"], invoice["invoice_month"]) < (group["next_invoice_year"], group["next_invoice_month"]):
                 group["next_invoice_year"] = invoice["invoice_year"]
                 group["next_invoice_month"] = invoice["invoice_month"]
@@ -259,7 +264,7 @@ def invoice_panels(conn, current_user_id, today, current_key):
     installments_total = Decimal("0")
     serialized = []
     for item in installments:
-        remaining_amount = item["installment_amount"] * item["remaining"]
+        remaining_amount = item["remaining_amount"]
         installments_total += remaining_amount
         serialized.append({
             **item,

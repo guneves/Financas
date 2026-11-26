@@ -61,8 +61,9 @@ def overdue_item(invoices):
 
 def payable_item(invoices):
     """A proxima fatura de cada cartao, quando ja fechou e nao esta em credito."""
-    payable = [item for item in next_invoices(invoices) if item["closed"] and item["total"] >= 0]
-    total = sum((item["total"] for item in payable), Decimal("0"))
+    payable = [item for item in next_invoices(invoices) if item["payable"]]
+    # O que sai da conta: o credito de uma fatura anterior abate (payment_total).
+    total = sum((item["payment_total"] for item in payable), Decimal("0"))
     if total <= 0:
         return None
     return {
@@ -77,7 +78,7 @@ def payable_item(invoices):
                 "card_id": item["card_id"],
                 "invoice_month": item["invoice_month"],
                 "invoice_year": item["invoice_year"],
-                "total": rounded_money(item["total"]),
+                "total": rounded_money(item["payment_total"]),
             }
             for item in payable
         ],

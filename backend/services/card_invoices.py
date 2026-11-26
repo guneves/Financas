@@ -155,12 +155,21 @@ def open_invoices(conn, current_user_id, today=None):
         invoice["total"] += signed_amount(row)
         invoice["rows"].append(row)
 
+    for card in cards.values():
+        card["invoices"].sort(key=lambda item: (item["invoice_year"], item["invoice_month"]))
+        # O que o pagamento debita (`invoice_open_lines()`): a fatura mais o
+        # credito das anteriores que ficaram negativas. O Pagar mostra isto.
+        credit = Decimal("0")
+        for item in card["invoices"]:
+            item["payment_total"] = item["total"] + credit
+            if item["total"] < 0:
+                credit += item["total"]
+
     for invoice in invoices.values():
-        invoice["payable"] = invoice["closed"] and invoice["total"] >= 0
+        invoice["payable"] = invoice["closed"] and invoice["total"] >= 0 and invoice["payment_total"] >= 0
         invoice["next"] = invoice["nearest"] = invoice["future"] = False
 
     for card in cards.values():
-        card["invoices"].sort(key=lambda item: (item["invoice_year"], item["invoice_month"]))
         first_open = next((index for index, item in enumerate(card["invoices"]) if not item["closed"]), None)
         if first_open is not None:
             for item in card["invoices"][first_open + 1:]:
@@ -216,6 +225,7 @@ def invoice_summary(invoice):
         "closed": invoice["closed"],
         "payable": invoice["payable"],
         "total": rounded_money(invoice["total"]),
+        "payment_total": rounded_money(invoice["payment_total"]),
         "item_count": len(invoice["rows"]),
     }
 
@@ -264,6 +274,7 @@ def build_cc_invoices(conn, current_user_id, today=None):
                     "nearest": item["nearest"],
                     "future": item["future"],
                     "total": rounded_money(item["total"]),
+                    "payment_total": rounded_money(item["payment_total"]),
                     "item_count": len(item["rows"]),
                     "purchases": [serialize_purchase(row) for row in purchases_by_date(item["rows"])],
                 }
