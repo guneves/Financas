@@ -104,6 +104,35 @@ class TestIdentity:
 
 
 class TestQuote:
+    @pytest.mark.parametrize("stored", ["BITCOIN", "XBT", "BTC-BRL", "bitcoin"])
+    def test_an_old_position_named_by_an_alias_is_quoted_in_reais(self, prices_module, market, monkeypatch, stored):
+        # Posicao gravada antes do ticker canonico: o ticker no banco e "BITCOIN".
+        # O apelido vai ao Yahoo como BTC-USD *e* passa pela conversao do dolar.
+        quotes, calls = market
+        quotes["BTC-USD"] = 100000.0
+        quotes["BRL=X"] = 6.1234567
+        monkeypatch.setattr(prices_module.brapi_client, "is_configured", lambda: True)
+
+        def _brapi(tickers):
+            assert stored not in tickers
+            return {}
+
+        monkeypatch.setattr(prices_module.brapi_client, "get_market_prices", _brapi)
+        assert prices_module.download_market_prices([stored]) == {stored: 612345.67}
+        assert calls and all(symbols == ["BRL=X", "BTC-USD"] for symbols in calls)
+
+    @pytest.mark.parametrize("stored", ["BITCOIN", "XBT", "BTC-BRL"])
+    def test_an_alias_without_the_dollar_has_no_price(self, prices_module, market, stored):
+        quotes, _ = market
+        quotes["BTC-USD"] = 100000.0
+        assert prices_module.download_market_prices([stored]) == {}
+
+    def test_every_alias_is_in_the_symbols_the_histories_convert(self, prices_module):
+        for stored in ("BTC", "BITCOIN", "XBT", "BTC-BRL"):
+            symbols = {stored: prices_module.yahoo_symbol(stored)}
+            assert prices_module.usd_quoted_symbols(symbols) == {"BTC-USD"}
+            assert prices_module.usd_quoted_symbols(symbols, foreign=[stored]) == set()
+
     def test_the_quote_is_btc_usd_times_the_dollar_on_yahoo_and_never_brapi(self, prices_module, market, monkeypatch):
         quotes, calls = market
         quotes["BTC-USD"] = 100000.0
