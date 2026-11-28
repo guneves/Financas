@@ -56,6 +56,8 @@ data class NextInvoiceDto(
     val closed: Flag = false,
     val payable: Flag = false,
     val total: Money = BigDecimal.ZERO,
+    // O que o pagamento debita: o credito de uma fatura anterior abate (card_invoices.open_invoices).
+    @SerialName("payment_total") val paymentTotal: Money? = null,
     @SerialName("item_count") val itemCount: Int = 0,
 )
 

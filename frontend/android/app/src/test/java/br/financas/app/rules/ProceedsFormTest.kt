@@ -41,6 +41,18 @@ class ProceedsFormTest {
     }
 
     @Test
+    fun amountsInReaisReadDotsAsThousands() {
+        // "1.500" no valor bruto e mil e quinhentos reais (parseMoneyInput), nunca R$ 1,50.
+        val coupon = Form(assetId = "a1", proceedsType = "INTEREST", paymentDate = "2027-01-15", grossAmount = "1.500", taxAmount = "1.012,50")
+        val body = ProceedsForm.payload(coupon, cdb, editing = false)
+        assertEquals(0, BigDecimal("1500").compareTo(body["gross_amount"] as BigDecimal))
+        assertEquals(0, BigDecimal("1012.5").compareTo(body["tax_amount"] as BigDecimal))
+        val dividend = Form(assetId = "a2", proceedsType = "DIVIDEND", recordDate = "2026-10-01", paymentDate = "2026-10-20", grossAmount = "2.000")
+        assertEquals(0, BigDecimal("2000").compareTo(ProceedsForm.payload(dividend, stock, editing = false)["gross_amount"] as BigDecimal))
+        assertEquals("Informe valores numéricos válidos.", error { ProceedsForm.payload(dividend.copy(grossAmount = "1.2.3"), stock, false) })
+    }
+
+    @Test
     fun anAmortizationHasNoTax() {
         val form = Form(assetId = "a1", proceedsType = "AMORTIZATION", paymentDate = "2027-01-15", grossAmount = "500", taxAmount = "x")
         assertNull(ProceedsForm.payload(form, cdb, editing = false)["tax_amount"])

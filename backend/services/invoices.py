@@ -447,6 +447,9 @@ def apply_due_autopay(conn, current_user_id, today=None):
         FROM credit_cards cc
         JOIN accounts a ON a.id = cc.autopay_account_id AND a.user_id = cc.user_id
         WHERE cc.user_id = ? AND a.archived_at IS NULL
+          -- A Conta global (047, em dolar) nao paga fatura: um cartao gravado
+          -- com ela no debito fica para o Pagar.
+          AND COALESCE(a.currency, 'BRL') = 'BRL'
           AND cc.archived_at IS NULL AND cc.credit_enabled = 1
         """,
         (current_user_id,),

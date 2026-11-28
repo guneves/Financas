@@ -8,6 +8,7 @@ import {
   durationText,
   futureValue,
   monthlyFromAnnual,
+  parseAmount,
   parseNumber,
   periodLabel,
   readForm,
@@ -25,6 +26,19 @@ test('numbers from the Brazilian keyboard and from an input number', () => {
   assert.equal(parseNumber('0,5'), 0.5)
   assert.equal(parseNumber(''), null)
   assert.equal(parseNumber('abc'), null)
+})
+
+test('amounts are typed in reais: 10.000 is ten thousand', () => {
+  assert.equal(parseAmount('10.000'), 10000)
+  assert.equal(parseAmount('1.234,56'), 1234.56)
+  assert.equal(parseAmount('1234.56'), 1234.56)
+  assert.equal(parseAmount('0,5'), 0.5)
+  assert.equal(parseAmount('-1'), -1)
+  assert.equal(parseAmount(''), null)
+  assert.equal(parseAmount('abc'), null)
+  const input = readForm({ ...DEFAULT_FORM, initial: '10.000', monthly: '1.500' })
+  assert.equal(input.initial, 10000)
+  assert.equal(input.monthly, 1500)
 })
 
 test('annual and monthly rates are equivalent, never proportional', () => {

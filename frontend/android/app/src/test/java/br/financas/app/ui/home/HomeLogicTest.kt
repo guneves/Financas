@@ -172,4 +172,23 @@ class HomeLogicTest {
         assertEquals("falhou a leitura", HomeLogic.bannerDetail("", "falhou a leitura"))
         assertEquals("", HomeLogic.bannerDetail("", ""))
     }
+
+    @Test
+    fun theTileSaysClosedOnlyWhenEveryInvoiceClosed() {
+        // BB fechou dia 26, o BTG fecha dia 1: o total do quadro ainda nao esta todo fechado.
+        assertFalse(HomeLogic.allInvoicesClosed(listOf(invoice("btg", 12, false, "727.63"), invoice("bb", 12, true, "550"))))
+        assertTrue(HomeLogic.allInvoicesClosed(listOf(invoice("btg", 12, true, "727.63"), invoice("bb", 12, true, "550"))))
+        assertFalse(HomeLogic.allInvoicesClosed(listOf(invoice("btg", 12, false, "727.63"))))
+        assertFalse(HomeLogic.allInvoicesClosed(emptyList()))
+    }
+
+    @Test
+    fun thePayRequestDebitsThePaymentTotal() {
+        // Uma fatura anterior em credito (estorno) abate o pagamento da seguinte: o Pagar
+        // mostra e soma o que sai da conta, nao so as linhas da fatura.
+        val withCredit = invoice("bb", 12, true, "100").copy(paymentTotal = money("70"))
+        val request = HomeLogic.payableRequest(listOf(withCredit, invoice("nu", 12, true, "50")))!!
+        assertEquals(listOf(money("70"), money("50")), request.invoices.map { it.total })
+        assertEquals(0, request.total.compareTo(money("120")))
+    }
 }

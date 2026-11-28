@@ -11,6 +11,7 @@ from services.accounts import (
     require_account,
     resolve_account_id,
 )
+from services.fx import BASE_CURRENCY, normalize_currency
 from source_types import INVOICE_PAYMENT_SOURCE_TYPES
 from validators import (
     ValidationError,
@@ -78,12 +79,30 @@ def check_card_functions(credit_enabled, debit_account_id, autopay_account_id):
         raise ValidationError(DEBIT_ONLY_AUTOPAY_MESSAGE)
 
 
+# A Conta global (047) e em dolar e nao paga fatura (dono 2026-10-27): a fatura
+# de R$ 120 saia dela como US$ 120.
+FOREIGN_INVOICE_ACCOUNT_MESSAGE = "A conta global (em dolar) nao paga fatura: escolha uma conta em reais."
+
+
+def is_reais_account(account):
+    return normalize_currency(account["currency"]) == BASE_CURRENCY
+
+
+def require_reais_account(account):
+    if not is_reais_account(account):
+        raise ValidationError(FOREIGN_INVOICE_ACCOUNT_MESSAGE)
+    return account
+
+
 def resolve_autopay_account(conn, current_user_id, payload):
-    """Conta do debito automatico no payload; vazio/None desliga o debito."""
+    """Conta do debito automatico no payload; vazio/None desliga o debito.
+    Sempre em reais: a fatura e em reais."""
     raw = payload.get("autopay_account_id")
     if raw in (None, ""):
         return None
-    return require_account(conn, current_user_id, str(raw), "Conta do debito automatico")["id"]
+    return require_reais_account(
+        require_account(conn, current_user_id, str(raw), "Conta do debito automatico")
+    )["id"]
 
 
 CARD_NAME_TAKEN_MESSAGE = "Ja existe um cartao com este nome."
@@ -116,9 +135,12 @@ def card_payment_count(conn, current_user_id, card_id):
 
 
 def invoice_payment_account_id(conn, current_user_id, card, payload):
-    """Conta do pagamento manual: a informada, a do debito automatico ou a padrao."""
+    """Conta do pagamento manual: a informada, a do debito automatico ou a padrao.
+    Nunca a Conta global (a padrao nunca e ela; a informada e recusada)."""
     if payload.get("account_id") in (None, "") and card["autopay_account_id"]:
         autopay_account = fetch_account(conn, current_user_id, card["autopay_account_id"])
-        if autopay_account and not autopay_account["archived_at"]:
+        if autopay_account and not autopay_account["archived_at"] and is_reais_account(autopay_account):
             return autopay_account["id"]
-    return resolve_account_id(conn, current_user_id, payload)
+    account_id = resolve_account_id(conn, current_user_id, payload)
+    require_reais_account(fetch_account(conn, current_user_id, account_id))
+    return account_id

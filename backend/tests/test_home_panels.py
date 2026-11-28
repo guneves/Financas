@@ -197,6 +197,25 @@ def test_installments_grouped_by_purchase_with_paid_and_remaining(world, clock):
     assert panels["installments_total"] == 800
 
 
+def test_remaining_amount_is_the_sum_of_the_open_installments_to_the_cent(world, clock):
+    # R$ 10,05 em 6x: 3 x 1,68 + 3 x 1,67 (o resto vai nas primeiras). O que
+    # falta e a soma das parcelas em aberto, nao a proxima x quantas faltam
+    # (1,68 x 6 = 10,08 mostrava tres centavos que a compra nao tem).
+    banco = world.account("Banco", initial=5000)
+    card = world.card()
+    world.purchase(card, 10.05, "2026-10-12", description="Onibus", installments=6)
+    world.purchase(card, 100, "2026-09-01", description="TV", installments=3)  # 33,34 + 33,33 + 33,33
+    world.pay(card, 9, 2026, banco)  # a 1/3 da TV, a de 33,34
+
+    panels = world.panels()
+    by_name = {item["description"]: item for item in panels["installments"]}
+    assert by_name["Onibus"]["installment_amount"] == 1.68
+    assert by_name["Onibus"]["remaining_amount"] == 10.05
+    assert by_name["TV"]["installment_amount"] == 33.33
+    assert by_name["TV"]["remaining_amount"] == 66.66
+    assert panels["installments_total"] == 76.71
+
+
 def test_user_isolation(client, world, other_user, clock):
     banco = world.account("Banco")
     world.tx("EXPENSE", 10, "2026-10-01", banco)

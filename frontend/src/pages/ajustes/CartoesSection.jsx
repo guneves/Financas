@@ -19,6 +19,7 @@ import { toast } from '../../lib/toast'
 import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
 import { CARD_FUNCTION_ITEMS, cardFormPayload, cardFunctionLabel, cardFunctionOf, hasCredit, hasDebit } from '../../lib/cardFunctions'
+import { withoutGlobal } from '../../lib/globalAccount'
 
 const emptyCardForm = () => ({ name: '', functions: 'CREDIT', due_day: '', closing_day: '', autopay_account_id: '', debit_account_id: '' })
 
@@ -53,6 +54,8 @@ export default function CartoesSection() {
   const cards = cardsQuery.data || NO_ITEMS
   const accounts = accountsQuery.data || NO_ITEMS
   const debitAccounts = debitAccountsOf(accounts)
+  // A Conta global (em dolar) nao paga fatura: fora do debito automatico.
+  const autopayAccounts = withoutGlobal(accounts)
   const accountName = (id) => accounts.find((account) => account.id === id)?.name || 'conta arquivada'
   const loading = cardsQuery.isPending
   const fetchCards = () => invalidateServerData()
@@ -204,7 +207,7 @@ export default function CartoesSection() {
                         className="app-input"
                       >
                         <option value="">Desligado</option>
-                        {accounts.map((account) => (
+                        {autopayAccounts.map((account) => (
                           <option key={account.id} value={account.id}>{account.name}</option>
                         ))}
                       </select>
@@ -246,7 +249,7 @@ export default function CartoesSection() {
                   <Field label="Débito automático" hint="Paga a fatura no vencimento com o saldo da conta.">
                     <select value={cardForm.autopay_account_id} onChange={(event) => setCardForm({ ...cardForm, autopay_account_id: event.target.value })} className="app-input">
                       <option value="">Desligado</option>
-                      {accounts.map((account) => (
+                      {autopayAccounts.map((account) => (
                         <option key={account.id} value={account.id}>{account.name}</option>
                       ))}
                     </select>

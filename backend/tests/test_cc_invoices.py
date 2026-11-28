@@ -244,6 +244,41 @@ def test_card_fields_and_only_open_rows(world, clock):
     assert entry["total"] == 25
 
 
+def test_the_credit_of_an_earlier_invoice_lowers_what_the_next_one_pays(world, clock):
+    # Fatura 10 em credito (50 - 150 = -100): o pagamento da 11 a leva junto
+    # (`invoice_open_lines()`), entao o Pagar diz o que sai da conta: 200, nao 300.
+    bank = world.account("Banco", initial=1000)
+    card = world.card()
+    world.purchase(card, 50, "2026-09-10")
+    world.refund(card, 150, "2026-09-12")
+    world.purchase(card, 300, "2026-10-10")
+    clock.set("2026-11-05")
+
+    item = invoice(world.invoices(), card, 2026, 11)
+    assert (item["total"], item["payment_total"], item["payable"]) == (300, 200, True)
+    home = next(entry for entry in world.home()["next_invoices"] if entry["card_id"] == card["id"])
+    assert (home["total"], home["payment_total"]) == (300, 200)
+    payable = next(entry for entry in world.attention() if entry["kind"] == "INVOICE_PAYABLE")
+    assert payable["total"] == 200
+
+    assert world.pay(card, 11, 2026, bank)["transaction"]["amount"] == item["payment_total"]
+
+
+def test_a_next_invoice_still_in_credit_after_the_earlier_one_is_not_payable(world, clock):
+    world.account("Banco", initial=1000)
+    card = world.card()
+    world.refund(card, 500, "2026-09-12")
+    world.purchase(card, 300, "2026-10-10")
+    clock.set("2026-11-05")
+
+    item = invoice(world.invoices(), card, 2026, 11)
+    assert (item["total"], item["payment_total"], item["payable"]) == (300, -200, False)
+    response = world.call("post", "/api/cc-expenses/pay-invoice", expected=409, json={
+        "card_id": card["id"], "invoice_month": 11, "invoice_year": 2026,
+    })
+    assert "credito" in response.get_json()["error"]
+
+
 def test_user_isolation(client, world, other_user, clock):
     card = world.card()
     world.purchase(card, 100, "2026-10-10")

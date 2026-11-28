@@ -140,6 +140,21 @@ class TestTheBalanceDecides:
         assert stored_difference(user["id"], bank) == 0
         assert bank.overview()["difference"] == 0
 
+    def test_a_row_newer_than_the_bank_is_not_a_difference(self, world, user):
+        """O saldo da Pluggy e o do ultimo refresh do banco: a compra avisada
+        hoje (depois dele) ainda nao saiu dele. Os +50 dela nao provam que a
+        orfa antiga de 50 (o saldo ja a conta) nao andou: ela fica."""
+        bank = Bank(world)
+        bank.notify("DEBIT_PURCHASE", 5000, 10)
+        [old] = bank.rows()
+        bank.notify("DEBIT_PURCHASE", 5000, 31, merchant="OUTRA LOJA")
+        assert len(bank.rows()) == 2
+        bank.balance(-50.0)  # o banco tirou a antiga; a de hoje ainda nao
+        body = bank.sync()
+        assert body["removed_orphans"] == 0
+        assert old["id"] in {entry["id"] for entry in bank.rows()}
+        assert len(bank.rows()) == 2
+
     def test_another_difference_keeps_it(self, world, user):
         bank = Bank(world)
         bank.notify("DEBIT_PURCHASE", 5000, 10)

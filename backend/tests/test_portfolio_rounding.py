@@ -63,6 +63,21 @@ def test_portfolio_totals_round_half_up(portfolio_module, monkeypatch):
     assert result["current_net_balance"] == 1000.13
 
 
+def test_portfolio_totals_are_the_sum_of_the_rows_shown(portfolio_module, monkeypatch):
+    # Cada linha 1000,004 -> 1000,00; o total somava sem arredondar (3000,012 ->
+    # 3000,01) e o card Carteira dizia um centavo a mais que a soma das linhas
+    # (e que o grafico de alocacao, que soma as linhas), na mesma tela.
+    result = snapshot(
+        portfolio_module, monkeypatch,
+        [fixed_income_row(row_id, 1000.004, 1000.004) for row_id in (1, 2, 3)],
+        lambda market: market,
+    )
+    assert [asset["current_value"] for asset in result["assets"]] == [1000.0, 1000.0, 1000.0]
+    assert result["current_balance"] == 3000.0
+    assert result["current_net_balance"] == 3000.0
+    assert result["total_invested"] == 3000.0
+
+
 def test_materialized_position_keeps_the_real_invested_amount(client, auth):
     # 1 x 333,34 + 2 x 333,33 = 1000,00; preco medio 333,33 x 3 daria 999,99.
     for quantity, price, day in ((1, 333.34, "2026-01-10"), (2, 333.33, "2026-01-11")):

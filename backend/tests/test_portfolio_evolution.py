@@ -198,3 +198,16 @@ class TestGrossAndNet:
         # ...e cada uma bate com o numero da Posicao na mesma base.
         assert current["patrimonioBruto"] == pytest.approx(portfolio["current_balance"], abs=0.01)
         assert current["patrimonio"] == pytest.approx(portfolio["current_net_balance"], abs=0.01)
+
+    def test_the_current_month_is_the_sum_of_the_rows_shown(self, client, auth, no_market):
+        # Cada posicao vale 10,004 -> 10,00 na Posicao; somar sem arredondar dava
+        # 30,01 no mes atual contra os 30,00 do card Carteira.
+        for ticker in ("PETR4", "WEGE3", "ITUB4"):
+            post_buy(client, auth, ticker=ticker, quantity=1, price=10.004, current_price=10.004,
+                     date=months_ago(no_market, 1))
+        portfolio = client.get("/api/investments/portfolio?refresh_prices=false", headers=auth).get_json()
+        current = history(client, auth, months=3)[-1]
+        assert portfolio["current_balance"] == 30.0
+        assert current["patrimonioBruto"] == portfolio["current_balance"]
+        assert current["patrimonio"] == portfolio["current_net_balance"]
+        assert current["valorAplicado"] == portfolio["total_invested"]

@@ -44,6 +44,12 @@ from applog import get_logger
 
 logger = get_logger(__name__)
 
+# Abaixo disto a quantidade e o resto do ponto flutuante de uma venda de tudo
+# (0,1 + 0,2 - 0,3 = 5,55e-17): a posicao esta zerada. A mesma tolerancia do
+# custo medio (apply_average_cost) e da validacao da venda.
+QUANTITY_EPSILON = 0.000001
+
+
 def asset_market_kind(asset_class, ticker):
     """ACAO, ETF, BDR ou FII de um ativo cotado, CRIPTO de um criptoativo; None nas demais.
 
@@ -176,7 +182,7 @@ def add_movement_to_positions(positions, investment):
 
 def position_is_open(position):
     """Posicao com quantidade e aplicado positivos (e titulo de renda fixa nao encerrado)."""
-    if position["quantity"] <= 0 or position["applied"] <= 0:
+    if position["quantity"] <= QUANTITY_EPSILON or position["applied"] <= 0:
         return False
     return not (position["class"] == "FIXED_INCOME" and fixed_income_title_closed(position["applied"]))
 
@@ -279,6 +285,8 @@ def portfolio_month_positions(
     if treasury_entries:
         valuation_day = local_now() if target_key == current_month_key else target_end
         for treasury_position in build_treasury_positions(treasury_entries, valuation_day, treasury_prices):
+            # A linha da Posicao e o titulo inteiro (as compras agrupadas).
+            row = treasury_position["entries"][0]["id"]
             for entry, lot in zip(treasury_position["entries"], treasury_position["lots"]):
                 valued[entry["id"]] = {
                     "ticker": entry["ticker"],
@@ -286,6 +294,7 @@ def portfolio_month_positions(
                     "applied": entry["applied"],
                     "gross": lot["gross"],
                     "net": lot["net"],
+                    "row": row,
                 }
 
     return valued
@@ -318,13 +327,17 @@ def build_portfolio_evolution(investments_data, historical_prices, months_back, 
     for month_start, positions in iter_portfolio_months(
         investments_data, historical_prices, months_back, index_series,
     ):
-        applied_total = 0
-        gross_total = 0
-        net_total = 0
-        for position in positions.values():
-            applied_total += position["applied"]
-            gross_total += position["gross"]
-            net_total += position["net"]
+        # Cada linha no centavo, como a Posicao a mostra (o Tesouro: o titulo
+        # inteiro), e o total e a soma delas: o mes atual bate com o card Carteira.
+        rows = {}
+        for group_key, position in positions.items():
+            row = rows.setdefault(position.get("row", group_key), [0.0, 0.0, 0.0])
+            row[0] += position["applied"]
+            row[1] += position["gross"]
+            row[2] += position["net"]
+        applied_total = sum(rounded_money(row[0]) for row in rows.values())
+        gross_total = sum(rounded_money(row[1]) for row in rows.values())
+        net_total = sum(rounded_money(row[2]) for row in rows.values())
 
         gain = net_total - applied_total
         gross_gain = gross_total - applied_total
@@ -350,7 +363,7 @@ def open_asset_ids(investments):
         if asset_id:
             key = str(asset_id)
             quantities[key] = quantities.get(key, 0) + safe_float(inv.get("quantity"))
-    return {asset_id for asset_id, quantity in quantities.items() if quantity > 0.000001}
+    return {asset_id for asset_id, quantity in quantities.items() if quantity > QUANTITY_EPSILON}
 
 
 def unique_market_asset_targets(investments, open_ids=None):
@@ -720,15 +733,11 @@ def build_portfolio_snapshot(current_user_id):
                 grouped_assets[group_key]["native_current_price"] = asset.get("native_current_price")
 
     processed_assets = []
-    total_invested_all = 0
-    current_total_value = 0
-    current_net_value_all = 0
-    distribution = {}
     claimed_proceeds_assets = set()
     treasury_entries = []
 
     for data in grouped_assets.values():
-        if data["total_quantity"] <= 0:
+        if data["total_quantity"] <= QUANTITY_EPSILON:
             continue
         # Renda fixa toda resgatada continua com quantidade 1 e aplicado 0: encerrada.
         if data["class"] == "FIXED_INCOME" and fixed_income_title_closed(data["total_invested"]):
@@ -765,11 +774,6 @@ def build_portfolio_snapshot(current_user_id):
             ((net_value - data["total_invested"]) / data["total_invested"]) * 100
             if data["total_invested"] > 0 else 0
         )
-
-        total_invested_all += data["total_invested"]
-        current_total_value += current_value
-        current_net_value_all += net_value
-        distribution[data["class"]] = distribution.get(data["class"], 0) + net_value
 
         display_price = current_value if data["class"] == "FIXED_INCOME" else data["current_price"]
         proceeds = position_proceeds(data, paid_proceeds, claimed_proceeds_assets)
@@ -811,12 +815,17 @@ def build_portfolio_snapshot(current_user_id):
         })
 
     for position in build_treasury_positions(treasury_entries):
-        asset = treasury_position_payload(position, paid_proceeds, claimed_proceeds_assets)
-        total_invested_all += position["invested"]
-        current_total_value += position["gross"]
-        current_net_value_all += position["net"]
-        distribution["FIXED_INCOME"] = distribution.get("FIXED_INCOME", 0) + position["net"]
-        processed_assets.append(asset)
+        processed_assets.append(treasury_position_payload(position, paid_proceeds, claimed_proceeds_assets))
+
+    # Os totais e a distribuicao somam as linhas como saem (ja no centavo): o
+    # card Carteira e a soma das posicoes (o grafico de alocacao) na mesma
+    # tela davam um centavo de diferenca quando o total somava sem arredondar.
+    total_invested_all = rounded_money(sum(asset["total_invested"] for asset in processed_assets))
+    current_total_value = rounded_money(sum(asset["current_value"] for asset in processed_assets))
+    current_net_value_all = rounded_money(sum(asset["net_value"] for asset in processed_assets))
+    distribution = {}
+    for asset in processed_assets:
+        distribution[asset["class"]] = distribution.get(asset["class"], 0) + asset["net_value"]
 
     for key, value in distribution.items():
         distribution[key] = round((value / current_net_value_all) * 100, 2) if current_net_value_all > 0 else 0

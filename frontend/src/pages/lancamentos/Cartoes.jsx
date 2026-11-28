@@ -75,6 +75,8 @@ function cardGroupOf(card) {
       nearest: invoice.nearest,
       future: invoice.future,
       total: invoice.total,
+      // O que o Pagar debita: o credito de uma fatura anterior abate (servidor).
+      paymentTotal: invoice.payment_total ?? invoice.total,
       purchases: invoice.purchases.map((purchase) => purchaseRow(purchase, card.card_id)),
     })),
   }
@@ -505,7 +507,7 @@ export default function Cartoes() {
         description={paying
           ? `${paying.cardGroup.cardName} · ${formatInvoiceLabel(paying.invoice.invoiceMonth, paying.invoice.invoiceYear)}`
           : undefined}
-        total={paying?.invoice.total || 0}
+        total={paying?.invoice.paymentTotal || 0}
         accounts={accounts}
         defaultAccountId={suggestedPayAccountId}
         saving={saving}
