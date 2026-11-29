@@ -60,6 +60,13 @@ MIN_SIGN_SAMPLE = 3
 STATUS_SKIPPED_PENDING = "pending"
 
 
+# O lancamento futuro de uma conta (dono, 2026-11-29): a pendente com data depois
+# de hoje e o que o banco AGENDOU (o salario que a empresa ja mandou na folha, um
+# boleto ou Pix agendado), nao o que aconteceu. Pula ate a data chegar; a mesma
+# id (ou a sucessora) volta liquidada.
+STATUS_SKIPPED_FUTURE = "future"
+
+
 # O pagamento de fatura do banco e o do app: mesmo valor, ate tantos dias.
 INVOICE_PAYMENT_LINK_DAYS = 3
 
@@ -186,15 +193,20 @@ def learn_charge_sign(transactions, stored_sign=None, stored_source=None):
     return 1, "default"
 
 
-def normalize_transaction(raw, account_type, charge_sign=1, include_pending=False, account_currency="BRL"):
+def normalize_transaction(raw, account_type, charge_sign=1, include_pending=False, account_currency="BRL", today=None):
     """Os campos do app de uma transacao da Pluggy, ou Skip.
+
+    `today` (AAAA-MM-DD): numa conta (nunca no cartao, onde a pendente e a
+    compra da fatura aberta), a pendente com data depois dele e lancamento
+    futuro e pula (STATUS_SKIPPED_FUTURE).
 
     O valor fica na moeda da conta: a compra no exterior de um cartao em reais
     vem em `amountInAccountCurrency`; na conta global (USD) o valor em dolar ja
     e o da conta e nunca vira real."""
     if not isinstance(raw, dict) or not raw.get("id"):
         raise Skip("sem id")
-    if not include_pending and str(raw.get("status") or "POSTED").upper() == "PENDING":
+    pending = str(raw.get("status") or "POSTED").upper() == "PENDING"
+    if not include_pending and pending:
         # Ainda nao liquidada (compra na fatura aberta, parcela futura): pula,
         # salvo "Trazer pendentes" (Ajustes); chega de novo quando liquidar.
         # Ligado, a mesma id liquidada atualiza a linha (ingest); uma id nova
@@ -231,6 +243,8 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
             # Conectores Open Finance nao mandam totalAmount (doc): parcela x n.
             cents = abs(to_cents(total)) if total not in (None, 0) else cents * total_installments
     date_text, occurred_at = local_moment(when)
+    if pending and today and account_type != "CREDIT" and date_text > str(today):
+        raise Skip(STATUS_SKIPPED_FUTURE)
     payment = raw.get("paymentData") or {}
     other = (payment.get("receiver") if direction == "OUT" else payment.get("payer")) or {}
     merchant = raw.get("merchant") if isinstance(raw.get("merchant"), dict) else {}

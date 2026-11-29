@@ -78,6 +78,7 @@ from services.open_finance_rows import (  # noqa: F401  (reexportados: o resto d
     MIN_SIGN_SAMPLE,
     SALARY_TEXT,
     SELF_TRANSFER_PREFIX,
+    STATUS_SKIPPED_FUTURE,
     STATUS_SKIPPED_PENDING,
     TRANSFER_CATEGORIES,
     TRANSFER_METHODS,
@@ -1367,6 +1368,28 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
         if vanish(conn, current_user_id, row):
             count += 1
     return count
+
+
+def retract_future(conn, current_user_id, account, future_ids, seen_ids):
+    """O lancamento futuro (STATUS_SKIPPED_FUTURE) que um pull antigo ja trouxe:
+    o gravado sozinho e intocado sai, o que espera no Aprovar sai dele, como
+    uma transacao que sumiu (vanish_rows). O que ja esta ligado a um lancamento
+    do dono (MATCHED, PAIRED) fica: nada foi contado duas vezes. Quando a data
+    chegar, a mesma id volta (place() de novo) ou a liquidada a sucede.
+    Devolve quantas sairam."""
+    if not future_ids:
+        return 0
+    marks = ", ".join("?" for _ in future_ids)
+    rows = conn.execute(
+        f"""
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND role IN ('SOURCE', 'UNMAPPED')
+          AND pluggy_transaction_id IN ({marks})
+        ORDER BY date, created_at, id
+        """,
+        (current_user_id, account["id"], *sorted(future_ids)),
+    ).fetchall()
+    return vanish_rows(conn, current_user_id, [row_to_dict(row) for row in rows], seen_ids or set(future_ids))
 
 
 def vanish_missing(conn, current_user_id, account, seen_ids, date_from, date_to):

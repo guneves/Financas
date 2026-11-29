@@ -17,6 +17,8 @@ O que estes testes protegem:
   grava na hora na conta do Flash, a revisar;
 - o aviso de credito do Flash (o deposito do beneficio) nao grava: a receita e
   digitada pelo dono;
+- a compra na funcao credito do Flash (dono, 2026-11-29: ela debita o saldo na
+  hora) e gasto na conta do Flash, como o debito, nunca compra de fatura;
 - Samsung e app do Flash da mesma compra sao uma linha, nas duas ordens;
 - a negativa do app do Flash desfaz a compra que o Samsung gravou, se intocada;
 - o freio de emergencia volta ao Aprovar; `ignore_notifications` nao existe mais
@@ -160,8 +162,9 @@ class TestThePolicyTable:
         nothing_left(client, auth, user["id"])
 
     def test_a_bank_app_claiming_to_be_flash_follows_the_bank_rules(self):
-        """O emissor que o APK manda nao faz do Itau o Flash: o credito passa
-        (o Flash nunca manda CREDIT_PURCHASE)."""
+        """O emissor que o APK manda nao faz do Itau o Flash: o credito passa.
+        Do Flash, o CREDIT_PURCHASE ja vira DEBIT_PURCHASE em parse_detection;
+        cru, a porta ainda o barra."""
         assert wanted(app=ITAU, kind="CREDIT_PURCHASE", issuer="flash", card_name=MEAL)
         assert not wanted(app=FLASH, kind="CREDIT_PURCHASE")
 
@@ -299,13 +302,36 @@ class TestFlashRecordsAtOnce:
 
 
 class TestFlashCreditIsTyped:
-    @pytest.mark.parametrize("kind", ["PIX_IN", "TRANSFER_IN", "REFUND", "CREDIT_PURCHASE"])
+    @pytest.mark.parametrize("kind", ["PIX_IN", "TRANSFER_IN", "REFUND"])
     @pytest.mark.parametrize("source", [{"app": FLASH}, {"app": SAMSUNG, "card_name": MEAL}])
     def test_a_credit_notice_records_nothing(self, client, auth, user, flash, kind, source):
         [result] = send(client, auth, detection(kind, 50000, **source))
         assert result["status"] == "ignored"
         assert rows(client, auth) == [] and pending(client, auth) == [] and cards(client, auth) == []
         assert notify_rows(user["id"]) == []
+
+    @pytest.mark.parametrize("source", [{"app": FLASH}, {"app": SAMSUNG, "card_name": MEAL}])
+    def test_a_purchase_on_the_flash_credit_function_is_a_debit(self, client, auth, user, flash, source):
+        """Dono, 2026-11-29: o Flash tem a funcao credito, mas ela debita o
+        saldo do beneficio na hora. "Compra no credito aprovada" grava ja, na
+        conta do Flash, e nunca vira compra de fatura (o Flash nao tem fatura)."""
+        [result] = send(client, auth, detection("CREDIT_PURCHASE", 3290, merchant="RESTAURANTE SABOR", **source))
+        assert result["status"] != "ignored"
+        [row] = rows(client, auth)
+        assert (row["type"], row["amount"], row["account_id"]) == ("EXPENSE", 32.9, flash)
+        assert cards(client, auth) == [] and pending(client, auth) == []
+        [stored] = notify_rows(user["id"])
+        assert stored["kind"] == "DEBIT_PURCHASE"
+
+    def test_samsung_and_the_flash_credit_notice_of_one_purchase_stay_one(self, client, auth, flash):
+        now = int(time.time() * 1000)
+        send(
+            client, auth,
+            detection("PURCHASE", 3290, at=now, app=SAMSUNG, card_name=MEAL, merchant="RESTAURANTE SABOR"),
+            detection("CREDIT_PURCHASE", 3290, at=now + 4000, app=FLASH, merchant="RESTAURANTE SABOR"),
+        )
+        [row] = rows(client, auth)
+        assert (row["type"], row["account_id"]) == ("EXPENSE", flash)
 
 
 class TestDeclined:

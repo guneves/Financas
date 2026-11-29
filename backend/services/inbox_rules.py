@@ -311,8 +311,10 @@ def is_investment_text(*values):
 def notification_wanted(detection):
     """A porta do servidor, pura (so olha a deteccao): um APK velho que mande
     qualquer coisa passa por ela. O Flash, como sempre: so gasto (o beneficio
-    que cai e digitado pelo dono; "credito" num cartao so debito e o aviso do
-    deposito). Os bancos: a tabela NOTIFICATION_POLICY, menos o texto de
+    que cai e digitado pelo dono). A compra na funcao credito do Flash ja chega
+    aqui como DEBIT_PURCHASE (parse_detection): ela debita o saldo na hora; um
+    CREDIT_PURCHASE cru do Flash, sem passar por ali, continua barrado. Os
+    bancos: a tabela NOTIFICATION_POLICY, menos o texto de
     investimento. O interruptor bank_notifications e lido em ingest_detection()."""
     kind = detection["kind"]
     if is_flash_detection(detection):
@@ -593,6 +595,11 @@ def parse_detection(raw):
         # O Samsung Wallet poe o nome do cartao no titulo ("BTG Pactual Banking"):
         # dele sai o emissor, que impede parear a compra com a de outro banco.
         issuer = issuer_of_institution(card_name)
+    if kind == "CREDIT_PURCHASE" and is_flash_detection({"app": app, "issuer": issuer}):
+        # A funcao credito do Flash debita o saldo do beneficio na hora (dono,
+        # 2026-11-29): "compra no credito aprovada" e um gasto na conta do Flash,
+        # como o debito. Antes era descartada como se fosse o deposito.
+        kind = "DEBIT_PURCHASE"
     installments = raw.get("installments")
     installments = 1 if installments in (None, "") else _int(installments, "Parcelas", minimum=1, maximum=72)
     international = raw.get("international")
