@@ -645,7 +645,7 @@ export default function OpenFinanceSection() {
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-zinc-900">Trazer pendentes</span>
                 <span className="block text-sm text-zinc-600">
-                  Movimentos que o banco ainda não liquidou (compra na fatura aberta, Pix saindo) também entram. O salário só conta quando cair na conta (o agendado ou o levado pela portabilidade nunca vira receita antes). Se o banco trocar o movimento ao liquidar, o item pendente sai sozinho.
+                  Movimentos que o banco ainda não liquidou (compra na fatura aberta, Pix saindo) também entram. Dinheiro entrando numa conta (salário, Pix, TED) só conta quando liquidar; o aviso do celular continua gravando na hora. Se o banco trocar o movimento ao liquidar, o item pendente sai sozinho.
                 </span>
               </span>
             </label>

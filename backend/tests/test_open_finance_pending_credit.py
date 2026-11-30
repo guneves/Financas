@@ -6,10 +6,12 @@ caiu direto no BTG: o BTG ficou certo, e o Itau com R$ 1.680 que nunca entrou.
 
 O que estes testes protegem:
 
-- numa conta, o salario pendente nunca vira receita, em data nenhuma
-  (`skipped_pending_credit`); o Pix recebido pendente e a saida pendente
-  continuam entrando na hora (test_open_finance_auto);
-- o salario pendente que um pull antigo ja gravou sai sozinho, se intocado; o
+- numa conta, nenhuma entrada pendente (salario, TED, Pix) vira receita pelo
+  Open Finance, em data nenhuma (`skipped_pending_credit`); a saida pendente
+  continua entrando na hora;
+- a notificacao do Pix recebido continua gravando na hora, e o Open Finance
+  (pendente, depois liquidado, com a mesma id ou outra) nunca a duplica;
+- a entrada pendente que um pull antigo ja gravou sai sozinho, se intocado; o
   mexido fica apontado (`vanished`), para a prova do saldo;
 - quando o credito liquida (POSTED), grava uma vez so;
 - a portabilidade que o banco de origem mostra como credito + debito
@@ -25,6 +27,8 @@ from datetime import date
 import pytest
 
 from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
+from test_auto_record import notifications_on
+from test_inbox import ITAU, detection, ms, send
 from test_open_finance_auto import auto_on, pin_today
 
 
@@ -86,12 +90,20 @@ class TestNormalize:
                 include_pending=True, today="2026-11-30",
             )
 
-    def test_a_pending_pix_received_still_enters(self, rules):
+    def test_a_pending_pix_received_is_skipped_too(self, rules):
+        with pytest.raises(rules.Skip) as skip:
+            rules.normalize_transaction(
+                bank_tx(200, "2026-11-30", "PIX RECEBIDO", category_id="05070000", status="PENDING"), "BANK",
+                include_pending=True, today="2026-11-30",
+            )
+        assert str(skip.value) == rules.STATUS_SKIPPED_PENDING_CREDIT
+
+    def test_a_pending_debit_still_enters(self, rules):
         tx = rules.normalize_transaction(
-            bank_tx(200, "2026-11-30", "PIX RECEBIDO", category_id="05070000", status="PENDING"), "BANK",
+            bank_tx(-45, "2026-11-30", "PIX ENVIADO", category_id="05070000", status="PENDING"), "BANK",
             include_pending=True, today="2026-11-30",
         )
-        assert tx["direction"] == "IN"
+        assert tx["direction"] == "OUT"
 
     def test_a_posted_credit_enters(self, rules):
         tx = rules.normalize_transaction(salary(status="POSTED"), "BANK", include_pending=True, today="2026-11-30")
@@ -185,3 +197,40 @@ class TestPortabilityPair:
                           bank_tx(-1680, "2026-11-30", "ALUGUEL", category_id="05010000"))
         world.sync(item_id)
         assert sorted(row["type"] for row in world.transactions(mine)) == ["EXPENSE", "INCOME"]
+
+
+@pytest.mark.usefixtures("any_bank_notifications")
+class TestNotifiedPix:
+    """O Pix recebido que o celular avisou: grava na hora; o Open Finance que o
+    traz pendente nao grava nada, e o liquidado se junta ao mesmo lancamento."""
+
+    @pytest.mark.parametrize("posts_as", ["same_id", "new_id"])
+    def test_the_notified_pix_is_not_doubled_when_it_posts(self, world, monkeypatch, invoices_module, posts_as):
+        notifications_on(world.client, world.auth)
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        send(world.client, world.auth, detection(
+            "PIX_IN", 20000, at=ms(2026, 11, 30, 9, 15), app=ITAU, merchant=None, counterparty="Fulano de Tal",
+        ))
+        [notified] = world.transactions(mine)
+        assert (notified["type"], notified["amount"]) == ("INCOME", 200.0)
+
+        pix = bank_tx(200, "2026-11-30", "PIX RECEBIDO FULANO DE TAL", category_id="05070000", tx_id="pix-pend",
+                      counterparty="Fulano de Tal", doc="12345678901", status="PENDING")
+        world.fake.add_tx(pluggy_account, pix)
+        result = world.sync(item_id)["result"]
+        assert result["counts"].get("skipped_pending_credit") == 1
+        assert [row["id"] for row in world.transactions(mine)] == [notified["id"]]
+
+        world.fake.drop_tx(pluggy_account, "pix-pend")
+        posted_id = "pix-pend" if posts_as == "same_id" else "pix-posted"
+        world.fake.add_tx(pluggy_account, {**pix, "id": posted_id, "status": "POSTED"})
+        world.sync(item_id)
+        world.sync(item_id)
+        [row] = world.transactions(mine)
+        assert (row["id"], row["type"], row["amount"]) == (notified["id"], "INCOME", 200.0)
+        assert world.pending() == []
+        with importlib.import_module("db").get_db() as conn:
+            [of_row] = conn.execute(
+                "SELECT role, target_id FROM open_finance_transactions WHERE pluggy_transaction_id = ?", (posted_id,),
+            ).fetchall()
+        assert of_row["role"] != "REMOVED"

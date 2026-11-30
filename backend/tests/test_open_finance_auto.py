@@ -416,12 +416,22 @@ class TestTransfers:
         [row] = world.transactions(mine)
         assert (row["type"], row["amount"]) == ("EXPENSE", 80.0)
 
-    def test_a_pending_bank_row_is_recorded_at_once(self, world):
+    def test_a_pending_bank_credit_waits_until_it_posts(self, world):
+        """Dono, 2026-11-30: pelo Open Finance, nenhuma entrada pendente numa
+        conta vira receita (nem o Pix); so a liquidada, uma vez. A notificacao
+        continua gravando na hora (test_open_finance_pending_credit.py)."""
         item_id, _p, made = connected(world)
         pluggy_account, _of, mine = made["bank"]
         auto_on(world)
-        world.fake.add_tx(pluggy_account, bank_tx(200, "2026-10-26", "PIX RECEBIDO", category_id="05070000",
-                                                  counterparty="Fulano de Tal", doc="12345678901", status="PENDING"))
+        pix = bank_tx(200, "2026-10-26", "PIX RECEBIDO", category_id="05070000", tx_id="pix-in-1",
+                      counterparty="Fulano de Tal", doc="12345678901", status="PENDING")
+        world.fake.add_tx(pluggy_account, pix)
+        result = world.sync(item_id)["result"]
+        assert result["counts"].get("skipped_pending_credit") == 1
+        assert world.transactions(mine) == [] and world.pending() == []
+        world.fake.drop_tx(pluggy_account, "pix-in-1")
+        world.fake.add_tx(pluggy_account, {**pix, "status": "POSTED"})
+        world.sync(item_id)
         world.sync(item_id)
         [row] = world.transactions(mine)
         assert (row["type"], row["amount"]) == ("INCOME", 200.0)

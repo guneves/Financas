@@ -67,13 +67,14 @@ STATUS_SKIPPED_PENDING = "pending"
 STATUS_SKIPPED_FUTURE = "future"
 
 
-# A receita pendente de uma conta (dono, 2026-11-30): o salario (categoria de
-# renda, "SALARIO", "FOLHA"...) ou a portabilidade que o banco ANUNCIA, nao o
-# que entrou. O salario do Itau com portabilidade ativa para o BTG aparecia
-# pendente no Itau e caia direto no BTG: virava R$ 1.680 de receita no Itau
-# que nunca existiu. Ela so conta liquidada (a mesma id volta POSTED, ou uma
-# id nova a substitui). O Pix recebido pendente e a saida pendente (o Pix
-# processando) continuam entrando na hora.
+# A entrada pendente de uma conta (dono, 2026-11-30): dinheiro que o banco
+# ANUNCIA, nao o que entrou. O salario do Itau com portabilidade ativa para o
+# BTG aparecia pendente no Itau e caia direto no BTG: virava R$ 1.680 de
+# receita no Itau que nunca existiu. Nenhuma entrada pendente (salario, TED,
+# Pix) vira receita pelo Open Finance: so conta liquidada (a mesma id volta
+# POSTED, ou uma id nova a substitui). A notificacao do Pix recebido continua
+# gravando na hora, e a liquidada se junta a ela (inbox: nunca duas linhas).
+# A saida pendente (o Pix processando) continua entrando na hora.
 STATUS_SKIPPED_PENDING_CREDIT = "pending_credit"
 
 
@@ -219,9 +220,9 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
 
     `today` (AAAA-MM-DD): numa conta (nunca no cartao, onde a pendente e a
     compra da fatura aberta), a pendente com data depois dele e lancamento
-    futuro e pula (STATUS_SKIPPED_FUTURE). Numa conta, a receita pendente (o
-    salario, a portabilidade) pula sempre (STATUS_SKIPPED_PENDING_CREDIT): so
-    conta quando liquidar.
+    futuro e pula (STATUS_SKIPPED_FUTURE). Numa conta, a entrada pendente
+    (salario, Pix, TED) pula sempre (STATUS_SKIPPED_PENDING_CREDIT): so conta
+    quando liquidar.
 
     O valor fica na moeda da conta: a compra no exterior de um cartao em reais
     vem em `amountInAccountCurrency`; na conta global (USD) o valor em dolar ja
@@ -269,9 +270,7 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
     if pending and account_type != "CREDIT":
         if today and date_text > str(today):
             raise Skip(STATUS_SKIPPED_FUTURE)
-        if direction == "IN" and (is_income_row(raw) or PORTABILITY_TEXT.search(
-            normalized(raw.get("description") or raw.get("descriptionRaw")).upper(),
-        )):
+        if direction == "IN":
             raise Skip(STATUS_SKIPPED_PENDING_CREDIT)
     payment = raw.get("paymentData") or {}
     other = (payment.get("receiver") if direction == "OUT" else payment.get("payer")) or {}
