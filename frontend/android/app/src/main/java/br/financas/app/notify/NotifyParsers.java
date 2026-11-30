@@ -153,9 +153,13 @@ public final class NotifyParsers {
         if (kind == null) return null;
         if (samsung && !isCardKind(kind)) return null;
         // O deposito do beneficio no app do Flash ("credito de R$ 500 disponivel") nao e compra:
-        // o servidor le a compra na funcao credito do Flash como debito (2026-11-29).
+        // a compra na funcao credito do Flash e a de sempre (abaixo).
         if (FLASH_PACKAGE.equals(row.packageName) && isCardKind(kind) && !DECLINED.equals(kind)
             && isBenefitDeposit(folded)) return null;
+        // O Flash e so debito (dono, 2026-11-30, PR #109): "credito" na maquina tira do mesmo saldo. A
+        // compra e a de sempre do Flash; o servidor faz a mesma troca para o APK ja instalado. (No
+        // Samsung, so o cartao do Flash chega aqui: accepts() acima.)
+        if (CREDIT_PURCHASE.equals(kind) && (samsung || FLASH_PACKAGE.equals(row.packageName))) kind = PURCHASE;
         // A corretora so fala da transferencia de ou para um banco; a ordem e o provento vem da Pluggy.
         if (NotifyRules.BROKERAGE_PACKAGE.equals(row.packageName)
             && (!isTransferKind(kind) || hasInvestmentWords(folded))) return null;

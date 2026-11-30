@@ -163,7 +163,7 @@ class TestThePolicyTable:
 
     def test_a_bank_app_claiming_to_be_flash_follows_the_bank_rules(self):
         """O emissor que o APK manda nao faz do Itau o Flash: o credito passa.
-        Do Flash, o CREDIT_PURCHASE ja vira DEBIT_PURCHASE em parse_detection;
+        Do Flash, o CREDIT_PURCHASE ja vira PURCHASE em parse_detection;
         cru, a porta ainda o barra."""
         assert wanted(app=ITAU, kind="CREDIT_PURCHASE", issuer="flash", card_name=MEAL)
         assert not wanted(app=FLASH, kind="CREDIT_PURCHASE")
@@ -321,7 +321,25 @@ class TestFlashCreditIsTyped:
         assert (row["type"], row["amount"], row["account_id"]) == ("EXPENSE", 32.9, flash)
         assert cards(client, auth) == [] and pending(client, auth) == []
         [stored] = notify_rows(user["id"])
-        assert stored["kind"] == "DEBIT_PURCHASE"
+        assert stored["kind"] == "PURCHASE"
+
+    def test_samsung_reposting_the_purchase_as_credit_is_one_row(self, client, auth, flash):
+        """PR #109: o Samsung avisa a mesma compra do Flash de novo, agora "no
+        credito". Como DEBIT_PURCHASE eram duas despesas; como PURCHASE, a de
+        sempre do Flash, e a repostagem de uma linha so."""
+        now = int(time.time() * 1000)
+        send(client, auth, samsung_flash(at=now), detection("CREDIT_PURCHASE", 3200, at=now + 24, app=SAMSUNG,
+                                                             card_name=MEAL))
+        assert len(rows(client, auth)) == 1
+
+    def test_another_card_on_samsung_is_still_ignored(self, client, auth, user, flash):
+        [result] = send(client, auth, detection("CREDIT_PURCHASE", 3200, app=SAMSUNG, card_name="Itaú Visa"))
+        assert result["status"] == "ignored"
+        nothing_left(client, auth, user["id"])
+
+    def test_a_bank_credit_purchase_stays_on_the_card(self, client, auth, flash):
+        send(client, auth, detection("CREDIT_PURCHASE", 3200, app=ITAU))
+        assert rows(client, auth) == [] and len(cards(client, auth)) == 1
 
     def test_samsung_and_the_flash_credit_notice_of_one_purchase_stay_one(self, client, auth, flash):
         now = int(time.time() * 1000)
