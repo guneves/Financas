@@ -9,7 +9,8 @@ O que estes testes protegem:
 
 - numa conta, a pendente com data depois de hoje pula (`skipped_future`): nao
   vira lancamento nem item do Aprovar;
-- a pendente de hoje (o Pix processando) continua entrando na hora;
+- a SAIDA pendente de hoje (o Pix processando) continua entrando na hora; a
+  ENTRADA pendente nunca (test_open_finance_pending_credit.py);
 - a que um pull antigo ja gravou sai sozinha, se intocada;
 - quando a data chega, a mesma id volta liquidada e grava uma vez so;
 - no cartao, a pendente nunca e "futura" (e a compra da fatura aberta).
@@ -44,9 +45,11 @@ class TestNormalize:
             rules.normalize_transaction(salary(), "BANK", include_pending=True, today="2026-11-29")
         assert str(skip.value) == rules.STATUS_SKIPPED_FUTURE
 
-    def test_a_pending_row_of_today_still_enters(self, rules):
-        tx = rules.normalize_transaction(salary(day="2026-11-29"), "BANK", include_pending=True, today="2026-11-29")
-        assert (tx["direction"], tx["amount_cents"]) == ("IN", 168000)
+    def test_a_pending_debit_of_today_still_enters(self, rules):
+        tx = rules.normalize_transaction(
+            bank_tx(-45, "2026-11-29", "PIX FULANO", status="PENDING"), "BANK", include_pending=True, today="2026-11-29",
+        )
+        assert (tx["direction"], tx["amount_cents"]) == ("OUT", 4500)
 
     def test_a_posted_row_is_never_future(self, rules):
         tx = rules.normalize_transaction(salary(status="POSTED"), "BANK", include_pending=True, today="2026-11-29")
@@ -59,8 +62,9 @@ class TestNormalize:
         )
         assert tx["amount_cents"] == 9000
 
-    def test_without_today_nothing_changes(self, rules):
-        tx = rules.normalize_transaction(salary(), "BANK", include_pending=True)
+    def test_without_today_a_future_debit_enters(self, rules):
+        tx = rules.normalize_transaction(bank_tx(-90, "2026-11-30", "BOLETO", status="PENDING"), "BANK",
+                                         include_pending=True)
         assert tx["date"] == "2026-11-30"
 
 
@@ -84,7 +88,7 @@ class TestPull:
         normalize = importlib.import_module("services.open_finance_inbox").normalize_transaction
         monkeypatch.setattr(
             importlib.import_module("services.open_finance").open_finance_inbox, "normalize_transaction",
-            lambda *a, today=None, **k: normalize(*a, **k),
+            lambda raw, *a, today=None, **k: normalize({**raw, "status": "POSTED"}, *a, **k),
         )
         pin_today(monkeypatch, invoices_module, date(2026, 11, 29))
         world.sync(item_id)

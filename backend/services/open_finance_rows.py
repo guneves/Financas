@@ -67,6 +67,27 @@ STATUS_SKIPPED_PENDING = "pending"
 STATUS_SKIPPED_FUTURE = "future"
 
 
+# A receita pendente de uma conta (dono, 2026-11-30): o salario (categoria de
+# renda, "SALARIO", "FOLHA"...) ou a portabilidade que o banco ANUNCIA, nao o
+# que entrou. O salario do Itau com portabilidade ativa para o BTG aparecia
+# pendente no Itau e caia direto no BTG: virava R$ 1.680 de receita no Itau
+# que nunca existiu. Ela so conta liquidada (a mesma id volta POSTED, ou uma
+# id nova a substitui). O Pix recebido pendente e a saida pendente (o Pix
+# processando) continuam entrando na hora.
+STATUS_SKIPPED_PENDING_CREDIT = "pending_credit"
+
+
+# Os status que nao sao movimento ainda: o que um pull antigo ja gravou com a
+# mesma id sai (open_finance_inbox.retract_unreal).
+STATUS_NOT_YET_REAL = (STATUS_SKIPPED_FUTURE, STATUS_SKIPPED_PENDING_CREDIT)
+
+
+# A portabilidade de salario: o banco que recebe a folha repassa no mesmo dia
+# para o banco escolhido. Na conta de origem o credito e o debito se anulam;
+# a receita e a do banco de destino.
+PORTABILITY_TEXT = re.compile(r"\bPORTAB")
+
+
 # O pagamento de fatura do banco e o do app: mesmo valor, ate tantos dias.
 INVOICE_PAYMENT_LINK_DAYS = 3
 
@@ -198,7 +219,9 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
 
     `today` (AAAA-MM-DD): numa conta (nunca no cartao, onde a pendente e a
     compra da fatura aberta), a pendente com data depois dele e lancamento
-    futuro e pula (STATUS_SKIPPED_FUTURE).
+    futuro e pula (STATUS_SKIPPED_FUTURE). Numa conta, a receita pendente (o
+    salario, a portabilidade) pula sempre (STATUS_SKIPPED_PENDING_CREDIT): so
+    conta quando liquidar.
 
     O valor fica na moeda da conta: a compra no exterior de um cartao em reais
     vem em `amountInAccountCurrency`; na conta global (USD) o valor em dolar ja
@@ -243,8 +266,13 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
             # Conectores Open Finance nao mandam totalAmount (doc): parcela x n.
             cents = abs(to_cents(total)) if total not in (None, 0) else cents * total_installments
     date_text, occurred_at = local_moment(when)
-    if pending and today and account_type != "CREDIT" and date_text > str(today):
-        raise Skip(STATUS_SKIPPED_FUTURE)
+    if pending and account_type != "CREDIT":
+        if today and date_text > str(today):
+            raise Skip(STATUS_SKIPPED_FUTURE)
+        if direction == "IN" and (is_income_row(raw) or PORTABILITY_TEXT.search(
+            normalized(raw.get("description") or raw.get("descriptionRaw")).upper(),
+        )):
+            raise Skip(STATUS_SKIPPED_PENDING_CREDIT)
     payment = raw.get("paymentData") or {}
     other = (payment.get("receiver") if direction == "OUT" else payment.get("payer")) or {}
     merchant = raw.get("merchant") if isinstance(raw.get("merchant"), dict) else {}
