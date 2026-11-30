@@ -53,6 +53,8 @@ public final class NotifyParsers {
     public static final String REFUND = "REFUND";
     public static final String DECLINED = "DECLINED";
 
+    private static final String FLASH_PACKAGE = "br.com.flashapp";
+
     /** O que o parser leu de uma notificacao. */
     public static final class Parsed {
         public String kind;
@@ -142,6 +144,10 @@ public final class NotifyParsers {
         if (kind == null && samsungLine != null) kind = PURCHASE;
         if (kind == null) return null;
         if (samsung && !isCardKind(kind)) return null;
+        // O Flash e so debito (dono 2026-11-30): "credito" na maquina tira do mesmo saldo. A compra
+        // e a de sempre do Flash; como CREDIT_PURCHASE o servidor a descartava. (No Samsung, so o
+        // cartao do Flash chega aqui: accepts() acima.)
+        if (CREDIT_PURCHASE.equals(kind) && (samsung || FLASH_PACKAGE.equals(row.packageName))) kind = PURCHASE;
         // A corretora so fala da transferencia de ou para um banco; a ordem e o provento vem da Pluggy.
         if (NotifyRules.BROKERAGE_PACKAGE.equals(row.packageName)
             && (!isTransferKind(kind) || hasInvestmentWords(folded))) return null;

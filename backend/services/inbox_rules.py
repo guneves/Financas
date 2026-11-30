@@ -311,12 +311,14 @@ def is_investment_text(*values):
 def notification_wanted(detection):
     """A porta do servidor, pura (so olha a deteccao): um APK velho que mande
     qualquer coisa passa por ela. O Flash, como sempre: so gasto (o beneficio
-    que cai e digitado pelo dono; "credito" num cartao so debito e o aviso do
-    deposito). Os bancos: a tabela NOTIFICATION_POLICY, menos o texto de
-    investimento. O interruptor bank_notifications e lido em ingest_detection()."""
+    que cai e digitado pelo dono). A compra "no credito" do Flash e gasto como
+    as outras (dono 2026-11-30: o Flash nao tem credito de verdade, a maquina
+    no credito tira do saldo); parse_detection() ja a fez PURCHASE. Os bancos:
+    a tabela NOTIFICATION_POLICY, menos o texto de investimento. O interruptor
+    bank_notifications e lido em ingest_detection()."""
     kind = detection["kind"]
     if is_flash_detection(detection):
-        return kind == "DECLINED" or (KIND_SHAPES[kind][0] == "OUT" and kind != "CREDIT_PURCHASE")
+        return kind == "DECLINED" or KIND_SHAPES[kind][0] == "OUT"
     app = detection.get("app")
     if kind not in NOTIFICATION_POLICY.get(app, ()):
         return False
@@ -603,7 +605,7 @@ def parse_detection(raw):
     counterparty_doc = re.sub(r"\D", "", str(raw.get("counterparty_doc") or "")) or None
     if counterparty_doc and not DOC_PATTERN.match(counterparty_doc):
         raise ValidationError("Documento do outro lado invalido.")
-    return {
+    detection = {
         "key": key,
         "app": app,
         "kind": kind,
@@ -624,6 +626,14 @@ def parse_detection(raw):
         # desde a Fase 2; em outra moeda, e internacional de qualquer jeito.
         "international": international or currency != "BRL",
     }
+    if kind == "CREDIT_PURCHASE" and is_flash_detection(detection):
+        # O Flash e so debito (dono 2026-11-30): pagar "no credito" na maquina
+        # tira do mesmo saldo. A compra vira a de sempre do Flash (PURCHASE, a
+        # mesma do Samsung), que cai como despesa na conta do cartao so debito;
+        # como CREDIT_PURCHASE ela era descartada (lida como o deposito do
+        # beneficio) ou ia procurar uma fatura que o Flash nao tem.
+        detection["kind"] = "PURCHASE"
+    return detection
 
 
 def bank_of_row(row):

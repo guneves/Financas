@@ -328,6 +328,21 @@ public class NotifyParsersTest {
         assertNull(NotifyParsers.parse(row(SAMSUNG, "Card used for Meal and Voucher", "Estorno de R$ 10,00.")));
     }
 
+    /** Dono, 2026-11-30: o Flash nao tem credito de verdade; a compra "no credito" e a de sempre. */
+    @Test
+    public void flashCreditIsThePlainPurchase() {
+        NotifyParsers.Parsed samsung = NotifyParsers.parse(row(SAMSUNG, "Card used for Meal and Voucher",
+            "Compra aprovada no crédito de R$ 25,90 em MERCADO BOM PRECO"));
+        assertEquals(NotifyParsers.PURCHASE, samsung.kind);
+        assertEquals(2590, samsung.amountCents);
+        NotifyParsers.Parsed app = NotifyParsers.parse(row("br.com.flashapp", "Flash",
+            "Compra no crédito aprovada: R$ 25,90 em MERCADO BOM PRECO"));
+        assertEquals(NotifyParsers.PURCHASE, app.kind);
+        // Um banco continua no credito.
+        assertEquals(NotifyParsers.CREDIT_PURCHASE, NotifyParsers.parse(row(ITAU, "Compra aprovada",
+            "Compra aprovada no crédito de R$ 25,90 em MERCADO BOM PRECO")).kind);
+    }
+
     @Test
     public void nonMoneyNotificationsAreIgnored() {
         assertNull(NotifyParsers.parse(row(ITAU, "Sua fatura fechou", "A fatura de R$ 1.200,00 está disponível.")));
