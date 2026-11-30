@@ -153,8 +153,20 @@ public class NotifyParsersTest {
         NotifyParsers.Parsed parsed = NotifyParsers.parse(row("br.com.flashapp", "Flash",
             "Pagamento aprovado no crédito: R$ 32,90 em RESTAURANTE SABOR. Saldo disponível: R$ 410,00"));
         assertNotNull(parsed);
-        assertEquals(NotifyParsers.CREDIT_PURCHASE, parsed.kind);
+        assertEquals(NotifyParsers.PURCHASE, parsed.kind);
         assertEquals(3290, parsed.amountCents);
+    }
+
+    /** PR #109: o Flash nao tem credito de verdade; a compra "no credito" e a de sempre, no Samsung tambem. */
+    @Test
+    public void flashCreditIsThePlainPurchase() {
+        NotifyParsers.Parsed samsung = NotifyParsers.parse(row(SAMSUNG, "Card used for Meal and Voucher",
+            "Compra aprovada no crédito de R$ 25,90 em MERCADO BOM PRECO"));
+        assertEquals(NotifyParsers.PURCHASE, samsung.kind);
+        assertEquals(2590, samsung.amountCents);
+        // Um banco continua no credito.
+        assertEquals(NotifyParsers.CREDIT_PURCHASE, NotifyParsers.parse(row(ITAU, "Compra aprovada",
+            "Compra aprovada no crédito de R$ 25,90 em MERCADO BOM PRECO")).kind);
     }
 
     /** O deposito do beneficio no app do Flash nao e compra, mesmo dizendo "credito" e "aprovado". */
