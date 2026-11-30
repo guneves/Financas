@@ -105,6 +105,16 @@ public final class NotifyParsers {
 
     private NotifyParsers() {}
 
+    static final String FLASH_PACKAGE = "br.com.flashapp";
+    /** O beneficio que caiu (deposito, recarga, creditado), sem a palavra "compra"; "saldo disponivel" nao conta. */
+    private static final Pattern BENEFIT_DEPOSIT = Pattern.compile(
+        "\\b(deposit\\w*|recarga|creditad[ao]s?|recebeu|recebid[ao]|caiu|chegou)\\b");
+
+    /** Aviso do Flash de que o beneficio caiu (nunca uma compra). */
+    static boolean isBenefitDeposit(String folded) {
+        return BENEFIT_DEPOSIT.matcher(folded).find() && !folded.matches("(?s).*\\bcompra.*");
+    }
+
     /** Pagamento de fatura (qualquer app): nao e movimento, nem compra. */
     static boolean isInvoicePayment(String folded) {
         return INVOICE.matcher(folded).find() && PAID.matcher(folded).find();
@@ -142,6 +152,10 @@ public final class NotifyParsers {
         if (kind == null && samsungLine != null) kind = PURCHASE;
         if (kind == null) return null;
         if (samsung && !isCardKind(kind)) return null;
+        // O deposito do beneficio no app do Flash ("credito de R$ 500 disponivel") nao e compra:
+        // o servidor le a compra na funcao credito do Flash como debito (2026-11-29).
+        if (FLASH_PACKAGE.equals(row.packageName) && isCardKind(kind) && !DECLINED.equals(kind)
+            && isBenefitDeposit(folded)) return null;
         // A corretora so fala da transferencia de ou para um banco; a ordem e o provento vem da Pluggy.
         if (NotifyRules.BROKERAGE_PACKAGE.equals(row.packageName)
             && (!isTransferKind(kind) || hasInvestmentWords(folded))) return null;

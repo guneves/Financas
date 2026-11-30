@@ -425,6 +425,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
         # antes, sem gravar; a id nova que continua uma sumida a sucede no
         # ingest(); so o que ninguem sucedeu some depois.
         missing = {}
+        unreal = {}
         for pluggy_account_id, (date_from, transactions) in pulled.items():
             account = row_to_dict(conn.execute(
                 "SELECT * FROM open_finance_accounts WHERE user_id = ? AND pluggy_account_id = ?",
@@ -445,10 +446,16 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
                     tx = open_finance_inbox.normalize_transaction(
                         raw, account["type"], account["charge_sign"] or 1,
                         include_pending=with_pending or account["type"] == "CREDIT",
-                        account_currency=account["currency"],
+                        account_currency=account["currency"], today=today_text,
                     )
                 except open_finance_inbox.Skip as skip:
-                    key = "skipped_pending" if str(skip) == open_finance_inbox.STATUS_SKIPPED_PENDING else "skipped"
+                    key = {
+                        open_finance_inbox.STATUS_SKIPPED_PENDING: "skipped_pending",
+                        open_finance_inbox.STATUS_SKIPPED_FUTURE: "skipped_future",
+                        open_finance_inbox.STATUS_SKIPPED_PENDING_CREDIT: "skipped_pending_credit",
+                    }.get(str(skip), "skipped")
+                    if str(skip) in open_finance_inbox.STATUS_NOT_YET_REAL:
+                        unreal.setdefault(account["id"], (account, set()))[1].add(str(raw.get("id")))
                     counts[key] = counts.get(key, 0) + 1
                     continue
                 batch.append((tx["date"], tx["direction"] != "OUT", account, tx))
@@ -477,6 +484,11 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             counts[status] = counts.get(status, 0) + 1
         for seen, left, _pulled in missing.values():
             removed += open_finance_inbox.vanish_rows(conn, current_user_id, left, seen)
+        # O que ainda nao e movimento e um pull de antes ja tinha gravado (o
+        # salario agendado no Itau, 2026-11-29; o mesmo salario, pendente no dia,
+        # que a portabilidade levou para o BTG, 2026-11-30) sai.
+        for account_id, (account, ids) in unreal.items():
+            removed += open_finance_inbox.retract_unreal(conn, current_user_id, account, ids, missing[account_id][0])
         # O par aproximado: depois de todos os pares
         # exatos do pull e antes de gravar, para nunca gravar duas vezes.
         near = open_finance_inbox.near_match_pass(conn, current_user_id, pending_before)
@@ -632,7 +644,7 @@ def history_preview(current_user_id, days=None, today=None):
                     tx = open_finance_inbox.normalize_transaction(
                         raw, account["type"], account["charge_sign"] or 1,
                         include_pending=with_pending or account["type"] == "CREDIT",
-                        account_currency=account["currency"],
+                        account_currency=account["currency"], today=_day_text(today),
                     )
                 except open_finance_inbox.Skip:
                     continue

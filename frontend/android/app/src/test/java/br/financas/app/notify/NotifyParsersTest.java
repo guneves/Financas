@@ -147,6 +147,25 @@ public class NotifyParsersTest {
         assertEquals("Card used for Meal and Voucher", body.getString("card_name"));
     }
 
+    /** A funcao credito do Flash debita o beneficio na hora: o aviso dela segue como compra (2026-11-29). */
+    @Test
+    public void flashCreditFunctionPurchaseIsKept() {
+        NotifyParsers.Parsed parsed = NotifyParsers.parse(row("br.com.flashapp", "Flash",
+            "Pagamento aprovado no crédito: R$ 32,90 em RESTAURANTE SABOR. Saldo disponível: R$ 410,00"));
+        assertNotNull(parsed);
+        assertEquals(NotifyParsers.CREDIT_PURCHASE, parsed.kind);
+        assertEquals(3290, parsed.amountCents);
+    }
+
+    /** O deposito do beneficio no app do Flash nao e compra, mesmo dizendo "credito" e "aprovado". */
+    @Test
+    public void flashBenefitDepositIsNotAPurchase() {
+        assertNull(NotifyParsers.parse(row("br.com.flashapp", "Flash",
+            "Crédito aprovado! Seu depósito de R$ 500,00 já está na sua conta.")));
+        assertNull(NotifyParsers.parse(row("br.com.flashapp", "Flash",
+            "Você recebeu R$ 500,00 de benefício. Crédito autorizado pela sua empresa.")));
+    }
+
     /** A compra com o Flash pelo Samsung Wallet (2026-10-21, 20:28). */
     @Test
     public void samsungMealAndVoucherIsTheBenefitsCard() {

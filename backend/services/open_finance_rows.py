@@ -60,6 +60,35 @@ MIN_SIGN_SAMPLE = 3
 STATUS_SKIPPED_PENDING = "pending"
 
 
+# O lancamento futuro de uma conta (dono, 2026-11-29): a pendente com data depois
+# de hoje e o que o banco AGENDOU (o salario que a empresa ja mandou na folha, um
+# boleto ou Pix agendado), nao o que aconteceu. Pula ate a data chegar; a mesma
+# id (ou a sucessora) volta liquidada.
+STATUS_SKIPPED_FUTURE = "future"
+
+
+# A entrada pendente de uma conta (dono, 2026-11-30): dinheiro que o banco
+# ANUNCIA, nao o que entrou. O salario do Itau com portabilidade ativa para o
+# BTG aparecia pendente no Itau e caia direto no BTG: virava R$ 1.680 de
+# receita no Itau que nunca existiu. Nenhuma entrada pendente (salario, TED,
+# Pix) vira receita pelo Open Finance: so conta liquidada (a mesma id volta
+# POSTED, ou uma id nova a substitui). A notificacao do Pix recebido continua
+# gravando na hora, e a liquidada se junta a ela (inbox: nunca duas linhas).
+# A saida pendente (o Pix processando) continua entrando na hora.
+STATUS_SKIPPED_PENDING_CREDIT = "pending_credit"
+
+
+# Os status que nao sao movimento ainda: o que um pull antigo ja gravou com a
+# mesma id sai (open_finance_inbox.retract_unreal).
+STATUS_NOT_YET_REAL = (STATUS_SKIPPED_FUTURE, STATUS_SKIPPED_PENDING_CREDIT)
+
+
+# A portabilidade de salario: o banco que recebe a folha repassa no mesmo dia
+# para o banco escolhido. Na conta de origem o credito e o debito se anulam;
+# a receita e a do banco de destino.
+PORTABILITY_TEXT = re.compile(r"\bPORTAB")
+
+
 # O pagamento de fatura do banco e o do app: mesmo valor, ate tantos dias.
 INVOICE_PAYMENT_LINK_DAYS = 3
 
@@ -186,15 +215,22 @@ def learn_charge_sign(transactions, stored_sign=None, stored_source=None):
     return 1, "default"
 
 
-def normalize_transaction(raw, account_type, charge_sign=1, include_pending=False, account_currency="BRL"):
+def normalize_transaction(raw, account_type, charge_sign=1, include_pending=False, account_currency="BRL", today=None):
     """Os campos do app de uma transacao da Pluggy, ou Skip.
+
+    `today` (AAAA-MM-DD): numa conta (nunca no cartao, onde a pendente e a
+    compra da fatura aberta), a pendente com data depois dele e lancamento
+    futuro e pula (STATUS_SKIPPED_FUTURE). Numa conta, a entrada pendente
+    (salario, Pix, TED) pula sempre (STATUS_SKIPPED_PENDING_CREDIT): so conta
+    quando liquidar.
 
     O valor fica na moeda da conta: a compra no exterior de um cartao em reais
     vem em `amountInAccountCurrency`; na conta global (USD) o valor em dolar ja
     e o da conta e nunca vira real."""
     if not isinstance(raw, dict) or not raw.get("id"):
         raise Skip("sem id")
-    if not include_pending and str(raw.get("status") or "POSTED").upper() == "PENDING":
+    pending = str(raw.get("status") or "POSTED").upper() == "PENDING"
+    if not include_pending and pending:
         # Ainda nao liquidada (compra na fatura aberta, parcela futura): pula,
         # salvo "Trazer pendentes" (Ajustes); chega de novo quando liquidar.
         # Ligado, a mesma id liquidada atualiza a linha (ingest); uma id nova
@@ -231,6 +267,11 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
             # Conectores Open Finance nao mandam totalAmount (doc): parcela x n.
             cents = abs(to_cents(total)) if total not in (None, 0) else cents * total_installments
     date_text, occurred_at = local_moment(when)
+    if pending and account_type != "CREDIT":
+        if today and date_text > str(today):
+            raise Skip(STATUS_SKIPPED_FUTURE)
+        if direction == "IN":
+            raise Skip(STATUS_SKIPPED_PENDING_CREDIT)
     payment = raw.get("paymentData") or {}
     other = (payment.get("receiver") if direction == "OUT" else payment.get("payer")) or {}
     merchant = raw.get("merchant") if isinstance(raw.get("merchant"), dict) else {}

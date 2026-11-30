@@ -51,6 +51,7 @@ sai (REMOVED) se nao tiver outra fonte.
 
 import calendar
 import re
+from datetime import date, timedelta
 
 import money
 import statement_import
@@ -76,9 +77,13 @@ from services.open_finance_rows import (  # noqa: F401  (reexportados: o resto d
     INVOICE_PAYMENT_LINK_DAYS,
     INVOICE_PAYMENT_TEXT,
     MIN_SIGN_SAMPLE,
+    PORTABILITY_TEXT,
     SALARY_TEXT,
     SELF_TRANSFER_PREFIX,
+    STATUS_NOT_YET_REAL,
+    STATUS_SKIPPED_FUTURE,
     STATUS_SKIPPED_PENDING,
+    STATUS_SKIPPED_PENDING_CREDIT,
     TRANSFER_CATEGORIES,
     TRANSFER_METHODS,
     Skip,
@@ -260,6 +265,10 @@ def place(conn, current_user_id, row, account, rules=None):
         return "matched" if entry else "covered"
     if account["type"] == "CREDIT" and row["direction"] == "OUT" and (row["installment_number"] or 1) > 1:
         _update_row(conn, current_user_id, row["id"], role="COVERED", item_id=None)
+        return "covered"
+    if account["type"] == "BANK" and portability_pass_through(conn, current_user_id, row):
+        # A portabilidade de salario: o credito e o repasse se anulam nesta
+        # conta; a receita e a do banco de destino. Nunca no app.
         return "covered"
     if account["type"] == "BANK" and is_auto_invest_row(row):
         if inbox.is_auto_invest(row["description"]) or not SOLD_INVESTMENT_TEXT.search(inbox.normalized(row["description"])):
@@ -1231,6 +1240,66 @@ def mark_bank_investments(conn, current_user_id):
     )
 
 
+PORTABILITY_DAYS = 3
+
+
+def is_portability_out(row):
+    return row["direction"] == "OUT" and bool(PORTABILITY_TEXT.search(inbox.normalized(row["description"]).upper()))
+
+
+LIVE_ROLES = ("SOURCE", "UNMAPPED", "MATCHED", "PAIRED")
+
+
+def _portability_partner(conn, current_user_id, row):
+    """A outra ponta da portabilidade, na mesma conta: direcao oposta, mesmo
+    valor, ate PORTABILITY_DAYS dias, a de data mais proxima; do lado do
+    debito, so o que diz "PORTABILIDADE" (viva ou ja COVERED); do lado do
+    credito, so a viva. Nunca a que outro repasse ja levou (apontada)."""
+    day = date.fromisoformat(str(row["date"])[:10])
+    # Do lado do debito, so a entrada viva; COVERED ali e a aplicacao automatica.
+    roles = LIVE_ROLES if row["direction"] == "OUT" else (*LIVE_ROLES, "COVERED")
+    marks = ", ".join("?" for _ in roles)
+    candidates = conn.execute(
+        f"""
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND id <> ? AND direction <> ? AND amount_cents = ?
+          AND date BETWEEN ? AND ? AND role IN ({marks}) AND conflict IS NULL
+        ORDER BY date, created_at, id
+        """,
+        (current_user_id, row["of_account_id"], row["id"], row["direction"], int(row["amount_cents"]),
+         (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat(),
+         *roles),
+    ).fetchall()
+    candidates = [row_to_dict(entry) for entry in candidates]
+    if row["direction"] == "IN":
+        candidates = [entry for entry in candidates if is_portability_out(entry)]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda entry: abs((date.fromisoformat(str(entry["date"])[:10]) - day).days))
+
+
+def portability_pass_through(conn, current_user_id, row):
+    """A portabilidade de salario (dono, 2026-11-30: o Itau recebe a folha e
+    repassa no mesmo dia ao BTG). Na conta de origem, o credito do salario e o
+    debito "PORTABILIDADE" do mesmo valor se anulam: os dois ficam COVERED, como
+    a aplicacao automatica, e a receita e a do banco de destino (que chega por
+    la). A ponta que chegou antes e ja tinha sido gravada sai (vanish_rows: a
+    intocada sai, a mexida fica apontada e a prova do saldo a tira). True se
+    `row` e uma das pontas."""
+    if row["direction"] == "OUT" and not is_portability_out(row):
+        return False
+    partner = _portability_partner(conn, current_user_id, row)
+    if partner is None:
+        return False
+    if partner["role"] in LIVE_ROLES:
+        vanish_rows(conn, current_user_id, [partner], {row["pluggy_transaction_id"]})
+        if _by_id(conn, current_user_id, partner["id"])["role"] == "REMOVED":
+            _update_row(conn, current_user_id, partner["id"], role="COVERED", item_id=None,
+                        target_table=None, target_id=None)
+    _update_row(conn, current_user_id, row["id"], role="COVERED", item_id=None)
+    return True
+
+
 def is_auto_invest_row(row):
     return inbox.is_auto_invest(row["description"]) or str(row["pluggy_category_id"] or "").startswith(
         AUTO_INVEST_CATEGORY_PREFIX
@@ -1367,6 +1436,29 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
         if vanish(conn, current_user_id, row):
             count += 1
     return count
+
+
+def retract_unreal(conn, current_user_id, account, future_ids, seen_ids):
+    """O que ainda nao e movimento (STATUS_NOT_YET_REAL: o lancamento futuro, o
+    credito pendente) e um pull antigo ja trouxe:
+    o gravado sozinho e intocado sai, o que espera no Aprovar sai dele, como
+    uma transacao que sumiu (vanish_rows). O que ja esta ligado a um lancamento
+    do dono (MATCHED, PAIRED) fica: nada foi contado duas vezes. Quando a data
+    chegar, a mesma id volta (place() de novo) ou a liquidada a sucede.
+    Devolve quantas sairam."""
+    if not future_ids:
+        return 0
+    marks = ", ".join("?" for _ in future_ids)
+    rows = conn.execute(
+        f"""
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND role IN ('SOURCE', 'UNMAPPED')
+          AND pluggy_transaction_id IN ({marks})
+        ORDER BY date, created_at, id
+        """,
+        (current_user_id, account["id"], *sorted(future_ids)),
+    ).fetchall()
+    return vanish_rows(conn, current_user_id, [row_to_dict(row) for row in rows], seen_ids or set(future_ids))
 
 
 def vanish_missing(conn, current_user_id, account, seen_ids, date_from, date_to):
