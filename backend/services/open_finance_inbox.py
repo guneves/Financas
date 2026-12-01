@@ -64,7 +64,7 @@ from open_finance_categories import (
     plain_text,
     pluggy_category_names,
 )
-from services import auto_decisions, broker_statement, global_account, inbox, review
+from services import auto_decisions, broker_statement, global_account, inbox, reserve, review
 from services.accounts import category_id_for_name, fetch_category
 from services.import_rules import import_rules_for_matching
 from services.invoices import purchase_invoices, refund_invoice
@@ -115,6 +115,7 @@ from source_types import (
     BANK_INVESTMENT_SOURCE_TYPE,
     INVOICE_PAYMENT_SOURCE_TYPES,
     OPEN_FINANCE_SOURCE_TYPE,
+    PLUGGY_OWNED_SOURCE_TYPES,
 )
 
 # ---------------------------------------------------------------------------
@@ -270,6 +271,15 @@ def place(conn, current_user_id, row, account, rules=None):
         # A portabilidade de salario: o credito e o repasse se anulam nesta
         # conta; a receita e a do banco de destino. Nunca no app.
         return "covered"
+    if (
+        account["type"] == "BANK" and reserve.is_reserve_row(row)
+        and not reserve.is_reserve_account(conn, current_user_id, account["account_id"])
+    ):
+        # O Tesouro Reserva (services/reserve.py): a ida e a volta da Reserva,
+        # uma transferencia, nunca aporte, despesa ou receita.
+        entry = reserve.write_line(conn, current_user_id, row, account["account_id"])
+        _update_row(conn, current_user_id, row["id"], role="MATCHED", item_id=None, target_table="transactions", target_id=entry)
+        return "matched"
     if account["type"] == "BANK" and is_auto_invest_row(row):
         if inbox.is_auto_invest(row["description"]) or not SOLD_INVESTMENT_TEXT.search(inbox.normalized(row["description"])):
             # A aplicacao automatica (Rende Facil, conta remunerada): nunca no app,
@@ -1805,7 +1815,7 @@ def near_join(conn, current_user_id, row, notification_row):
 def hand_over(conn, current_user_id, old, tx, account, seen_at=None):
     """A id nova assume o lugar da sumida, no lugar: papel, item, lancamento e
     snapshot. Nada e apagado; a velha fica REMOVED com `superseded_by`. O
-    lancamento que era desta transacao (origem OPEN_FINANCE/BANK_INVESTMENT, o
+    lancamento que era desta transacao (origem OPEN_FINANCE/BANK_INVESTMENT/BANK_RESERVE, o
     client_id da compra) passa a ser da nova; um digitado ou gravado pela
     notificacao fica como esta. Devolve "succeeded"."""
     seen_at = seen_at or utc_timestamp()
@@ -1835,10 +1845,10 @@ def hand_over(conn, current_user_id, old, tx, account, seen_at=None):
         conn.execute(
             f"""
             UPDATE transactions SET source_id = ?
-            WHERE id = ? AND user_id = ? AND source_type IN (?, ?) AND source_id = ?
+            WHERE id = ? AND user_id = ? AND source_type IN (?, ?, ?) AND source_id = ?
             """,
-            (tx["pluggy_transaction_id"], target_id, current_user_id, OPEN_FINANCE_SOURCE_TYPE,
-             BANK_INVESTMENT_SOURCE_TYPE, old["pluggy_transaction_id"]),
+            (tx["pluggy_transaction_id"], target_id, current_user_id, *PLUGGY_OWNED_SOURCE_TYPES,
+             old["pluggy_transaction_id"]),
         )
         conn.execute(
             "UPDATE transactions SET client_id = ? WHERE id = ? AND user_id = ? AND client_id = ?",
@@ -1885,8 +1895,8 @@ def own_target(conn, current_user_id, row):
             "SELECT source_type, source_id FROM transactions WHERE id = ? AND user_id = ?",
             (row["target_id"], current_user_id),
         ).fetchone()
-        return bool(target) and target["source_id"] == row["pluggy_transaction_id"] and target["source_type"] in (
-            OPEN_FINANCE_SOURCE_TYPE, BANK_INVESTMENT_SOURCE_TYPE,
+        return bool(target) and target["source_id"] == row["pluggy_transaction_id"] and (
+            target["source_type"] in PLUGGY_OWNED_SOURCE_TYPES
         )
     if row.get("target_table") == "cc_expenses":
         target = conn.execute(

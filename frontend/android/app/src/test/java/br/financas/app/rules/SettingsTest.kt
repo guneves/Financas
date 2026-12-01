@@ -80,7 +80,7 @@ class SettingsTest {
     @Test
     fun aContaGlobalEUmTipoSoDaNovaConta() {
         assertEquals("Conta global (US$)", Settings.NEW_ACCOUNT_TYPES.last().second)
-        assertEquals(Settings.ACCOUNT_TYPES, Settings.NEW_ACCOUNT_TYPES.dropLast(1))
+        assertEquals(Settings.ACCOUNT_TYPES, Settings.NEW_ACCOUNT_TYPES.dropLast(2))
         val global = Settings.newAccountBody("Wise", Settings.GLOBAL_TYPE, "Wise", java.math.BigDecimal.ZERO)
         assertEquals("CHECKING", global["type"])
         assertEquals("USD", global["currency"])
@@ -91,5 +91,16 @@ class SettingsTest {
         assertEquals("Poupança", Settings.accountLabel("SAVINGS", "BRL"))
         // Nunca a padrao.
         assertFalse(Settings.accountMenu("CHECKING", false, "USD").makeDefault)
+    }
+
+    @Test
+    fun aReservaEUmTipoSoDaNovaConta() {
+        assertEquals(Settings.RESERVE_TYPE to "Reserva", Settings.NEW_ACCOUNT_TYPES.dropLast(1).last())
+        val reserve = Settings.newAccountBody("Tesouro Reserva", Settings.RESERVE_TYPE, "Banco do Brasil", java.math.BigDecimal.ZERO)
+        assertEquals("SAVINGS", reserve["type"])
+        assertEquals(true, reserve["is_reserve"])
+        assertFalse(reserve.containsKey("currency"))
+        assertEquals("Reserva", Settings.accountLabel("SAVINGS", "BRL", isReserve = true))
+        assertEquals("Poupança", Settings.accountLabel("SAVINGS", null))
     }
 }

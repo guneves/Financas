@@ -27,24 +27,38 @@ object Settings {
      * "Nova conta"; no servidor ela e CHECKING em USD (GLOBAL_TYPE de ContasSection.jsx).
      */
     const val GLOBAL_TYPE = "GLOBAL_USD"
-    val NEW_ACCOUNT_TYPES: List<Pair<String, String>> = ACCOUNT_TYPES + (GLOBAL_TYPE to "Conta global (US$)")
 
-    /** O rotulo da linha: "Conta global (USD)" na conta em outra moeda, senao o do tipo. */
-    fun accountLabel(type: String?, currency: String?): String {
+    /**
+     * A Reserva (o Tesouro Reserva, services/reserve.py): tambem so um tipo do seletor; no
+     * servidor e SAVINGS com is_reserve (RESERVE_TYPE de ContasSection.jsx).
+     */
+    const val RESERVE_TYPE = "RESERVE"
+    const val RESERVE_LABEL = "Reserva"
+    val NEW_ACCOUNT_TYPES: List<Pair<String, String>> =
+        ACCOUNT_TYPES + (RESERVE_TYPE to RESERVE_LABEL) + (GLOBAL_TYPE to "Conta global (US$)")
+
+    /** O rotulo da linha: "Conta global (USD)" na conta em outra moeda, "Reserva", senao o do tipo. */
+    fun accountLabel(type: String?, currency: String?, isReserve: Boolean = false): String {
         val code = (currency ?: "BRL").ifBlank { "BRL" }.uppercase()
-        return if (code != "BRL") "Conta global ($code)" else accountTypeLabel(type)
+        return when {
+            code != "BRL" -> "Conta global ($code)"
+            isReserve -> RESERVE_LABEL
+            else -> accountTypeLabel(type)
+        }
     }
 
     /** O corpo do POST /api/accounts da "Nova conta" (o que handleCreateAccount manda). */
     fun newAccountBody(name: String, type: String, institution: String, initialBalance: BigDecimal): Map<String, Any?> {
         val global = type == GLOBAL_TYPE
+        val reserve = type == RESERVE_TYPE
         val body = linkedMapOf<String, Any?>(
             "name" to name,
-            "type" to if (global) "CHECKING" else type,
+            "type" to when { global -> "CHECKING"; reserve -> "SAVINGS"; else -> type },
             "institution" to institution,
             "initial_balance" to initialBalance,
         )
         if (global) body["currency"] = "USD"
+        if (reserve) body["is_reserve"] = true
         return body
     }
 
@@ -74,12 +88,13 @@ object Settings {
     /** O que o "⋯" de uma conta ativa oferece (accountMenuItems). */
     data class AccountMenu(val makeDefault: Boolean, val linkToPortfolio: Boolean, val unlinkFromPortfolio: Boolean)
 
-    fun accountMenu(type: String?, isDefault: Boolean, currency: String?): AccountMenu {
+    fun accountMenu(type: String?, isDefault: Boolean, currency: String?, isReserve: Boolean = false): AccountMenu {
         val portfolio = type == "BROKERAGE"
         val brl = currency.isNullOrEmpty() || currency.uppercase() == "BRL"
         return AccountMenu(
             // A conta global (outra moeda) nunca e a padrao: o lancamento sem conta e em reais.
-            makeDefault = !isDefault && !portfolio && brl,
+            // A Reserva tambem nao: fica fora do Saldo em conta.
+            makeDefault = !isDefault && !portfolio && brl && !isReserve,
             linkToPortfolio = !portfolio && !isDefault && brl,
             unlinkFromPortfolio = portfolio,
         )

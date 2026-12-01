@@ -30,6 +30,8 @@ data class HomeAccount(
     val estimated: Boolean,
     /** A Conta global e a conta em outra moeda: aqui em reais, como as outras. */
     val currency: String = "BRL",
+    /** A Reserva: fora da faixa do saldo, mostrada a parte. */
+    val isReserve: Boolean = false,
 ) {
     val isBrokerage: Boolean get() = type == AccountDto.TYPE_BROKERAGE
     val isGlobal: Boolean get() = currency.uppercase() != "BRL"
@@ -38,6 +40,8 @@ data class HomeAccount(
 /** GET /api/home com os pendentes por cima: o que o hero, o resumo e os graficos leem. */
 data class HomeView(
     val consolidatedBalance: BigDecimal,
+    /** O que esta guardado na Reserva (fora do saldo em contas). */
+    val reserveBalance: BigDecimal = BigDecimal.ZERO,
     /** Todas as contas (arquivadas e Corretora inclusive), na ordem do servidor. */
     val accounts: List<HomeAccount>,
     val summary: HomeSummary,
@@ -67,10 +71,12 @@ object HomeLogic {
         balanceBrl = account.balanceBrl,
         currency = account.currency,
         isDefault = account.isDefault,
+        isReserve = account.isReserve,
     )
 
     fun homeData(home: HomeDto) = HomeData(
         consolidatedBalance = home.consolidatedBalance,
+        reserveBalance = home.reserveBalance,
         accounts = home.accounts.map(::pendingAccount),
         summary = home.summary.rule,
         flow = home.flow.map { it.rule },
@@ -86,6 +92,7 @@ object HomeLogic {
         val overlay = data.accounts.associateBy { it.id }
         return HomeView(
             consolidatedBalance = data.consolidatedBalance,
+            reserveBalance = data.reserveBalance,
             accounts = home.accounts.map { account ->
                 val adjusted = overlay[account.id]
                 HomeAccount(
@@ -97,6 +104,7 @@ object HomeLogic {
                     balanceBrl = adjusted?.balanceBrl ?: account.balanceBrl,
                     estimated = adjusted?.balanceEstimated ?: false,
                     currency = account.currency,
+                    isReserve = account.isReserve,
                 )
             },
             summary = data.summary,
@@ -117,9 +125,13 @@ object HomeLogic {
     /** Ha Conta global ativa? So a entrada "Conta global" a mostra no Inicio. */
     fun hasGlobalAccount(accounts: List<HomeAccount>): Boolean = accounts.any { it.isGlobal && !it.archived }
 
-    /** A faixa do hero: as contas ativas da area bancaria (a Corretora fica em Investimentos). */
+    /** A faixa do hero: as contas ativas da area bancaria (a Corretora fica em Investimentos, a Reserva a parte). */
     fun stripAccounts(accounts: List<HomeAccount>): List<HomeAccount> =
-        activeAccounts(accounts).filter { !it.isBrokerage }
+        activeAccounts(accounts).filter { !it.isBrokerage && !it.isReserve }
+
+    /** Ha Reserva (ativa) ou dinheiro nela? A linha "Reserva" do hero. */
+    fun showsReserve(view: HomeView): Boolean =
+        view.reserveBalance.signum() != 0 || view.accounts.any { it.isReserve && !it.archived }
 
     /**
      * Quantos pendentes mexem no saldo (o aviso "Saldo estimado"): despesa, receita e

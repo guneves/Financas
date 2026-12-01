@@ -46,8 +46,13 @@ def investment_flow_sql(row="t.", origin="origin.", target="target."):
     (`month_investment_flow()`): os dois nunca discordam. `origin`/`target` sao
     as contas de `account_id` e `transfer_account_id` (LEFT JOIN).
     """
-    from_bank = f"NOT {spending_rules.brokerage_account_sql(origin)}"
+    from_portfolio = spending_rules.brokerage_account_sql(origin)
     to_portfolio = spending_rules.brokerage_account_sql(target)
+    # A Reserva (059) nao e banco nem carteira: o que entra e sai dela so
+    # muda o saldo em contas (banking_month_rows), nunca e aporte nem resgate.
+    from_reserve = spending_rules.reserve_account_sql(origin)
+    to_reserve = spending_rules.reserve_account_sql(target)
+    from_bank = f"NOT {from_portfolio} AND NOT {from_reserve}"
     portfolio_cash = spending_rules.investment_cash_sql(row)
     return {
         "aporte": (
@@ -55,10 +60,13 @@ def investment_flow_sql(row="t.", origin="origin.", target="target."):
             f" OR ({row}type = 'EXPENSE' AND {from_bank} AND {portfolio_cash}))"
         ),
         "resgate": (
-            f"(({row}type = 'TRANSFER' AND NOT {from_bank} AND NOT {to_portfolio})"
+            f"(({row}type = 'TRANSFER' AND {from_portfolio} AND NOT {to_portfolio} AND NOT {to_reserve})"
             f" OR ({row}type = 'INCOME' AND {from_bank} AND {portfolio_cash}))"
         ),
         "from_bank": from_bank,
+        "from_reserve": from_reserve,
+        "to_portfolio": to_portfolio,
+        "to_reserve": to_reserve,
         "portfolio_cash": portfolio_cash,
     }
 
@@ -93,6 +101,10 @@ def banking_month_rows(conn, current_user_id):
     target_reais = spending_rules.reais_account_sql("target.")
     leaves_reais = f"(t.type = 'TRANSFER' AND {origin_reais} AND NOT {target_reais})"
     enters_reais = f"(t.type = 'TRANSFER' AND NOT {origin_reais} AND {target_reais})"
+    # Banco <-> Reserva: o dinheiro sai do saldo em contas (ou volta a ele).
+    bank_target = f"NOT {cases['to_portfolio']} AND NOT {cases['to_reserve']} AND {target_reais}"
+    to_reserve = f"(t.type = 'TRANSFER' AND {from_bank} AND {origin_reais} AND {cases['to_reserve']})"
+    from_reserve = f"(t.type = 'TRANSFER' AND {cases['from_reserve']} AND {bank_target})"
     return conn.execute(
         f"""
         SELECT
@@ -100,6 +112,8 @@ def banking_month_rows(conn, current_user_id):
           SUM(CASE
                 WHEN {leaves_reais} THEN -{amount}
                 WHEN {enters_reais} THEN {_cents("COALESCE(t.transfer_amount, 0)")}
+                WHEN {to_reserve} THEN -{amount}
+                WHEN {from_reserve} THEN {amount}
                 WHEN t.type = 'TRANSFER' AND {cases['aporte']} THEN -{amount}
                 WHEN t.type = 'TRANSFER' AND {cases['resgate']} THEN {amount}
                 WHEN t.type = 'TRANSFER' OR NOT {from_bank} THEN 0
@@ -252,6 +266,11 @@ def is_portfolio(account):
     return account.get("type") == PORTFOLIO_ACCOUNT_TYPE
 
 
+def is_reserve(account):
+    """A conta Reserva (059): fora do saldo em contas, mostrada a parte."""
+    return bool(account.get("is_reserve"))
+
+
 def is_foreign(account):
     """A Conta global (047): conta em outra moeda. Fica fora do saldo em contas
     (dono, 2026-10-30): so aparece na propria tela e em Ajustes > Contas."""
@@ -271,7 +290,7 @@ def monthly_flow(conn, current_user_id, accounts, keys):
     opening = sum(
         int(Decimal(str(account.get("initial_balance") or 0)).scaleb(2).to_integral_value())
         for account in accounts
-        if not is_portfolio(account) and not is_foreign(account)
+        if not is_portfolio(account) and not is_foreign(account) and not is_reserve(account)
     )
     for row in banking_month_rows(conn, current_user_id):
         month = row["month"] or ""
@@ -344,11 +363,22 @@ def account_list(conn, current_user_id):
 def consolidated_balance(accounts):
     """Saldo em contas: a soma do saldo de toda conta em reais que nao e
     Corretora, arquivadas inclusive. A Conta global (dono, 2026-10-28) fica de
-    fora: o saldo dela so aparece na tela dela, em dolar."""
+    fora: o saldo dela so aparece na tela dela, em dolar. A Reserva (059) tambem:
+    e dinheiro guardado, mostrado a parte (`reserve_balance()`)."""
     total = sum(
         (Decimal(str(account["balance_brl"])) for account in accounts
-         if not is_portfolio(account) and not is_foreign(account)
+         if not is_portfolio(account) and not is_foreign(account) and not is_reserve(account)
          and account.get("balance_brl") is not None),
+        Decimal("0"),
+    )
+    return rounded_money(total)
+
+
+def reserve_balance(accounts):
+    """O que esta guardado: a soma das contas Reserva (arquivadas inclusive)."""
+    total = sum(
+        (Decimal(str(account["balance_brl"])) for account in accounts
+         if is_reserve(account) and account.get("balance_brl") is not None),
         Decimal("0"),
     )
     return rounded_money(total)
@@ -387,6 +417,8 @@ def build_home(conn, current_user_id, months=1):
         "today": today.strftime("%Y-%m-%d"),
         "month": current,
         "consolidated_balance": balance,
+        # A Reserva (059): fora do saldo em contas e dos investimentos.
+        "reserve_balance": reserve_balance(accounts),
         # Gravados sozinhos que esperam o dono dizer "e meu" e a categoria (045).
         "review_count": review.count(conn, current_user_id),
         "projections": balance_projections(balance, invoices, today),

@@ -71,6 +71,8 @@ data class HomeDto(
     val today: String? = null,
     val month: String? = null,
     @SerialName("consolidated_balance") val consolidatedBalance: Money = BigDecimal.ZERO,
+    /** A Reserva (services/reserve.py), fora do saldo em contas; 0 num servidor antigo. */
+    @SerialName("reserve_balance") val reserveBalance: Money = BigDecimal.ZERO,
     val accounts: List<AccountDto> = emptyList(),
     val summary: HomeSummaryDto = HomeSummaryDto(),
     val flow: List<HomeMonthDto> = emptyList(),

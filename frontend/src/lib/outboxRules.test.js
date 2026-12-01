@@ -340,3 +340,23 @@ test('home: pendente de um mes anterior muda aquele mes e o saldo dali em diante
   assert.equal(result.flow[1].balance, 1541)
   assert.equal(result.consolidated_balance, 1442)
 })
+
+test('home: banco -> Reserva pendente sai do saldo em contas, entra na Reserva, nunca e aporte', () => {
+  const base = {
+    ...home(),
+    reserve_balance: 100,
+    accounts: [...homeAccounts, { id: 'reserva', type: 'SAVINGS', currency: 'BRL', is_reserve: true, balance: 100, balance_brl: 100 }],
+  }
+  const result = applyPendingToHome(base, [
+    item('TRANSFER', { amount: 1400, date: '2026-10-12', account_id: 'banco', transfer_account_id: 'reserva' }),
+  ])
+  assert.equal(result.consolidated_balance, 150)
+  assert.equal(result.reserve_balance, 1500)
+  assert.equal(result.summary.invested, 0)
+  assert.equal(result.flow[1].balance, 150)
+  // Uma receita na Reserva nao e receita do mes.
+  const income = applyPendingToHome(base, [item('INCOME', { amount: 10, date: '2026-10-12', account_id: 'reserva' })])
+  assert.equal(income.summary.income, 100)
+  assert.equal(income.reserve_balance, 110)
+  assert.equal(income.consolidated_balance, 1550)
+})

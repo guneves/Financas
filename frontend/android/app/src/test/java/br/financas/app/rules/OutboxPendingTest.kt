@@ -293,4 +293,29 @@ class OutboxPendingTest {
         assertMoney("1541", result.flow[1].balance)
         assertMoney("1442", result.consolidatedBalance)
     }
+
+    // node: 'home: banco -> Reserva pendente sai do saldo em contas, entra na Reserva, nunca e aporte'
+    @Test
+    fun homePendingTransferToTheReserveIsNeverAnAporte() {
+        val base = home().copy(
+            reserveBalance = money("100"),
+            accounts = homeAccounts + PendingAccount(
+                id = "reserva", type = "SAVINGS", currency = "BRL", balance = money("100"), balanceBrl = money("100"), isReserve = true,
+            ),
+        )
+        val result = applyPendingToHome(base, listOf(
+            item("TRANSFER", PendingPayload(amount = money("1400"), date = "2026-10-12", accountId = "banco", transferAccountId = "reserva")),
+        ))
+        assertMoney("150", result.consolidatedBalance)
+        assertMoney("1500", result.reserveBalance)
+        assertMoney("0", result.summary.invested)
+        assertMoney("150", result.flow[1].balance)
+        // Uma receita na Reserva nao e receita do mes.
+        val income = applyPendingToHome(base, listOf(
+            item("INCOME", PendingPayload(amount = money("10"), date = "2026-10-12", accountId = "reserva")),
+        ))
+        assertMoney("100", income.summary.income)
+        assertMoney("110", income.reserveBalance)
+        assertMoney("1550", income.consolidatedBalance)
+    }
 }

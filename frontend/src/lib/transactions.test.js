@@ -4,6 +4,7 @@ import {
   blockedRecurringMessage,
   bankingAccounts,
   bankingTransactions,
+  reserveAccounts,
   withoutForeignEntries,
   cardPurchaseKey,
   cardSignedAmount,
@@ -24,6 +25,12 @@ const accounts = [
 // test_corretora_is_not_saldo_em_conta, com estas mesmas contas.
 test('a Corretora account is not a banking account', () => {
   assert.deepEqual(bankingAccounts(accounts).map((account) => account.id), ['banco', 'poupanca'])
+})
+
+test('the Reserva is apart from the banking accounts', () => {
+  const withReserve = [...accounts, { id: 'reserva', type: 'SAVINGS', is_reserve: true, balance: 1400 }]
+  assert.deepEqual(bankingAccounts(withReserve).map((account) => account.id), ['banco', 'poupanca'])
+  assert.deepEqual(reserveAccounts(withReserve).map((account) => account.id), ['reserva'])
 })
 
 test('what happens inside the Corretora stays out of the banking view', () => {
