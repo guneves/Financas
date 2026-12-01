@@ -90,7 +90,10 @@ class EvolutionPeriodTest {
     @Test
     fun trocarOPeriodoTrocaAsBarrasMesmoDepoisDeMexerNoApp() {
         var viewModel by mutableStateOf(PosicaoViewModel(app))
-        compose.setContent { FinancasTheme(dark = false) { PosicaoScreen(viewModel, onBack = {}, onTab = {}) } }
+        var open by mutableStateOf(true)
+        compose.setContent {
+            FinancasTheme(dark = false) { if (open) PosicaoScreen(viewModel, onBack = {}, onTab = {}) }
+        }
 
         // Abre no padrao, 1 ano.
         waitForChart(12)
@@ -107,8 +110,14 @@ class EvolutionPeriodTest {
         tap("6M")
         waitForChart(6)
 
-        // Reabre a pagina (ViewModel novo): o periodo escolhido fica guardado.
-        compose.runOnUiThread { viewModel = PosicaoViewModel(app) }
+        // Sai da pagina e abre de novo, como a navegacao faz: a tela sai da composicao e volta
+        // com um ViewModel novo. O periodo escolhido fica guardado.
+        compose.runOnUiThread { open = false }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            viewModel = PosicaoViewModel(app)
+            open = true
+        }
         waitForChart(6)
 
         tap("2A")
@@ -176,7 +185,20 @@ class EvolutionPeriodTest {
     }
 
     private fun waitUntilExists(matcher: androidx.compose.ui.test.SemanticsMatcher) {
-        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Nao apareceu: ${matcher.description}. Na tela: ${screenState()}", error)
+        }
+    }
+
+    /** O que o grafico e os avisos mostram agora, e os periodos pedidos (a mensagem de uma falha). */
+    private fun screenState(): String {
+        val charts = compose.onAllNodes(hasContentDescription("Evolução do patrimônio:", substring = true))
+            .fetchSemanticsNodes().map { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null } }
+        val loading = compose.onAllNodes(hasContentDescription("Carregando o período")).fetchSemanticsNodes().size
+        val failed = compose.onAllNodes(hasText("Não foi possível", substring = true)).fetchSemanticsNodes().size
+        return "graficos=$charts carregando=$loading avisos=$failed pedidos=$historyRequests"
     }
 
     private fun List<Int>.distinctConsecutive(): List<Int> =
