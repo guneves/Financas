@@ -79,14 +79,20 @@ internal fun DrawScope.xLabels(measurer: TextMeasurer, plot: Plot, labels: List<
     val style = TextStyle(color = color, fontSize = 11.sp)
     // Como o "preserveStartEnd" do recharts: o ultimo sempre, e os outros quando cabem.
     val widest = labels.maxOf { measurer.measure(it, style).size.width }
-    val every = maxOf(1, kotlin.math.ceil((widest + 4.dp.toPx()) / slot).toInt())
-    labels.forEachIndexed { index, label ->
-        if ((labels.size - 1 - index) % every != 0) return@forEachIndexed
-        val layout = measurer.measure(label, style)
+    val gap = 4.dp.toPx()
+    val every = maxOf(1, kotlin.math.ceil((widest + gap) / slot).toInt())
+    // Da direita para a esquerda: o ultimo, preso a borda do grafico, anda para dentro; o
+    // vizinho que ficaria por baixo dele ("mai/26nov/26") nao e desenhado.
+    var limit = Float.POSITIVE_INFINITY
+    for (index in labels.indices.reversed()) {
+        if ((labels.size - 1 - index) % every != 0) continue
+        val layout = measurer.measure(labels[index], style)
         val x = (plot.left + slot * index + slot / 2 - layout.size.width / 2f)
             .coerceAtMost(size.width - layout.size.width)
             .coerceAtLeast(0f)
+        if (x + layout.size.width + gap > limit) continue
         drawText(layout, topLeft = Offset(x, plot.top + plot.height + 4.dp.toPx()))
+        limit = x
     }
 }
 

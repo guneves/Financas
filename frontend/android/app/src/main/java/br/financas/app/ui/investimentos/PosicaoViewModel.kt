@@ -35,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
@@ -76,6 +77,25 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
         private set
     var selectedMonth by mutableStateOf<Int?>(null)
         private set
+
+    /**
+     * O periodo (meses) das barras na tela. Ao trocar, as do anterior ficam ate as do novo
+     * chegarem (keepPreviousData da web), mas a tela sabe que nao sao do periodo escolhido.
+     */
+    var historyMonths by mutableStateOf<Int?>(null)
+        private set
+
+    /** A busca do periodo escolhido ainda nao terminou. */
+    var historyLoading by mutableStateOf(false)
+        private set
+
+    /**
+     * A busca do periodo escolhido falhou e nao ha copia guardada dele. Antes, sem conexao ou no
+     * tempo esgotado, o grafico seguia com o periodo anterior sem aviso: trocar de periodo
+     * "nao mudava nada".
+     */
+    var historyFailed by mutableStateOf(false)
+        private set
     var dataError by mutableStateOf("")
         private set
     var updatingPrices by mutableStateOf(false)
@@ -114,6 +134,7 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
 
     private var cleared = false
     private var historyJob: Job? = null
+    private var historyRequest = 0
 
     override fun onCleared() {
         cleared = true
@@ -155,9 +176,28 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
 
     private fun readHistory() {
         historyJob?.cancel()
-        // O periodo anterior fica na tela enquanto o novo chega (keepPreviousData).
-        historyJob = viewModelScope.launch { history.collect(app, repo.history(months), R.string.inv_history_failed) }
+        val requested = months
+        val request = ++historyRequest
+        historyLoading = true
+        historyFailed = false
+        // O periodo anterior fica na tela enquanto o novo chega (keepPreviousData), marcado.
+        historyJob = viewModelScope.launch {
+            try {
+                val reads = repo.history(requested).onEach { load ->
+                    when (load) {
+                        is Load.Cached, is Load.Fresh -> historyMonths = requested
+                        is Load.Failed -> historyFailed = historyMonths != requested
+                    }
+                }
+                history.collect(app, reads, R.string.inv_history_failed)
+            } finally {
+                if (request == historyRequest) historyLoading = false
+            }
+        }
     }
+
+    /** O mesmo periodo de novo (o "Tentar de novo" do aviso de falha). */
+    fun retryHistory() = readHistory()
 
     fun toggleHidden() {
         hidden = !hidden
