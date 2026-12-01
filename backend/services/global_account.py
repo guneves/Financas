@@ -213,10 +213,7 @@ def convert_to_foreign(conn, current_user_id, account, currency):
     dolar ate a Pluggy da conta global trazer o credito de cada uma
     (`recorded_transfer()`), ou o dono informar; ate la ficam fora do saldo.
     Qualquer outra conta: ValidationError."""
-    if (
-        account["type"] == "BROKERAGE" or account["is_default"] or account["is_reserve"]
-        or float(account["initial_balance"] or 0)
-    ):
+    if account["type"] == "BROKERAGE" or account["is_default"] or float(account["initial_balance"] or 0):
         raise ValidationError(CONVERT_MESSAGE)
     other = conn.execute(
         """

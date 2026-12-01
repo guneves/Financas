@@ -271,13 +271,11 @@ def place(conn, current_user_id, row, account, rules=None):
         # A portabilidade de salario: o credito e o repasse se anulam nesta
         # conta; a receita e a do banco de destino. Nunca no app.
         return "covered"
-    if (
-        account["type"] == "BANK" and reserve.is_reserve_row(row)
-        and not reserve.is_reserve_account(conn, current_user_id, account["account_id"])
-    ):
-        # O Tesouro Reserva (services/reserve.py): a ida e a volta da Reserva,
-        # uma transferencia, nunca aporte, despesa ou receita.
-        entry = reserve.write_line(conn, current_user_id, row, account["account_id"])
+    if account["type"] == "BANK" and reserve.is_reserve_row(row):
+        # O Tesouro Reserva (services/reserve.py): o caixa de uma compra ou de um
+        # resgate do titulo da Reserva, nunca despesa ou receita. A operacao na
+        # carteira vem depois do pull (reserve.move_recorded()).
+        entry = reserve.place_row(conn, current_user_id, row, account["account_id"])
         _update_row(conn, current_user_id, row["id"], role="MATCHED", item_id=None, target_table="transactions", target_id=entry)
         return "matched"
     if account["type"] == "BANK" and is_auto_invest_row(row):

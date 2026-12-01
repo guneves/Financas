@@ -365,8 +365,6 @@ private fun BalanceHero(view: HomeView, hidden: Boolean, onOpenWeb: (String) -> 
                     items(strip, key = { it.id }) { account -> AccountChip(account, hidden) }
                 }
             }
-            // A Reserva (o Tesouro Reserva): o dinheiro guardado, fora do saldo e dos investimentos.
-            if (HomeLogic.showsReserve(view)) ReserveRow(view.reserveBalance, hidden)
             // A conta em dolar fica fora do total e da faixa acima: so esta entrada e a tela dela.
             if (HomeLogic.hasGlobalAccount(view.accounts)) {
                 val label = stringResource(R.string.home_global_account)
@@ -383,33 +381,6 @@ private fun BalanceHero(view: HomeView, hidden: Boolean, onOpenWeb: (String) -> 
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ReserveRow(total: BigDecimal, hidden: Boolean) {
-    val palette = LocalPalette.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = palette.brandInk.copy(alpha = 0.08f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = stringResource(R.string.home_reserve),
-                color = palette["brand-soft"],
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(total),
-                color = palette.brandInk,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -481,6 +452,15 @@ private fun MonthSummary(summary: HomeSummary, hidden: Boolean, onOpenWeb: (Stri
             label = stringResource(R.string.home_invested),
             value = money(summary.invested - summary.redeemed),
             hint = stringResource(R.string.home_invested_hint, money(summary.invested), money(summary.redeemed)),
+            color = palette.text,
+        )
+    }
+    // A Reserva (o Tesouro Reserva): guardada no mes, fora do "Investido".
+    if (summary.reserved.signum() != 0 || summary.unreserved.signum() != 0) {
+        rows += SummaryRow(
+            label = stringResource(R.string.home_reserve),
+            value = money(summary.reserved - summary.unreserved),
+            hint = stringResource(R.string.home_reserve_hint, money(summary.reserved), money(summary.unreserved)),
             color = palette.text,
         )
     }

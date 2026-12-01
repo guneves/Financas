@@ -247,19 +247,15 @@ export function applyPendingToHome(home, items = []) {
   const accounts = home.accounts || []
   const defaultAccountId = accounts.find((account) => account.is_default)?.id || ''
   const isPortfolio = (id) => accounts.some((account) => account.id === id && account.type === 'BROKERAGE')
-  // A Reserva (services/reserve.py) fica fora do saldo em contas: soma a parte.
-  const isReserve = (id) => accounts.some((account) => account.id === id && account.is_reserve)
 
   const nextAccounts = applyPendingToAccounts(accounts, waiting)
   const deltas = pendingAccountDeltas(waiting, { defaultAccountId })
   let consolidated = toCents(home.consolidated_balance)
-  let reserve = toCents(home.reserve_balance || 0)
   accounts.forEach((account) => {
     const cents = deltas.get(account.id)
     const inReais = !account.currency || account.currency === 'BRL'
     if (cents && inReais && account.type !== 'BROKERAGE' && account.balance_brl !== null && account.balance_brl !== undefined) {
-      if (account.is_reserve) reserve += cents
-      else consolidated += cents
+      consolidated += cents
     }
   })
 
@@ -269,6 +265,9 @@ export function applyPendingToHome(home, items = []) {
     expense: toCents(month.expense),
     invested: toCents(month.invested),
     redeemed: toCents(month.redeemed),
+    // A Reserva (services/home.py): nenhum pendente mexe nela; so passa adiante.
+    reserved: toCents(month.reserved || 0),
+    unreserved: toCents(month.unreserved || 0),
     others_paid: toCents(month.others_paid),
     others_received: toCents(month.others_received),
     balance: toCents(month.balance),
@@ -279,14 +278,7 @@ export function applyPendingToHome(home, items = []) {
     const key = String(item.payload?.date || '').slice(0, 7)
     let field = null
     let cash = 0
-    if (item.kind === 'TRANSFER' && (isReserve(item.payload.account_id) || isReserve(item.payload.transfer_account_id))) {
-      // Banco <-> Reserva: so o saldo do mes anda; nunca aporte nem resgate.
-      const fromReserve = isReserve(item.payload.account_id)
-      const toReserve = isReserve(item.payload.transfer_account_id)
-      const other = fromReserve ? item.payload.transfer_account_id : item.payload.account_id
-      if (fromReserve === toReserve || isPortfolio(other)) return
-      cash = toReserve ? -cents : cents
-    } else if (item.kind === 'TRANSFER') {
+    if (item.kind === 'TRANSFER') {
       const fromPortfolio = isPortfolio(item.payload.account_id)
       const toPortfolio = isPortfolio(item.payload.transfer_account_id)
       if (fromPortfolio === toPortfolio) return
@@ -294,7 +286,6 @@ export function applyPendingToHome(home, items = []) {
       cash = toPortfolio ? -cents : cents
     } else {
       if (isPortfolio(item.payload.account_id || defaultAccountId)) return
-      if (isReserve(item.payload.account_id || defaultAccountId)) return
       cash = item.kind === 'INCOME' ? cents : -cents
       // A regra de services/spending_rules.py: em qualquer caixa, nem despesa nem receita.
       const invoicePayment = String(item.payload.category || '').toLowerCase().startsWith('pagamento fatura')
@@ -312,9 +303,12 @@ export function applyPendingToHome(home, items = []) {
     expense: month.expense / 100,
     invested: month.invested / 100,
     redeemed: month.redeemed / 100,
+    reserved: month.reserved / 100,
+    unreserved: month.unreserved / 100,
     others_paid: month.others_paid / 100,
     others_received: month.others_received / 100,
-    net: (month.income - month.expense - month.invested + month.redeemed + month.others_received - month.others_paid) / 100,
+    net: (month.income - month.expense - month.invested + month.redeemed - month.reserved + month.unreserved
+      + month.others_received - month.others_paid) / 100,
     balance: month.balance / 100,
   }))
   const last = months[months.length - 1]
@@ -325,6 +319,9 @@ export function applyPendingToHome(home, items = []) {
     invested: last.invested / 100,
     redeemed: last.redeemed / 100,
     investment_net: (last.invested - last.redeemed) / 100,
+    reserved: last.reserved / 100,
+    unreserved: last.unreserved / 100,
+    reserve_net: (last.reserved - last.unreserved) / 100,
     others_paid: last.others_paid / 100,
     others_received: last.others_received / 100,
     others_net: (last.others_received - last.others_paid) / 100,
@@ -333,7 +330,6 @@ export function applyPendingToHome(home, items = []) {
     ...home,
     accounts: nextAccounts,
     consolidated_balance: consolidated / 100,
-    reserve_balance: reserve / 100,
     flow,
     summary,
     balance_estimated: nextAccounts !== accounts,

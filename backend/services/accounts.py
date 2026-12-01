@@ -28,8 +28,6 @@ def serialize_account(row):
     item = serialize_metadata_row(row)
     if item:
         item["is_default"] = bool(item.get("is_default"))
-        if "is_reserve" in item:
-            item["is_reserve"] = bool(item.get("is_reserve"))
         for key in ("balance", "initial_balance"):
             if key in item and item[key] is not None:
                 item[key] = rounded_money(item[key])
@@ -44,11 +42,10 @@ def default_account_id(current_user_id):
 # carteira (Corretora, cujo saldo so aparece em Investimentos), pelo nome — a
 # ordem da lista de contas, que e a que as telas mostram. A marcada e gravada,
 # para servidor e telas lerem a mesma (is_default).
-# A padrao recebe o lancamento sem conta, em reais: nunca a Corretora, a
-# conta global (outra moeda) nem a Reserva (059), se houver outra.
+# A padrao recebe o lancamento sem conta, em reais: nunca a Corretora nem a
+# conta global (outra moeda), se houver outra.
 DEFAULT_ACCOUNT_ORDER = (
-    "is_default DESC, type = 'BROKERAGE', COALESCE(currency, 'BRL') <> 'BRL', is_reserve = 1,"
-    " name COLLATE NOCASE, created_at, id"
+    "is_default DESC, type = 'BROKERAGE', COALESCE(currency, 'BRL') <> 'BRL', name COLLATE NOCASE, created_at, id"
 )
 
 

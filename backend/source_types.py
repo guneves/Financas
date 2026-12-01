@@ -29,15 +29,16 @@ BROKER_STATEMENT_SOURCE_TYPE = "BROKER_STATEMENT"
 # "Fixed income" numa conta corrente, 2026-10-31): sai do saldo, nunca e despesa nem
 # receita. source_id = o id da transacao na Pluggy.
 BANK_INVESTMENT_SOURCE_TYPE = "BANK_INVESTMENT"
+# A aplicacao e o resgate do Tesouro Reserva numa conta de banco (dono,
+# 2026-12-01; services/reserve.py): o caixa de uma compra/resgate do titulo da
+# Reserva na carteira. Nunca despesa nem receita; no Inicio e "Reserva", a
+# parte do "Investido". source_id = o id da transacao na Pluggy.
+BANK_RESERVE_SOURCE_TYPE = "BANK_RESERVE"
+RESERVE_SOURCE_TYPES = (BANK_RESERVE_SOURCE_TYPE,)
 INVESTMENT_SOURCE_TYPES = (
     INVESTMENT_CASH_SOURCE_TYPE, INVESTMENT_PROCEED_SOURCE_TYPE, BROKER_STATEMENT_SOURCE_TYPE,
-    BANK_INVESTMENT_SOURCE_TYPE,
+    BANK_INVESTMENT_SOURCE_TYPE, BANK_RESERVE_SOURCE_TYPE,
 )
-
-# A ida e a volta do banco para a Reserva (059, services/reserve.py: o Tesouro
-# Reserva): uma TRANSFER entre o banco e a conta Reserva, nunca aporte, despesa
-# nem receita. source_id = o id da transacao na Pluggy, como BANK_INVESTMENT.
-BANK_RESERVE_SOURCE_TYPE = "BANK_RESERVE"
 
 # O que saiu num mes de uma conta sem Pluggy (Inter), numa linha so: o liquido do
 # que entrou nela (dono, 2026-10-31: nao e gasto). Tira o dinheiro do saldo e fica

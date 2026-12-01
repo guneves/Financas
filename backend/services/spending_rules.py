@@ -19,7 +19,12 @@ Todas as expressoes recebem o alias com ponto (`"t."`, `"origin."`) e usam so
 constantes do codigo: nada de valor do usuario entra no SQL.
 """
 
-from source_types import INVESTMENT_SOURCE_TYPES, INVOICE_PAYMENT_SOURCE_TYPES, MONTH_SUMMARY_SOURCE_TYPE
+from source_types import (
+    INVESTMENT_SOURCE_TYPES,
+    INVOICE_PAYMENT_SOURCE_TYPES,
+    MONTH_SUMMARY_SOURCE_TYPE,
+    RESERVE_SOURCE_TYPES,
+)
 
 # O texto de transactions.category de um pagamento de fatura (services/invoices.py).
 INVOICE_PAYMENT_CATEGORY_PREFIX = "Pagamento Fatura"
@@ -57,6 +62,12 @@ def investment_cash_sql(row="t."):
     return f"COALESCE({row}source_type, '') IN ({quoted(INVESTMENT_SOURCE_TYPES)})"
 
 
+def reserve_cash_sql(row="t."):
+    """O caixa da Reserva (o Tesouro Reserva, services/reserve.py): esta no caixa
+    da carteira (`investment_cash_sql`), mas o Inicio o mostra a parte do aporte."""
+    return f"COALESCE({row}source_type, '') IN ({quoted(RESERVE_SOURCE_TYPES)})"
+
+
 def month_summary_sql(row="t."):
     """A linha do Inter (o liquido do mes): mexe no saldo, nunca e gasto."""
     return f"COALESCE({row}source_type, '') = '{MONTH_SUMMARY_SOURCE_TYPE}'"
@@ -71,21 +82,14 @@ def brokerage_account_sql(account="a."):
     return f"COALESCE({account}type, '') = '{BROKERAGE_ACCOUNT_TYPE}'"
 
 
-def reserve_account_sql(account="a."):
-    """A conta Reserva (059, services/reserve.py): o dinheiro guardado fica fora
-    do saldo em contas, das despesas, das receitas e dos aportes."""
-    return f"COALESCE({account}is_reserve, 0) = 1"
-
-
 def plan_row_sql(row="t.", account="a."):
     """A linha que o plano do mes e o orcamento somam (despesa ou receita):
     nao e transferencia, nem pagamento de fatura, nem caixa da carteira, nem a
-    linha do Inter, e a conta e em reais e nao e a Corretora nem a Reserva (ver o topo)."""
+    linha do Inter, e a conta e em reais e nao e a Corretora (ver o topo)."""
     return (
         f"{row}type <> 'TRANSFER'"
         f" AND NOT {invoice_payment_sql(row)}"
         f" AND NOT {brokerage_account_sql(account)}"
-        f" AND NOT {reserve_account_sql(account)}"
         f" AND NOT {investment_cash_sql(row)}"
         f" AND NOT {month_summary_sql(row)}"
         f" AND {reais_account_sql(account)}"

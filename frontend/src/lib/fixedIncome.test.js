@@ -98,6 +98,7 @@ test('rate modes, labels and placeholders', () => {
 test('the one-line description of a title', () => {
   assert.equal(describeFixedIncome({ fixed_income_type: 'CDB', rate_type: 'POS', indexer: 'CDI', cdi_percentage: 1.1 }), 'CDB · 110% do CDI')
   assert.equal(describeFixedIncome({ fixed_income_type: 'TESOURO', rate_type: 'POS', indexer: 'IPCA', annual_rate: 0.065 }), 'Tesouro Direto · IPCA + 6,5% a.a.')
+  assert.equal(describeFixedIncome({ fixed_income_type: 'TESOURO', rate_type: 'POS', indexer: 'SELIC', annual_rate: 0 }), 'Tesouro Direto · Selic')
   assert.equal(describeFixedIncome({ rate_type: 'PRE', annual_rate: 0.12345 }), 'Pré 12,35% a.a.')
   assert.equal(describeFixedIncome({ fixed_income_type: 'LCA', rate_type: 'POS', indexer: 'CDI_PLUS', annual_rate: 0.015 }), 'LCA · CDI + 1,5% a.a.')
   assert.equal(describeFixedIncome({ fixed_income_type: 'CDB', rate_type: 'PRE' }), 'CDB')

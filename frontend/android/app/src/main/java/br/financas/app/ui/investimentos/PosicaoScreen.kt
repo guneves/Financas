@@ -133,6 +133,7 @@ fun PosicaoScreen(viewModel: PosicaoViewModel, onBack: () -> Unit, onTab: (Inves
                     SelectOption(PortfolioView.Tab.VARIAVEL.name, stringResource(R.string.inv_tab_variable)),
                     SelectOption(PortfolioView.Tab.FIXA.name, stringResource(R.string.inv_tab_fixed)),
                     SelectOption(PortfolioView.Tab.TESOURO.name, stringResource(R.string.inv_tab_treasury)),
+                    SelectOption(PortfolioView.Tab.RESERVA.name, stringResource(R.string.inv_tab_reserve)),
                 ),
                 value = viewModel.tab.name,
                 onChange = { viewModel.selectTab(PortfolioView.Tab.valueOf(it)) },

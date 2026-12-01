@@ -7,7 +7,8 @@
 // digitado a mao e essa transferencia. No banco o caixa e o provento sao
 // linhas EXPENSE / INCOME comuns (o saldo da conta precisa delas), entao a
 // distincao e feita na leitura.
-export const INVESTMENT_SOURCE_TYPES = ['INVESTMENT_TRANSACTION', 'INVESTMENT_PROCEED', 'BROKER_STATEMENT', 'BANK_INVESTMENT']
+// BANK_RESERVE: o caixa do Tesouro Reserva (a Reserva na carteira, services/reserve.py).
+export const INVESTMENT_SOURCE_TYPES = ['INVESTMENT_TRANSACTION', 'INVESTMENT_PROCEED', 'BROKER_STATEMENT', 'BANK_INVESTMENT', 'BANK_RESERVE']
 
 // Estorno no cartao (033): uma linha da fatura com kind = 'REFUND' e valor
 // positivo, que abate a fatura em vez de somar. Toda soma de compras no
@@ -71,14 +72,7 @@ export const activeAccounts = (accounts = []) => accounts.filter((account) => !a
 // somados no servidor (GET /api/home, services/home.py).
 export const isPortfolioAccount = (account) => account?.type === 'BROKERAGE'
 
-// A Reserva (servidor: services/reserve.py): dinheiro guardado, fora do "Saldo
-// em conta" e dos investimentos; o Inicio a mostra a parte.
-export const isReserveAccount = (account) => Boolean(account?.is_reserve)
-
-export const bankingAccounts = (accounts = []) =>
-  accounts.filter((account) => !isPortfolioAccount(account) && !isReserveAccount(account))
-
-export const reserveAccounts = (accounts = []) => accounts.filter(isReserveAccount)
+export const bankingAccounts = (accounts = []) => accounts.filter((account) => !isPortfolioAccount(account))
 
 // O saldo das contas Corretora, que so a area de investimentos mostra.
 export const portfolioCashBalance = (accounts = []) =>

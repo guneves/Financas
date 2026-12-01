@@ -23,7 +23,7 @@ from dates import month_key
 from db import get_db, new_id, row_to_dict, utc_timestamp
 from money import parse_money, rounded_money
 from services.invoices import local_today
-from services.portfolio import build_portfolio_snapshot
+from services.portfolio import build_portfolio_snapshot, invested_assets, invested_net_balance
 from services.proceeds import paid_proceeds_by_asset
 from validators import (
     ValidationError,
@@ -101,9 +101,10 @@ def current_values(conn, current_user_id, kinds, today):
     snapshot = None
     if kinds & {"PORTFOLIO", "ASSET_CLASS"}:
         snapshot = build_portfolio_snapshot(current_user_id)
-        values["PORTFOLIO"] = safe_float(snapshot.get("current_net_balance"))
+        # A Reserva (o Tesouro Reserva) esta na carteira mas nao e meta de investimento.
+        values["PORTFOLIO"] = invested_net_balance(snapshot)
         by_class = {}
-        for position in snapshot.get("assets") or []:
+        for position in invested_assets(snapshot):
             by_class[position.get("class")] = by_class.get(position.get("class"), 0.0) + safe_float(position.get("net_value"))
         values["ASSET_CLASS"] = by_class
     if "MONTHLY_INCOME" in kinds:

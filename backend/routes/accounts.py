@@ -29,7 +29,7 @@ from services.accounts import (
     transfer_amount_for,
 )
 from services.fx import BASE_CURRENCY, SUPPORTED_CURRENCIES, normalize_currency, with_balance_in_brl
-from services import entries, global_account, manual_entries, reserve
+from services import entries, global_account, manual_entries
 from services.inbox_decisions import absorb_created
 from services.invoices import apply_due_autopay
 from services.investments import PORTFOLIO_ACCOUNT_TYPE
@@ -85,9 +85,6 @@ def accounts(current_user_id):
             raise ValidationError(f"Moeda nao suportada: {currency}.")
         if currency != BASE_CURRENCY and account_type == PORTFOLIO_ACCOUNT_TYPE:
             raise ValidationError("A Corretora e em reais.")
-        is_reserve = payload.get("is_reserve") is True
-        if is_reserve:
-            reserve.validate_reserve(account_type, currency)
     except ValidationError as exc:
         return validation_error(str(exc))
 
@@ -97,8 +94,8 @@ def accounts(current_user_id):
             conn.execute(
                 """
                 INSERT INTO accounts
-                (id, user_id, name, type, institution, initial_balance, currency, is_reserve)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (id, user_id, name, type, institution, initial_balance, currency)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     account_id,
@@ -108,7 +105,6 @@ def accounts(current_user_id):
                     institution or None,
                     initial_balance,
                     currency,
-                    1 if is_reserve else 0,
                 ),
             )
             row = fetch_account(conn, current_user_id, account_id)
@@ -197,22 +193,12 @@ def account_detail(current_user_id, account_id):
                 )
             if "archived_at" in payload and payload.get("archived_at") in (None, ""):
                 updates["archived_at"] = None
-            if "is_reserve" in payload:
-                if not isinstance(payload.get("is_reserve"), bool):
-                    raise ValidationError("Reserva deve ser verdadeiro ou falso.")
-                updates["is_reserve"] = 1 if payload["is_reserve"] else 0
         except ValidationError as exc:
             return validation_error(str(exc))
 
         final_type = updates.get("type", account["type"])
         if final_type == PORTFOLIO_ACCOUNT_TYPE and normalize_currency(account["currency"]) != BASE_CURRENCY:
             return validation_error("A Corretora e em reais.")
-        final_reserve = bool(updates.get("is_reserve", account["is_reserve"]))
-        if final_reserve:
-            try:
-                reserve.validate_reserve(final_type, account["currency"])
-            except ValidationError as exc:
-                return validation_error(str(exc))
         archived_after = updates.get("archived_at", account["archived_at"])
         make_default = payload.get("is_default") is True
         if make_default:
@@ -226,13 +212,9 @@ def account_detail(current_user_id, account_id):
                 # O saldo da Corretora so aparece em Investimentos; a padrao e
                 # onde cai o lancamento sem conta, e ele sumiria do Inicio.
                 return validation_error("A conta da carteira (Corretora) nao pode ser a padrao.")
-            if final_reserve:
-                # A Reserva fica fora do "Saldo em conta": o lancamento sem
-                # conta nao pode cair nela.
-                return validation_error("A Reserva nao pode ser a conta padrao.")
             updates["is_default"] = 1
-        elif (final_type == PORTFOLIO_ACCOUNT_TYPE or final_reserve) and account["is_default"]:
-            # A padrao virou a conta da carteira ou a Reserva: a marca passa para outra.
+        elif final_type == PORTFOLIO_ACCOUNT_TYPE and account["is_default"]:
+            # A padrao virou a conta da carteira: a marca passa para outra.
             updates["is_default"] = 0
 
         if not updates:

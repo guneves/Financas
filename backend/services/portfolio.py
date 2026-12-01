@@ -24,7 +24,7 @@ from services.fixed_income import (
 )
 from services import market_listing
 import tesouro_client
-from services.asset_categories import category_fields
+from services.asset_categories import RESERVE_CATEGORY, category_fields
 from services.investments import asset_display_name, fetch_investments
 from services.prices import (
     get_market_prices_with_status,
@@ -830,7 +830,18 @@ def build_portfolio_snapshot(current_user_id):
     for key, value in distribution.items():
         distribution[key] = round((value / current_net_value_all) * 100, 2) if current_net_value_all > 0 else 0
 
+    # A Reserva (asset_categories.RESERVA) esta na carteira, discriminada: o total
+    # dela vem a parte; as metas e a alocacao a deixam de fora (`invested_assets()`).
+    reserve_assets = [asset for asset in processed_assets if is_reserve_position(asset)]
+    reserve = {
+        "total_invested": rounded_money(sum(asset["total_invested"] for asset in reserve_assets)),
+        "current_balance": rounded_money(sum(asset["current_value"] for asset in reserve_assets)),
+        "current_net_balance": rounded_money(sum(asset["net_value"] for asset in reserve_assets)),
+        "count": len(reserve_assets),
+    }
+
     return {
+        "reserve": reserve,
         "total_invested": rounded_money(total_invested_all),
         "current_balance": rounded_money(current_total_value),
         "current_net_balance": rounded_money(current_net_value_all),
@@ -845,6 +856,22 @@ def build_portfolio_snapshot(current_user_id):
         "distribution": distribution,
         "assets": processed_assets,
     }
+
+
+def is_reserve_position(position):
+    """A posicao e da Reserva (o Tesouro Reserva): a categoria calculada."""
+    return position.get("category") == RESERVE_CATEGORY
+
+
+def invested_assets(snapshot):
+    """As posicoes que sao investimento: a carteira sem a Reserva (metas, alocacao)."""
+    return [position for position in snapshot.get("assets") or [] if not is_reserve_position(position)]
+
+
+def invested_net_balance(snapshot):
+    """O liquido da carteira sem a Reserva."""
+    reserve = (snapshot.get("reserve") or {}).get("current_net_balance") or 0
+    return rounded_money(safe_float(snapshot.get("current_net_balance")) - safe_float(reserve))
 
 
 def replace_materialized_positions(current_user_id, assets):

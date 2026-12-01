@@ -13,6 +13,8 @@ async function fetchPortfolio() {
       invested: Number(data.total_invested || 0),
       value: Number(data.current_balance || 0),
       netValue: Number(data.current_net_balance || 0),
+      // A Reserva (o Tesouro Reserva) esta dentro dos totais; aqui o quanto dela.
+      reserveValue: Number(data.reserve?.current_balance || 0),
     },
     // O resultado realizado somado no servidor (o resumo de Operacoes).
     realizedResult: data.realized_result || null,

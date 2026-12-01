@@ -30,6 +30,18 @@ class PortfolioViewTest {
     }
 
     @Test
+    fun theReserveHasItsOwnTabAndLeavesTheFixedIncome() {
+        val cdb = Position("b", "FIXED_INCOME", category = "RENDA_FIXA")
+        val reserve = Position("r", "FIXED_INCOME", category = "RESERVA", currentValue = money("1400"))
+        val all = listOf(cdb, reserve)
+        assertEquals(listOf("b"), all.filter { PortfolioView.inTab(it, Tab.FIXA) }.map { it.id })
+        assertEquals(listOf("r"), all.filter { PortfolioView.inTab(it, Tab.RESERVA) }.map { it.id })
+        val groups = PortfolioView.groupAssets(listOf(reserve), Tab.RESERVA) { it }
+        assertEquals(listOf("Tesouro Reserva"), groups.map { it.label })
+        assertEquals(0, money("1400").compareTo(groups.single().total))
+    }
+
+    @Test
     fun variableGroupsFollowTheKindOrderWithTotals() {
         val items = listOf(
             Position("x", "OTHER", currentValue = money("5")),

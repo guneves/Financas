@@ -56,6 +56,7 @@ from services.corporate_actions import (
 )
 from services.fixed_income import (
     finish_fixed_income_refresh,
+    needs_selic,
     start_fixed_income_refresh,
     validate_fixed_income_metadata,
 )
@@ -1098,7 +1099,7 @@ def load_history_inputs(current_user_id, months_back, asset_class_filter):
     if fixed_titles:
         first_purchase = min(parse_iso_date(investment_transaction_date(inv.get("metadata") or {}, inv.get("created_at"))) for inv in fixed_titles)
         need_ipca = any((inv.get("metadata") or {}).get("indexer") == "IPCA" for inv in fixed_titles)
-        pending_index = start_index_history(first_purchase, need_ipca)
+        pending_index = start_index_history(first_purchase, need_ipca, needs_selic(fixed_titles))
 
     daily_prices = {}
     quoted_assets = [

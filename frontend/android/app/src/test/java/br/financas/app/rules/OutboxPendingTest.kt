@@ -294,28 +294,13 @@ class OutboxPendingTest {
         assertMoney("1442", result.consolidatedBalance)
     }
 
-    // node: 'home: banco -> Reserva pendente sai do saldo em contas, entra na Reserva, nunca e aporte'
+    // node: 'home: a Reserva do servidor passa adiante e entra no liquido do mes'
     @Test
-    fun homePendingTransferToTheReserveIsNeverAnAporte() {
-        val base = home().copy(
-            reserveBalance = money("100"),
-            accounts = homeAccounts + PendingAccount(
-                id = "reserva", type = "SAVINGS", currency = "BRL", balance = money("100"), balanceBrl = money("100"), isReserve = true,
-            ),
-        )
-        val result = applyPendingToHome(base, listOf(
-            item("TRANSFER", PendingPayload(amount = money("1400"), date = "2026-10-12", accountId = "banco", transferAccountId = "reserva")),
-        ))
-        assertMoney("150", result.consolidatedBalance)
-        assertMoney("1500", result.reserveBalance)
-        assertMoney("0", result.summary.invested)
-        assertMoney("150", result.flow[1].balance)
-        // Uma receita na Reserva nao e receita do mes.
-        val income = applyPendingToHome(base, listOf(
-            item("INCOME", PendingPayload(amount = money("10"), date = "2026-10-12", accountId = "reserva")),
-        ))
-        assertMoney("100", income.summary.income)
-        assertMoney("110", income.reserveBalance)
-        assertMoney("1550", income.consolidatedBalance)
+    fun homeReservePassesThroughAndCountsInTheNet() {
+        val base = home().let { it.copy(flow = listOf(it.flow[0], it.flow[1].copy(reserved = money("1400"), net = money("-1340")))) }
+        val result = applyPendingToHome(base, listOf(item("EXPENSE", PendingPayload(amount = money("10"), date = "2026-10-12"))))
+        assertMoney("1400", result.flow[1].reserved)
+        assertMoney("-1350", result.flow[1].net)
+        assertMoney("1400", result.summary.reserved)
     }
 }

@@ -22,9 +22,15 @@ data class HomeMonthDto(
     @SerialName("others_received") val othersReceived: Money = BigDecimal.ZERO,
     val net: Money = BigDecimal.ZERO,
     val balance: Money = BigDecimal.ZERO,
+    /** A Reserva (o Tesouro Reserva, services/reserve.py): guardado e resgatado no mes; 0 num servidor antigo. */
+    val reserved: Money = BigDecimal.ZERO,
+    val unreserved: Money = BigDecimal.ZERO,
 ) {
     val rule: HomeMonth
-        get() = HomeMonth(month, income, expense, invested, redeemed, othersPaid, othersReceived, net, balance)
+        get() = HomeMonth(
+            month, income, expense, invested, redeemed, othersPaid, othersReceived, net, balance,
+            reserved = reserved, unreserved = unreserved,
+        )
 }
 
 /** O `summary` de GET /api/home: o mes atual do fluxo. */
@@ -39,9 +45,15 @@ data class HomeSummaryDto(
     @SerialName("others_paid") val othersPaid: Money = BigDecimal.ZERO,
     @SerialName("others_received") val othersReceived: Money = BigDecimal.ZERO,
     @SerialName("others_net") val othersNet: Money = BigDecimal.ZERO,
+    /** A Reserva no mes, fora do "Investido"; 0 num servidor antigo. */
+    val reserved: Money = BigDecimal.ZERO,
+    val unreserved: Money = BigDecimal.ZERO,
 ) {
     val rule: HomeSummary
-        get() = HomeSummary(income, expense, result, invested, redeemed, investmentNet, othersPaid, othersReceived, othersNet)
+        get() = HomeSummary(
+            income, expense, result, invested, redeemed, investmentNet, othersPaid, othersReceived, othersNet,
+            reserved = reserved, unreserved = unreserved,
+        )
 }
 
 /** A proxima fatura de um cartao (services/card_invoices.py, invoice_summary). */
@@ -71,8 +83,6 @@ data class HomeDto(
     val today: String? = null,
     val month: String? = null,
     @SerialName("consolidated_balance") val consolidatedBalance: Money = BigDecimal.ZERO,
-    /** A Reserva (services/reserve.py), fora do saldo em contas; 0 num servidor antigo. */
-    @SerialName("reserve_balance") val reserveBalance: Money = BigDecimal.ZERO,
     val accounts: List<AccountDto> = emptyList(),
     val summary: HomeSummaryDto = HomeSummaryDto(),
     val flow: List<HomeMonthDto> = emptyList(),
