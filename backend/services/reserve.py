@@ -33,7 +33,14 @@ from source_types import (
 )
 from validators import ValidationError
 
-RESERVE_TEXT = re.compile(r"\btes(ouro)?\s*reserv")
+# O que identifica uma movimentacao da Reserva no texto do banco (minusculas,
+# sem acento, como plain_text() deixa). Outro produto de reserva (uma caixinha,
+# um CDB de liquidez diaria) entra aqui, e so aqui.
+RESERVE_PATTERNS = (
+    r"\btes(ouro)?\s*reserv",  # "TES RESERV COMP/VEND" (BB, BTG), "Tesouro Reserva"
+)
+RESERVE_TEXT = re.compile("|".join(f"(?:{pattern})" for pattern in RESERVE_PATTERNS))
+# A partir de quando a regra vale (a data da linha do banco).
 RESERVE_SINCE = "2026-11-01"
 RESERVE_ACCOUNT_NAME = "Tesouro Reserva"
 RESERVE_INSTITUTION = "Banco do Brasil"
