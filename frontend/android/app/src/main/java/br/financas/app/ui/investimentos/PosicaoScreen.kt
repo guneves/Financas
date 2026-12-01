@@ -312,6 +312,13 @@ private fun EvolutionPanel(viewModel: PosicaoViewModel) {
     // As barras na tela sao de outro periodo: o escolhido ainda nao chegou (ou falhou).
     val stale = viewModel.historyMonths != null && viewModel.historyMonths != viewModel.months
     val loadingText = stringResource(R.string.inv_history_loading)
+    // O que o grafico desenha agora (o aria-label da web): leitor de tela e o teste da troca de periodo.
+    val chartText = if (bars.isEmpty()) "" else stringResource(
+        R.string.inv_evolution_chart_description,
+        bars.size,
+        shortMonthLabel(bars.first().month),
+        shortMonthLabel(bars.last().month),
+    )
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PanelTitle(stringResource(R.string.inv_evolution_title), stringResource(R.string.inv_evolution_description))
@@ -342,7 +349,7 @@ private fun EvolutionPanel(viewModel: PosicaoViewModel) {
                 bars.isEmpty() && !viewModel.history.loaded -> ListSkeleton(rows = 1)
                 else -> {
                     StackedBarChart(
-                        modifier = Modifier.alpha(if (stale) 0.35f else 1f),
+                        modifier = Modifier.alpha(if (stale) 0.35f else 1f).semantics { contentDescription = chartText },
                         columns = bars.map { bar ->
                             BarColumn(
                                 shortMonthLabel(bar.month),

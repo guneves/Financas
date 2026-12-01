@@ -958,6 +958,7 @@
     <string name="inv_history_failed">Não foi possível carregar a evolução do patrimônio.</string>
     <string name="inv_history_period_failed">Não foi possível carregar a evolução neste período.</string>
     <string name="inv_history_loading">Carregando o período</string>
+    <string name="inv_evolution_chart_description">Evolução do patrimônio: %1$d meses, de %2$s a %3$s</string>
     <string name="inv_close">Fechar</string>
     <string name="inv_delete">Excluir</string>
     <string name="inv_export">Exportar</string>
