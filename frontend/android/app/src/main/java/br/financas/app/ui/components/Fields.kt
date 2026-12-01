@@ -44,6 +44,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.parseLocalDate
 import br.financas.app.ui.theme.LocalPalette
@@ -284,7 +289,12 @@ fun DateField(
 
 /**
  * O SegmentedControl de components/ui.jsx: opcoes lado a lado, a escolhida em destaque.
- * 48 dp de altura.
+ * 48 dp de altura, cada rotulo numa linha so e centrado na sua pilula.
+ *
+ * As larguras saem de [segmentWidths]: iguais quando todos os rotulos cabem assim; senao cada
+ * segmento fica com a largura do seu rotulo e a sobra e dividida (com pesos iguais, "Tesouro
+ * Direto" quebrava em duas linhas encostadas na borda da pilula). Se nem assim cabe, o texto
+ * encolhe ate [SEGMENT_MIN_FONT].
  */
 @Composable
 fun SegmentedChoice(
@@ -299,26 +309,90 @@ fun SegmentedChoice(
         shape = RoundedCornerShape(16.dp),
         color = palette["zinc-100"],
     ) {
-        Row(modifier = Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            items.forEach { item ->
-                val active = item.value == value
-                Surface(
-                    selected = active,
-                    onClick = { onChange(item.value) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (active) palette.surface else palette["zinc-100"],
-                    contentColor = if (active) palette.text else palette["zinc-600"],
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+        Layout(
+            modifier = Modifier.padding(4.dp),
+            content = {
+                items.forEach { item ->
+                    val active = item.value == value
+                    Surface(
+                        selected = active,
+                        onClick = { onChange(item.value) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) palette.surface else palette["zinc-100"],
+                        contentColor = if (active) palette.text else palette["zinc-600"],
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            SegmentLabel(item.label)
+                        }
                     }
+                }
+            },
+        ) { measurables, constraints ->
+            val count = measurables.size
+            if (count == 0) return@Layout layout(constraints.minWidth, constraints.minHeight) {}
+            val gap = SEGMENT_GAP.roundToPx()
+            val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+            val available = if (constraints.hasBoundedWidth) constraints.maxWidth - gap * (count - 1) else natural.sum()
+            val widths = segmentWidths(natural, available)
+            val height = measurables.indices
+                .maxOf { measurables[it].maxIntrinsicHeight(widths[it]) }
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            val placeables = measurables.mapIndexed { index, measurable -> measurable.measure(Constraints.fixed(widths[index], height)) }
+            val width = (widths.sum() + gap * (count - 1)).coerceIn(constraints.minWidth, constraints.maxWidth)
+            layout(width, height) {
+                var x = 0
+                placeables.forEach { placeable ->
+                    placeable.placeRelative(x, 0)
+                    x += placeable.width + gap
                 }
             }
         }
     }
+}
+
+private val SEGMENT_GAP = 4.dp
+private val SEGMENT_MIN_FONT = 11.sp
+
+/** Um rotulo de [SegmentedChoice]: uma linha, centrado, com folga das bordas; encolhe se nao cabe. */
+@Composable
+private fun SegmentLabel(text: String) {
+    val style = MaterialTheme.typography.labelLarge
+    val start = if (style.fontSize.isSpecified) style.fontSize else 14.sp
+    var size by remember(text, start) { mutableStateOf(start) }
+    Text(
+        text = text,
+        style = style,
+        fontSize = size,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 10.dp),
+        onTextLayout = { layout ->
+            if (layout.didOverflowWidth && size.value > SEGMENT_MIN_FONT.value) {
+                size = (size.value - 1f).coerceAtLeast(SEGMENT_MIN_FONT.value).sp
+            }
+        },
+    )
+}
+
+/**
+ * As larguras (px) dos segmentos de [SegmentedChoice], que somam exatamente [available]:
+ * iguais quando o maior rotulo ([natural], a largura de cada um) cabe na parte igual; senao a
+ * largura de cada um mais a sobra dividida igualmente; se nem os rotulos cabem, proporcionais a
+ * eles (o texto encolhe). O resto do arredondamento vai para o ultimo.
+ */
+internal fun segmentWidths(natural: List<Int>, available: Int): List<Int> {
+    if (natural.isEmpty()) return emptyList()
+    val count = natural.size
+    val room = available.coerceAtLeast(0)
+    val total = natural.sum()
+    val raw = when {
+        natural.max() * count <= room || total <= 0 -> List(count) { room / count }
+        total <= room -> natural.map { it + (room - total) / count }
+        else -> natural.map { (it.toLong() * room / total).toInt() }
+    }
+    return raw.toMutableList().also { it[count - 1] += room - raw.sum() }
 }

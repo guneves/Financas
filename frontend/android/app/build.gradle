@@ -55,6 +55,12 @@ android {
         buildConfig = true
         compose = true
     }
+    // Os testes de tela na JVM (Robolectric) leem os recursos do app (strings, tema).
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
     // Java e Kotlin no mesmo alvo (o jvmTarget abaixo): os dois tem de concordar.
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
@@ -110,6 +116,15 @@ dependencies {
     implementation "androidx.navigation:navigation-compose:$navigationComposeVersion"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:$androidxLifecycleVersion"
     testImplementation "com.squareup.okhttp3:mockwebserver:$okhttpVersion"
+    // As telas de verdade na JVM, contra um servidor falso (ui/investimentos/EvolutionPeriodTest.kt):
+    // o Compose sob Robolectric, sem emulador.
+    // Sem o runtime nativo (SQLite e graficos nativos, um jar de 160 MB que o Maven Central
+    // recusa com 429 no CI): os testes de tela rodam nos modos LEGACY (EvolutionPeriodTest).
+    testImplementation("org.robolectric:robolectric:$robolectricVersion") {
+        exclude group: 'org.robolectric', module: 'nativeruntime-dist-compat'
+    }
+    testImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    testImplementation "androidx.compose.ui:ui-test-junit4"
     testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$kotlinxCoroutinesVersion"
     testImplementation "junit:junit:$junitVersion"
     // O org.json do Android e so um esboco na JVM; os testes de OutboxRules usam o real.

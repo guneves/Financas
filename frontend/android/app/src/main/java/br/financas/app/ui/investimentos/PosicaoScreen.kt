@@ -22,6 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -308,53 +309,79 @@ private fun EvolutionPanel(viewModel: PosicaoViewModel) {
     val points = viewModel.history.value?.evolution.orEmpty()
     val bars = points.map { PortfolioView.evolutionBar(it.month.orEmpty(), it.valorAplicado, it.patrimonioBruto, it.patrimonio, it.ganhoCapitalBruto) }
     val hasLoss = bars.any { it.perda.signum() > 0 }
+    // As barras na tela sao de outro periodo: o escolhido ainda nao chegou (ou falhou).
+    val stale = viewModel.historyMonths != null && viewModel.historyMonths != viewModel.months
+    val loadingText = stringResource(R.string.inv_history_loading)
+    // O que o grafico desenha agora (o aria-label da web): leitor de tela e o teste da troca de periodo.
+    val chartText = if (bars.isEmpty()) "" else stringResource(
+        R.string.inv_evolution_chart_description,
+        bars.size,
+        shortMonthLabel(bars.first().month),
+        shortMonthLabel(bars.last().month),
+    )
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PanelTitle(stringResource(R.string.inv_evolution_title), stringResource(R.string.inv_evolution_description))
             PeriodChips(PosicaoViewModel.PERIODS, viewModel.months.toString()) { viewModel.changeMonths(it.toInt()) }
-            if (viewModel.history.error.isNotEmpty() || (viewModel.history.offline && points.isEmpty())) {
+            if (viewModel.historyFailed) {
+                AlertMessage(stringResource(R.string.inv_history_period_failed), AlertTone.WARNING, stringResource(R.string.lanc_dismiss))
+                AppButton(stringResource(R.string.lanc_retry), viewModel::retryHistory, Modifier.fillMaxWidth(), variant = ButtonVariant.SECONDARY)
+            } else if (viewModel.history.error.isNotEmpty() || (viewModel.history.offline && points.isEmpty())) {
                 AlertMessage(stringResource(R.string.inv_history_failed), AlertTone.WARNING, stringResource(R.string.lanc_dismiss))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LegendDot(palette["flow-investment"], stringResource(R.string.inv_legend_applied))
-                LegendDot(palette["flow-income"], stringResource(R.string.inv_legend_gain))
-                if (hasLoss) LegendDot(palette["flow-expense"], stringResource(R.string.inv_legend_loss))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LegendDot(palette["flow-investment"], stringResource(R.string.inv_legend_applied))
+                    LegendDot(palette["flow-income"], stringResource(R.string.inv_legend_gain))
+                    if (hasLoss) LegendDot(palette["flow-expense"], stringResource(R.string.inv_legend_loss))
+                }
+                if (viewModel.historyLoading && (stale || bars.isEmpty())) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp).semantics { contentDescription = loadingText },
+                        color = palette.muted,
+                        strokeWidth = 2.dp,
+                    )
+                }
             }
-            if (bars.isEmpty() && !viewModel.history.loaded) {
-                ListSkeleton(rows = 1)
-            } else {
-                StackedBarChart(
-                    columns = bars.map { bar ->
-                        BarColumn(
-                            shortMonthLabel(bar.month),
-                            listOf(
-                                bar.base.toDouble() to palette["flow-investment"],
-                                bar.ganho.toDouble() to palette["flow-income"],
-                                bar.perda.toDouble() to palette["flow-expense"],
-                            ),
-                            null,
-                        )
-                    },
-                    lineColor = palette["zinc-900"],
-                    tickLabel = { if (hidden) "" else HomeFlow.compactAxis(BigDecimal.valueOf(it)) },
-                    selected = viewModel.selectedMonth,
-                    onSelect = viewModel::selectMonth,
-                    maxBarWidth = 32.dp,
-                )
-                viewModel.selectedMonth?.let { index -> bars.getOrNull(index) }?.let { bar ->
-                    Column(
-                        Modifier.fillMaxWidth().background(palette["zinc-50"], androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(shortMonthLabel(bar.month), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        DetailFigure(stringResource(R.string.inv_legend_applied), moneyOrMasked(bar.applied, hidden))
-                        DetailFigure(
-                            stringResource(if (bar.gain.signum() >= 0) R.string.inv_legend_gain else R.string.inv_legend_loss),
-                            moneyOrMasked(bar.gain.abs(), hidden),
-                        )
-                        Text(stringResource(R.string.inv_evolution_gross, moneyOrMasked(bar.patrimonio, hidden)), color = palette.muted, fontSize = 12.sp)
-                        if (bar.patrimonioLiquido.compareTo(bar.patrimonio) != 0) {
-                            Text(stringResource(R.string.inv_evolution_net, moneyOrMasked(bar.patrimonioLiquido, hidden)), color = palette.muted, fontSize = 12.sp)
+            when {
+                // Na falha, sem as barras de outro periodo debaixo do periodo escolhido.
+                viewModel.historyFailed -> Unit
+                bars.isEmpty() && !viewModel.history.loaded -> ListSkeleton(rows = 1)
+                else -> {
+                    StackedBarChart(
+                        modifier = Modifier.alpha(if (stale) 0.35f else 1f).semantics { contentDescription = chartText },
+                        columns = bars.map { bar ->
+                            BarColumn(
+                                shortMonthLabel(bar.month),
+                                listOf(
+                                    bar.base.toDouble() to palette["flow-investment"],
+                                    bar.ganho.toDouble() to palette["flow-income"],
+                                    bar.perda.toDouble() to palette["flow-expense"],
+                                ),
+                                null,
+                            )
+                        },
+                        lineColor = palette["zinc-900"],
+                        tickLabel = { if (hidden) "" else HomeFlow.compactAxis(BigDecimal.valueOf(it)) },
+                        selected = viewModel.selectedMonth,
+                        onSelect = viewModel::selectMonth,
+                        maxBarWidth = 32.dp,
+                    )
+                    viewModel.selectedMonth?.let { index -> bars.getOrNull(index) }?.let { bar ->
+                        Column(
+                            Modifier.fillMaxWidth().background(palette["zinc-50"], androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(shortMonthLabel(bar.month), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            DetailFigure(stringResource(R.string.inv_legend_applied), moneyOrMasked(bar.applied, hidden))
+                            DetailFigure(
+                                stringResource(if (bar.gain.signum() >= 0) R.string.inv_legend_gain else R.string.inv_legend_loss),
+                                moneyOrMasked(bar.gain.abs(), hidden),
+                            )
+                            Text(stringResource(R.string.inv_evolution_gross, moneyOrMasked(bar.patrimonio, hidden)), color = palette.muted, fontSize = 12.sp)
+                            if (bar.patrimonioLiquido.compareTo(bar.patrimonio) != 0) {
+                                Text(stringResource(R.string.inv_evolution_net, moneyOrMasked(bar.patrimonioLiquido, hidden)), color = palette.muted, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
