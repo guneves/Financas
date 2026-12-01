@@ -59,7 +59,7 @@ from asset_classes import QUOTED_ASSET_CLASSES
 from dates import parse_iso_date
 from db import encode_metadata, new_id, parse_metadata_value, utc_timestamp
 from money import rounded_money
-from services import auto_decisions, broker_statement, invoices
+from services import auto_decisions, broker_statement, invoices, reserve
 from services import open_finance_fixed_income as fixed_income_ops
 from services.broker_cash import broker_settlement
 from services.corporate_actions import ensure_outside_corporate_actions
@@ -105,6 +105,8 @@ PROCEED_LINK_CENTS = 5
 # Fundo do banco (BB RF LP High, RF LP Tesouro Selic) ja zerado: DISMISSED.
 PLUGGY_FUND = "MUTUAL_FUND"
 CLOSED_FUND_REASON = "auto:closed_fund"
+# O Tesouro Reserva (059): a Reserva, nunca a carteira.
+RESERVE_REASON = "reserve"
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +450,10 @@ def decide(conn, current_user_id, op):
     (ou segurada). Na soma de digitadas, as outras ficam em op["other_links"];
     uma decisao automatica (fase 2) fica em op["auto_decision"].
     Renda fixa (compra, resgate, cupom) vai por open_finance_fixed_income."""
+    if reserve.is_reserve_text(op["name"]) or reserve.is_reserve_text(op["code"]):
+        # O Tesouro Reserva e a Reserva do dono (services/reserve.py), nunca a
+        # carteira: o dinheiro dele ja e a transferencia do banco.
+        return "DISMISSED", RESERVE_REASON, None
     if op["pluggy_type"] == fixed_income_ops.PLUGGY_FIXED_INCOME:
         return fixed_income_ops.decide(conn, current_user_id, op)
     if is_equity_custody(op):

@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Globe2,
   CreditCard,
+  PiggyBank,
   LineChart as LineChartIcon,
   ListChecks,
   Receipt,
@@ -70,7 +71,7 @@ import {
 } from '../components/charts'
 import { formatCurrency, formatDateBR, formatSignedCurrency, monthKey, monthLabel, shortMonthLabel } from '../lib/format'
 import { MASKED_CURRENCY, usePrivateAxisFormatter, usePrivateFormatter, useValuesHidden } from '../lib/privacy'
-import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMessage, isCardRefund } from '../lib/transactions'
+import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMessage, isCardRefund, reserveAccounts } from '../lib/transactions'
 import { toast } from '../lib/toast'
 import { GLOBAL_ACCOUNT_LABEL, globalAccounts, withoutGlobal } from '../lib/globalAccount'
 import { flowPoint, flowSummary as flowSummaryOf, savingsRateText } from '../lib/homeFlow'
@@ -330,6 +331,8 @@ export default function Dashboard() {
           className="xl:col-span-8"
           total={bankBalance}
           accounts={bankingAccounts(accounts)}
+          reserve={home?.reserve_balance || 0}
+          reserveCount={reserveAccounts(accounts).length}
           monthName={monthLabel(currentKey)}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:col-span-4 xl:grid-cols-1">
@@ -674,7 +677,7 @@ export default function Dashboard() {
 // contas. So a area bancaria — a carteira fica em Investimentos, para o numero
 // daqui ser o dinheiro que existe nas contas. O movimento do mes fica no
 // "Resumo do mes", ao lado. Saldo e contas somem no modo privado.
-function BalanceHero({ total, accounts, monthName, className = '' }) {
+function BalanceHero({ total, accounts, reserve = 0, reserveCount = 0, monthName, className = '' }) {
   const hidden = useValuesHidden()
   const privateMoney = usePrivateFormatter(formatCurrency)
   const wide = useIsSm()
@@ -726,6 +729,15 @@ function BalanceHero({ total, accounts, monthName, className = '' }) {
             )
           })}
         </ul>
+      ) : null}
+      {/* A Reserva (services/reserve.py): o dinheiro guardado, fora do saldo
+          em conta e dos investimentos. Aparece quando ha uma conta Reserva. */}
+      {reserveCount > 0 || reserve !== 0 ? (
+        <div className="flex items-center gap-2 rounded-2xl bg-white/[0.08] px-3 py-2 sm:px-4 sm:py-3">
+          <PiggyBank className="h-4 w-4 shrink-0 text-brand-soft" aria-hidden="true" />
+          <p className="flex-1 text-sm font-semibold text-brand-soft">Reserva</p>
+          <p className="whitespace-nowrap text-sm font-bold tabular sm:text-[15px]">{privateMoney(reserve)}</p>
+        </div>
       ) : null}
       {/* A conta em dolar nao entra no total nem na lista acima: so esta entrada
           e a tela dela (lib/globalAccount.js). */}

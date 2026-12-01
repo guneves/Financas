@@ -47,6 +47,7 @@ from services import (
     open_finance_invoices,
     open_finance_orphans,
     realized_results,
+    reserve,
 )
 # `open_finance.invoices` e lido de fora (os testes congelam o relogio por ele): fica,
 # mesmo sem uso direto aqui desde que `_today()` foi para open_finance_settings.
@@ -504,6 +505,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             # Depois das compras: o pagamento do banco baixa a fatura delas.
             open_finance_invoices.record_bank_payments(conn, current_user_id)
             open_finance_inbox.mark_bank_investments(conn, current_user_id)
+            reserve.move_recorded(conn, current_user_id)
         conn.execute(
             "UPDATE open_finance_items SET last_sync_at = ?, last_sync_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
             (stamp, stamp, of_item_id, current_user_id),
@@ -780,6 +782,7 @@ def pull_history(current_user_id, history_from, today, adopt_orphans=False, befo
             after_record(conn)
         payments = open_finance_invoices.record_bank_payments(conn, current_user_id)
         open_finance_inbox.mark_bank_investments(conn, current_user_id)
+        reserve.move_recorded(conn, current_user_id)
     return {"items": results, "auto_recorded": auto, "adopted_installments": adopted, "invoice_payments": payments}
 
 

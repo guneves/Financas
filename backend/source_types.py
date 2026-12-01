@@ -34,6 +34,11 @@ INVESTMENT_SOURCE_TYPES = (
     BANK_INVESTMENT_SOURCE_TYPE,
 )
 
+# A ida e a volta do banco para a Reserva (059, services/reserve.py: o Tesouro
+# Reserva): uma TRANSFER entre o banco e a conta Reserva, nunca aporte, despesa
+# nem receita. source_id = o id da transacao na Pluggy, como BANK_INVESTMENT.
+BANK_RESERVE_SOURCE_TYPE = "BANK_RESERVE"
+
 # O que saiu num mes de uma conta sem Pluggy (Inter), numa linha so: o liquido do
 # que entrou nela (dono, 2026-10-31: nao e gasto). Tira o dinheiro do saldo e fica
 # fora de todo total de despesa (Fluxo, Resumo, Orcamento, plano, Ritmo, Extrato).
@@ -56,3 +61,7 @@ INVOICE_PAYMENT_LOCKED_MESSAGE = (
 # id da transacao na Pluggy. O lancamento continua editavel como um digitado;
 # a origem so impede que a mesma transacao vire dois lancamentos.
 OPEN_FINANCE_SOURCE_TYPE = "OPEN_FINANCE"
+
+# O lancamento que uma transacao da Pluggy gravou e que continua dela (a
+# sucessao de ids e a prova do saldo o seguem).
+PLUGGY_OWNED_SOURCE_TYPES = (OPEN_FINANCE_SOURCE_TYPE, BANK_INVESTMENT_SOURCE_TYPE, BANK_RESERVE_SOURCE_TYPE)

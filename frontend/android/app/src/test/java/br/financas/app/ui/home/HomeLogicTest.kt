@@ -82,6 +82,24 @@ class HomeLogicTest {
         assertNull(view.accounts.first { it.id == "usd" }.balanceBrl)
     }
 
+    @Test
+    fun theReserveIsApartFromTheStrip() {
+        val withReserve = home.copy(
+            reserveBalance = money("1400"),
+            accounts = home.accounts + AccountDto(
+                id = "res", name = "Tesouro Reserva", type = "SAVINGS", isReserve = true, balance = money("1400"), balanceBrl = money("1400"),
+            ),
+        )
+        val view = HomeLogic.view(withReserve, emptyList())
+        assertEquals(listOf("main", "save"), HomeLogic.stripAccounts(view.accounts).map { it.id })
+        assertEquals(0, money("1400").compareTo(view.reserveBalance))
+        assertTrue(HomeLogic.showsReserve(view))
+        assertFalse(HomeLogic.showsReserve(HomeLogic.view(home, emptyList())))
+        // O servidor manda is_reserve como bool.
+        val dto = ApiJson.decodeFromString(AccountDto.serializer(), """{"id": "r", "name": "R", "is_reserve": true}""")
+        assertTrue(dto.isReserve)
+    }
+
     private fun invoice(card: String, month: Int, payable: Boolean, total: String) = NextInvoiceDto(
         cardId = card, cardName = card, invoiceMonth = month, invoiceYear = 2026, payable = payable, closed = payable, total = money(total),
     )

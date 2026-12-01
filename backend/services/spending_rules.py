@@ -71,14 +71,21 @@ def brokerage_account_sql(account="a."):
     return f"COALESCE({account}type, '') = '{BROKERAGE_ACCOUNT_TYPE}'"
 
 
+def reserve_account_sql(account="a."):
+    """A conta Reserva (059, services/reserve.py): o dinheiro guardado fica fora
+    do saldo em contas, das despesas, das receitas e dos aportes."""
+    return f"COALESCE({account}is_reserve, 0) = 1"
+
+
 def plan_row_sql(row="t.", account="a."):
     """A linha que o plano do mes e o orcamento somam (despesa ou receita):
     nao e transferencia, nem pagamento de fatura, nem caixa da carteira, nem a
-    linha do Inter, e a conta e em reais e nao e a Corretora (ver o topo)."""
+    linha do Inter, e a conta e em reais e nao e a Corretora nem a Reserva (ver o topo)."""
     return (
         f"{row}type <> 'TRANSFER'"
         f" AND NOT {invoice_payment_sql(row)}"
         f" AND NOT {brokerage_account_sql(account)}"
+        f" AND NOT {reserve_account_sql(account)}"
         f" AND NOT {investment_cash_sql(row)}"
         f" AND NOT {month_summary_sql(row)}"
         f" AND {reais_account_sql(account)}"

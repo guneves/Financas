@@ -247,15 +247,19 @@ export function applyPendingToHome(home, items = []) {
   const accounts = home.accounts || []
   const defaultAccountId = accounts.find((account) => account.is_default)?.id || ''
   const isPortfolio = (id) => accounts.some((account) => account.id === id && account.type === 'BROKERAGE')
+  // A Reserva (services/reserve.py) fica fora do saldo em contas: soma a parte.
+  const isReserve = (id) => accounts.some((account) => account.id === id && account.is_reserve)
 
   const nextAccounts = applyPendingToAccounts(accounts, waiting)
   const deltas = pendingAccountDeltas(waiting, { defaultAccountId })
   let consolidated = toCents(home.consolidated_balance)
+  let reserve = toCents(home.reserve_balance || 0)
   accounts.forEach((account) => {
     const cents = deltas.get(account.id)
     const inReais = !account.currency || account.currency === 'BRL'
     if (cents && inReais && account.type !== 'BROKERAGE' && account.balance_brl !== null && account.balance_brl !== undefined) {
-      consolidated += cents
+      if (account.is_reserve) reserve += cents
+      else consolidated += cents
     }
   })
 
@@ -275,7 +279,14 @@ export function applyPendingToHome(home, items = []) {
     const key = String(item.payload?.date || '').slice(0, 7)
     let field = null
     let cash = 0
-    if (item.kind === 'TRANSFER') {
+    if (item.kind === 'TRANSFER' && (isReserve(item.payload.account_id) || isReserve(item.payload.transfer_account_id))) {
+      // Banco <-> Reserva: so o saldo do mes anda; nunca aporte nem resgate.
+      const fromReserve = isReserve(item.payload.account_id)
+      const toReserve = isReserve(item.payload.transfer_account_id)
+      const other = fromReserve ? item.payload.transfer_account_id : item.payload.account_id
+      if (fromReserve === toReserve || isPortfolio(other)) return
+      cash = toReserve ? -cents : cents
+    } else if (item.kind === 'TRANSFER') {
       const fromPortfolio = isPortfolio(item.payload.account_id)
       const toPortfolio = isPortfolio(item.payload.transfer_account_id)
       if (fromPortfolio === toPortfolio) return
@@ -283,6 +294,7 @@ export function applyPendingToHome(home, items = []) {
       cash = toPortfolio ? -cents : cents
     } else {
       if (isPortfolio(item.payload.account_id || defaultAccountId)) return
+      if (isReserve(item.payload.account_id || defaultAccountId)) return
       cash = item.kind === 'INCOME' ? cents : -cents
       // A regra de services/spending_rules.py: em qualquer caixa, nem despesa nem receita.
       const invoicePayment = String(item.payload.category || '').toLowerCase().startsWith('pagamento fatura')
@@ -321,6 +333,7 @@ export function applyPendingToHome(home, items = []) {
     ...home,
     accounts: nextAccounts,
     consolidated_balance: consolidated / 100,
+    reserve_balance: reserve / 100,
     flow,
     summary,
     balance_estimated: nextAccounts !== accounts,

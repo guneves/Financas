@@ -257,7 +257,7 @@ private fun LazyListScope.contas(viewModel: AjustesViewModel, onOpenLink: (Strin
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(account.name, color = palette["zinc-700"])
-                                    Text(Settings.accountTypeLabel(account.type), fontSize = 13.sp, color = palette.muted)
+                                    Text(Settings.accountLabel(account.type, null, account.isReserve), fontSize = 13.sp, color = palette.muted)
                                 }
                                 val label = stringResource(R.string.ajustes_reactivate_account, account.name)
                                 Surface(
@@ -310,7 +310,7 @@ private fun AccountRow(account: AccountDto, viewModel: AjustesViewModel, onOpenL
                 if (account.id == viewModel.portfolioAccountId) Badge(stringResource(R.string.ajustes_portfolio_badge))
             }
             val institution = account.institution?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-            Text(Settings.accountLabel(account.type, account.currency) + institution, fontSize = 13.sp, color = palette.muted)
+            Text(Settings.accountLabel(account.type, account.currency, account.isReserve) + institution, fontSize = 13.sp, color = palette.muted)
         }
         if (GlobalAccount.isGlobal(account)) {
             // O saldo em dolar so na tela dela.
@@ -338,7 +338,7 @@ private fun AccountRow(account: AccountDto, viewModel: AjustesViewModel, onOpenL
                 color = if (!viewModel.hidden && (balance?.signum() ?: 0) < 0) palette.loss else palette.text,
             )
         }
-        val menu = Settings.accountMenu(account.type, account.isDefault, account.currency)
+        val menu = Settings.accountMenu(account.type, account.isDefault, account.currency, account.isReserve)
         val actions = buildList {
             add(MenuAction(stringResource(R.string.ajustes_edit_account)) { viewModel.openEditAccount(account) })
             if (menu.makeDefault) add(MenuAction(stringResource(R.string.ajustes_make_default)) { viewModel.makeDefault(account) })

@@ -71,7 +71,14 @@ export const activeAccounts = (accounts = []) => accounts.filter((account) => !a
 // somados no servidor (GET /api/home, services/home.py).
 export const isPortfolioAccount = (account) => account?.type === 'BROKERAGE'
 
-export const bankingAccounts = (accounts = []) => accounts.filter((account) => !isPortfolioAccount(account))
+// A Reserva (servidor: services/reserve.py): dinheiro guardado, fora do "Saldo
+// em conta" e dos investimentos; o Inicio a mostra a parte.
+export const isReserveAccount = (account) => Boolean(account?.is_reserve)
+
+export const bankingAccounts = (accounts = []) =>
+  accounts.filter((account) => !isPortfolioAccount(account) && !isReserveAccount(account))
+
+export const reserveAccounts = (accounts = []) => accounts.filter(isReserveAccount)
 
 // O saldo das contas Corretora, que so a area de investimentos mostra.
 export const portfolioCashBalance = (accounts = []) =>

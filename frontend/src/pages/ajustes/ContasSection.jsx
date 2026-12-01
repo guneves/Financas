@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Archive, Landmark, Pencil, Plus, RotateCcw, Star, TrendingUp, Unlink } from 'lucide-react'
+import { Archive, Landmark, Pencil, PiggyBank, Plus, RotateCcw, Star, TrendingUp, Unlink } from 'lucide-react'
 import { accountsApi } from '../../lib/dataApi'
 import { formatCurrency } from '../../lib/format'
 import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
@@ -37,7 +37,13 @@ export const ACCOUNT_TYPE_LABELS = {
 // O app e em reais: a unica moeda a escolher e a da Conta global (US$), um
 // tipo so desta lista (lib/globalAccount.js); no servidor ela e CHECKING em USD.
 const GLOBAL_TYPE = 'GLOBAL_USD'
-const NEW_ACCOUNT_TYPES = { ...ACCOUNT_TYPE_LABELS, [GLOBAL_TYPE]: 'Conta global (US$)' }
+// A Reserva (o Tesouro Reserva): tambem so desta lista; no servidor e SAVINGS
+// com is_reserve (services/reserve.py).
+const RESERVE_TYPE = 'RESERVE'
+const RESERVE_LABEL = 'Reserva'
+const NEW_ACCOUNT_TYPES = { ...ACCOUNT_TYPE_LABELS, [RESERVE_TYPE]: RESERVE_LABEL, [GLOBAL_TYPE]: 'Conta global (US$)' }
+
+const accountTypeLabel = (account) => (account.is_reserve ? RESERVE_LABEL : ACCOUNT_TYPE_LABELS[account.type] || account.type)
 const emptyAccountForm = () => ({ name: '', type: 'CHECKING', institution: '', initial_balance: '' })
 
 const NO_ITEMS = []
@@ -85,12 +91,14 @@ export default function ContasSection() {
     setError('')
     try {
       const global = accountForm.type === GLOBAL_TYPE
+      const reserve = accountForm.type === RESERVE_TYPE
       await accountsApi.create({
         name: accountForm.name,
-        type: global ? 'CHECKING' : accountForm.type,
+        type: global ? 'CHECKING' : reserve ? 'SAVINGS' : accountForm.type,
         institution: accountForm.institution,
         initial_balance: initialBalance ?? 0,
         ...(global ? { currency: 'USD' } : {}),
+        ...(reserve ? { is_reserve: true } : {}),
       })
       await fetchAccounts()
       toast(`Conta "${accountForm.name}" criada.`)
@@ -180,7 +188,7 @@ export default function ContasSection() {
     const isPortfolio = account.type === PORTFOLIO_ACCOUNT_TYPE
     return [
       { label: 'Editar conta', icon: Pencil, onSelect: () => openEdit(account) },
-      !account.is_default && !isPortfolio && !isGlobalAccount(account)
+      !account.is_default && !isPortfolio && !isGlobalAccount(account) && !account.is_reserve
         ? { label: 'Tornar padrão', icon: Star, onSelect: () => updateAccount(account, { is_default: true }, `"${account.name}" é a conta padrão.`, 'Não foi possível trocar a conta padrão.') }
         : null,
       !isPortfolio && !account.is_default && isBrlAccount(account)
@@ -188,6 +196,11 @@ export default function ContasSection() {
         : null,
       isPortfolio
         ? { label: 'Desvincular da carteira', icon: Unlink, onSelect: () => handleUnlinkFromPortfolio(account) }
+        : null,
+      !isPortfolio && isBrlAccount(account)
+        ? account.is_reserve
+          ? { label: 'Deixar de ser Reserva', icon: PiggyBank, onSelect: () => updateAccount(account, { is_reserve: false }, `"${account.name}" voltou ao Saldo em conta.`, 'Não foi possível mudar a conta.') }
+          : { label: 'Marcar como Reserva', icon: PiggyBank, onSelect: () => updateAccount(account, { is_reserve: true }, `"${account.name}" agora é Reserva: fica fora do Saldo em conta.`, 'Não foi possível mudar a conta.') }
         : null,
       { label: 'Arquivar conta', icon: Archive, onSelect: () => handleArchiveAccount(account) },
     ].filter(Boolean)
@@ -210,7 +223,7 @@ export default function ContasSection() {
     <Panel id="contas" className="scroll-mt-20 lg:scroll-mt-8">
       <PanelHeader
         title="Contas"
-        description="Saldo de cada conta. Transferências entre elas não contam como receita nem despesa. As operações de investimento saem da conta da carteira (tipo Corretora)."
+        description="Saldo de cada conta. Transferências entre elas não contam como receita nem despesa. As operações de investimento saem da conta da carteira (tipo Corretora); o dinheiro guardado fica na Reserva."
         actions={<Badge>{accounts.length} conta(s)</Badge>}
       />
 
@@ -228,9 +241,10 @@ export default function ContasSection() {
                     <span className="truncate">{account.name}</span>
                     {account.is_default ? <Badge>Padrão</Badge> : null}
                     {account.id === portfolioAccountId ? <Badge>Carteira</Badge> : null}
+                    {account.is_reserve ? <Badge>Reserva</Badge> : null}
                   </p>
                   <p className="text-sm text-zinc-600">
-                    {isGlobalAccount(account) ? `${GLOBAL_ACCOUNT_LABEL} (${accountCurrency(account)})` : ACCOUNT_TYPE_LABELS[account.type] || account.type}
+                    {isGlobalAccount(account) ? `${GLOBAL_ACCOUNT_LABEL} (${accountCurrency(account)})` : accountTypeLabel(account)}
                     {account.institution ? ` · ${account.institution}` : ''}
                   </p>
                 </div>
@@ -267,7 +281,7 @@ export default function ContasSection() {
                 <div key={account.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate font-medium text-zinc-500">{account.name}</p>
-                    <p className="text-sm text-zinc-500">{ACCOUNT_TYPE_LABELS[account.type] || account.type}</p>
+                    <p className="text-sm text-zinc-500">{accountTypeLabel(account)}</p>
                   </div>
                   <IconButton
                     label={`Reativar a conta ${account.name}`}
@@ -290,7 +304,8 @@ export default function ContasSection() {
               label="Tipo"
               hint={accountForm.type === PORTFOLIO_ACCOUNT_TYPE
                 ? 'Conta da carteira: as operações de investimento saem dela.'
-                : accountForm.type === GLOBAL_TYPE ? 'Em dólar: saldo e extrato em US$ na tela Conta global; fica fora do Saldo em conta.' : undefined}
+                : accountForm.type === GLOBAL_TYPE ? 'Em dólar: saldo e extrato em US$ na tela Conta global; fica fora do Saldo em conta.'
+                  : accountForm.type === RESERVE_TYPE ? 'Dinheiro guardado (ex.: Tesouro Reserva): aparece à parte no Início, fora do Saldo em conta e dos investimentos.' : undefined}
             >
               <select value={accountForm.type} onChange={(event) => setAccountForm({ ...accountForm, type: event.target.value })} className="app-select">
                 {Object.entries(NEW_ACCOUNT_TYPES).map(([value, label]) => (
