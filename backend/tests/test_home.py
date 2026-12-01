@@ -38,7 +38,8 @@ def month(home, key):
 
 ZERO_SUMMARY = {
     "income": 0, "expense": 0, "result": 0, "invested": 0, "redeemed": 0,
-    "investment_net": 0, "others_paid": 0, "others_received": 0, "others_net": 0,
+    "investment_net": 0, "reserved": 0, "unreserved": 0, "reserve_net": 0,
+    "others_paid": 0, "others_received": 0, "others_net": 0,
 }
 
 

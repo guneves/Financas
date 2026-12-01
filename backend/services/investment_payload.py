@@ -167,11 +167,11 @@ def registered_split_events(current_user_id):
     return events
 
 
-def start_index_history(start_date, need_ipca):
-    """Comeca a buscar CDI (e IPCA) do BCB; `wait_index_history()` colhe.
+def start_index_history(start_date, need_ipca, need_selic=False):
+    """Comeca a buscar CDI (e IPCA, e Selic) do BCB; `wait_index_history()` colhe.
 
     O prazo conta daqui: quem espera depois de outra busca nao ganha outro."""
-    future = _index_history_executor.submit(index_history, start_date, need_ipca)
+    future = _index_history_executor.submit(index_history, start_date, need_ipca, need_selic)
     return future, time.monotonic() + PRICE_FETCH_TIMEOUT_SECONDS
 
 

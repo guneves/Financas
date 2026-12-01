@@ -29,7 +29,7 @@ from asset_classes import ALLOWED_ASSET_CLASSES, ASSET_CLASS_LABELS, is_quoted_a
 from db import get_db, new_id
 from money import rounded_money
 from services.investments import ensure_asset_owner
-from services.portfolio import build_portfolio_snapshot
+from services.portfolio import build_portfolio_snapshot, invested_assets
 from validators import ValidationError, safe_float
 
 # Um ativo acima disto (% do valor liquido da carteira) pede atencao.
@@ -82,9 +82,10 @@ def split_by_shortfall(amount, items):
 
 
 def group_positions(snapshot):
-    """{classe: {asset_id: posicao agregada}} a partir das posicoes da carteira."""
+    """{classe: {asset_id: posicao agregada}} a partir das posicoes da carteira.
+    A Reserva (o Tesouro Reserva) fica de fora: nao e investimento a rebalancear."""
     classes = {}
-    for position in snapshot.get("assets") or []:
+    for position in invested_assets(snapshot):
         asset_class = position.get("class")
         key = position.get("asset_id") or position.get("id")
         bucket = classes.setdefault(asset_class, {})

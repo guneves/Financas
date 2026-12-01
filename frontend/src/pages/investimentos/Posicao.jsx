@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Banknote, Briefcase, ChevronDown, Download, Info, Landmark, Pencil, Plus, RefreshCw, Trash2, TrendingUp, X } from 'lucide-react'
+import { Banknote, Briefcase, ChevronDown, Download, Info, Landmark, Pencil, PiggyBank, Plus, RefreshCw, Trash2, TrendingUp, X } from 'lucide-react'
 import InvestmentLaunchModal from '../../components/InvestmentLaunchModal'
 import CashLinkField, { cashLinkMetadata, emptyCashLink } from '../../components/CashLinkField'
 import {
@@ -47,11 +47,15 @@ const POSITION_TABS = [
   { value: 'VARIAVEL', label: 'Variável', icon: TrendingUp },
   { value: 'FIXA', label: 'Renda fixa', icon: Landmark },
   { value: 'TESOURO', label: 'Tesouro Direto', icon: Banknote },
+  { value: 'RESERVA', label: 'Reserva', icon: PiggyBank },
 ]
 
 // Tesouro Direto e a categoria TESOURO da renda fixa (`category` da posicao,
 // services/asset_categories.py): aba propria, agrupada pelo indexador.
 const isTreasury = (asset) => asset.category === 'TESOURO'
+// A Reserva (o Tesouro Reserva, services/reserve.py): renda fixa discriminada,
+// fora das metas e da alocacao. Aba propria, um grupo so.
+const isReserve = (asset) => asset.category === 'RESERVA'
 const RATE_KIND_ORDER = ['POS', 'PRE', 'IPCA']
 const RATE_KIND_GROUP_LABELS = { POS: 'Pós-fixado (Selic)', PRE: 'Pré-fixado', IPCA: 'IPCA+' }
 const NO_RATE_KIND = 'SEM_INDEXADOR'
@@ -81,6 +85,7 @@ const NO_FIXED_INCOME_TYPE = 'SEM_TIPO'
 // tipo do titulo (CDB, LCI...), Tesouro pelo indexador. Aporte antigo sem tipo cai em
 // "Sem tipo", no fim.
 function groupKeyAndLabel(asset, activeTab) {
+  if (activeTab === 'RESERVA') return ['RESERVA', 'Tesouro Reserva']
   if (activeTab === 'TESOURO') {
     const key = asset.rate_kind || NO_RATE_KIND
     return [key, RATE_KIND_GROUP_LABELS[key] || 'Sem indexador']
@@ -248,8 +253,9 @@ export default function Posicao() {
 
   const filteredAssets = assets.filter((asset) => {
     if (activeTab === 'VARIAVEL') return asset.class !== 'FIXED_INCOME'
-    if (activeTab === 'FIXA') return asset.class === 'FIXED_INCOME' && !isTreasury(asset)
+    if (activeTab === 'FIXA') return asset.class === 'FIXED_INCOME' && !isTreasury(asset) && !isReserve(asset)
     if (activeTab === 'TESOURO') return isTreasury(asset)
+    if (activeTab === 'RESERVA') return isReserve(asset)
     return true
   })
   const assetGroups = groupAssets(filteredAssets, activeTab)
@@ -461,6 +467,10 @@ function PortfolioSummary({ totals }) {
           tone: hidden ? 'neutral' : result >= 0 ? 'gain' : 'loss',
         },
         { label: 'Líquido estimado', value: money(totals.netValue), hint: 'Após IR e custódia da renda fixa' },
+        // A Reserva esta na carteira, discriminada: fora das metas e da alocacao.
+        ...(totals.reserveValue
+          ? [{ label: 'Reserva', value: money(totals.reserveValue), hint: 'Tesouro Reserva, incluído na carteira' }]
+          : []),
       ]}
     />
   )

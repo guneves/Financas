@@ -39,7 +39,7 @@ from applog import get_logger
 from dates import local_now, parse_iso_date
 from db import get_db
 from money import rounded_money
-from services.asset_categories import asset_category
+from services.asset_categories import asset_category, is_reserve_metadata
 from services.fixed_income import (
     closed_fixed_income_title_ids,
     fixed_income_asset_result,
@@ -66,7 +66,11 @@ IOF_TABLE = (
 
 def is_treasury_title(asset_class, ticker, metadata):
     metadata = metadata or {}
-    return asset_category(asset_class, ticker, metadata.get("fixed_income_type") or None) == "TESOURO"
+    # A Reserva (o Tesouro Reserva) e avaliada pela curva da Selic, nunca pelo
+    # arquivo de precos do Tesouro Direto (asset_categories.RESERVA).
+    return asset_category(
+        asset_class, ticker, metadata.get("fixed_income_type") or None, is_reserve_metadata(metadata),
+    ) == "TESOURO"
 
 
 def iof_rate(days):

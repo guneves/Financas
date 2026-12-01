@@ -505,7 +505,9 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             # Depois das compras: o pagamento do banco baixa a fatura delas.
             open_finance_invoices.record_bank_payments(conn, current_user_id)
             open_finance_inbox.mark_bank_investments(conn, current_user_id)
-            reserve.move_recorded(conn, current_user_id)
+        # O Tesouro Reserva (services/reserve.py): cada caixa da Reserva com a sua
+        # operacao na carteira, gravando sozinho ou nao (a linha ja e o caixa).
+        reserve_recorded = reserve.move_recorded(conn, current_user_id)
         conn.execute(
             "UPDATE open_finance_items SET last_sync_at = ?, last_sync_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
             (stamp, stamp, of_item_id, current_user_id),
@@ -518,7 +520,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             # Os conflitos que se resolvem sozinhos (automation-prompt 1.4): o
             # valor do banco passado o prazo, a linha sumida pela prova do saldo.
             resolved = conflict_resolution.resolve(conn, current_user_id, of_item_id, today)
-    if open_finance_investments.recorded_any(investments):
+    if open_finance_investments.recorded_any(investments) or reserve_recorded:
         realized_results.refresh_realized_results(current_user_id)
     logger.info(
         "Open Finance: pull",
@@ -782,7 +784,9 @@ def pull_history(current_user_id, history_from, today, adopt_orphans=False, befo
             after_record(conn)
         payments = open_finance_invoices.record_bank_payments(conn, current_user_id)
         open_finance_inbox.mark_bank_investments(conn, current_user_id)
-        reserve.move_recorded(conn, current_user_id)
+        reserve_recorded = reserve.move_recorded(conn, current_user_id)
+    if reserve_recorded:
+        realized_results.refresh_realized_results(current_user_id)
     return {"items": results, "auto_recorded": auto, "adopted_installments": adopted, "invoice_payments": payments}
 
 

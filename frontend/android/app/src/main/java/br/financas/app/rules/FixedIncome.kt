@@ -189,6 +189,9 @@ object FixedIncome {
             metadata.rateType == "PRE" -> metadata.annualRate?.let { "Pré ${percent(it)}% a.a." }
             metadata.indexer == "CDI_PLUS" -> metadata.annualRate?.let { "CDI + ${percent(it)}% a.a." }
             metadata.indexer == "IPCA" -> metadata.annualRate?.let { "IPCA + ${percent(it)}% a.a." }
+            // O Tesouro Reserva: a Selic pura (services/reserve.py), ou Selic + uma taxa.
+            metadata.indexer == "SELIC" ->
+                metadata.annualRate?.takeIf { it != 0.0 }?.let { "Selic + ${percent(it)}% a.a." } ?: "Selic"
             else -> metadata.cdiPercentage?.let { "${percent(it)}% do CDI" }
         }
         return listOfNotNull(typeLabel, rateLabel).filter { it.isNotEmpty() }.joinToString(" · ")

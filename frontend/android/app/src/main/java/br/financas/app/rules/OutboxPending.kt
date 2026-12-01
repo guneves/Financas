@@ -44,8 +44,6 @@ data class PendingAccount(
     val currency: String? = null,
     val isDefault: Boolean = false,
     val balanceEstimated: Boolean = false,
-    /** A Reserva (services/reserve.py): fora do saldo em contas, somada a parte. */
-    val isReserve: Boolean = false,
 )
 
 /** Um pendente como linha do extrato (pendingAsTransactions); source_type e sempre null. */
@@ -76,6 +74,9 @@ data class HomeMonth(
     val othersReceived: BigDecimal = BigDecimal.ZERO,
     val net: BigDecimal = BigDecimal.ZERO,
     val balance: BigDecimal = BigDecimal.ZERO,
+    /** A Reserva (services/reserve.py): nenhum pendente mexe nela; so passa adiante. */
+    val reserved: BigDecimal = BigDecimal.ZERO,
+    val unreserved: BigDecimal = BigDecimal.ZERO,
 )
 
 /** O `summary` de GET /api/home: o ultimo mes do fluxo com o resultado e os liquidos. */
@@ -89,6 +90,8 @@ data class HomeSummary(
     val othersPaid: BigDecimal = BigDecimal.ZERO,
     val othersReceived: BigDecimal = BigDecimal.ZERO,
     val othersNet: BigDecimal = BigDecimal.ZERO,
+    val reserved: BigDecimal = BigDecimal.ZERO,
+    val unreserved: BigDecimal = BigDecimal.ZERO,
 )
 
 /** O que applyPendingToHome le e escreve de GET /api/home. */
@@ -98,8 +101,6 @@ data class HomeData(
     val summary: HomeSummary,
     val flow: List<HomeMonth>,
     val balanceEstimated: Boolean = false,
-    /** O que esta na Reserva (reserve_balance); 0 num servidor antigo. */
-    val reserveBalance: BigDecimal = BigDecimal.ZERO,
 )
 
 object OutboxPending {
@@ -231,17 +232,15 @@ object OutboxPending {
         val accounts = home.accounts
         val defaultAccountId = accounts.firstOrNull { it.isDefault }?.id ?: ""
         fun isPortfolio(id: String?) = accounts.any { it.id == id && it.type == "BROKERAGE" }
-        fun isReserve(id: String?) = accounts.any { it.id == id && it.isReserve }
 
         val nextAccounts = applyPendingToAccounts(accounts, waiting)
         val deltas = pendingAccountDeltas(waiting, defaultAccountId)
         var consolidated = toCents(home.consolidatedBalance)
-        var reserve = toCents(home.reserveBalance)
         accounts.forEach { account ->
             val cents = deltas[account.id] ?: 0L
             val inReais = account.currency.isNullOrEmpty() || account.currency == "BRL"
             if (cents != 0L && inReais && account.type != "BROKERAGE" && account.balanceBrl != null) {
-                if (account.isReserve) reserve += cents else consolidated += cents
+                consolidated += cents
             }
         }
 
@@ -260,15 +259,7 @@ object OutboxPending {
             val key = (payload.date ?: "").take(7)
             val field: Int?
             val cash: Long
-            if (item.kind == "TRANSFER" && (isReserve(payload.accountId) || isReserve(payload.transferAccountId))) {
-                // Banco <-> Reserva: so o saldo do mes anda; nunca aporte nem resgate.
-                val fromReserve = isReserve(payload.accountId)
-                val toReserve = isReserve(payload.transferAccountId)
-                val other = if (fromReserve) payload.transferAccountId else payload.accountId
-                if (fromReserve == toReserve || isPortfolio(other)) return@forEach
-                field = null
-                cash = if (toReserve) -cents else cents
-            } else if (item.kind == "TRANSFER") {
+            if (item.kind == "TRANSFER") {
                 val fromPortfolio = isPortfolio(payload.accountId)
                 val toPortfolio = isPortfolio(payload.transferAccountId)
                 if (fromPortfolio == toPortfolio) return@forEach
@@ -276,7 +267,7 @@ object OutboxPending {
                 cash = if (toPortfolio) -cents else cents
             } else {
                 val account = payload.accountId.takeUnless { it.isNullOrEmpty() } ?: defaultAccountId
-                if (isPortfolio(account) || isReserve(account)) return@forEach
+                if (isPortfolio(account)) return@forEach
                 cash = if (item.kind == "INCOME") cents else -cents
                 // A regra de services/spending_rules.py: em qualquer caixa, nem despesa nem receita.
                 val invoicePayment = (payload.category ?: "").startsWith("Pagamento Fatura", ignoreCase = true)
@@ -301,7 +292,10 @@ object OutboxPending {
                 redeemed = fromCents(m[redeemed]),
                 othersPaid = fromCents(m[othersPaid]),
                 othersReceived = fromCents(m[othersReceived]),
-                net = fromCents(m[income] - m[expense] - m[invested] + m[redeemed] + m[othersReceived] - m[othersPaid]),
+                net = fromCents(
+                    m[income] - m[expense] - m[invested] + m[redeemed] - toCents(month.reserved) + toCents(month.unreserved) +
+                        m[othersReceived] - m[othersPaid],
+                ),
                 balance = fromCents(m[balance]),
             )
         }
@@ -316,11 +310,12 @@ object OutboxPending {
             othersPaid = fromCents(last[othersPaid]),
             othersReceived = fromCents(last[othersReceived]),
             othersNet = fromCents(last[othersReceived] - last[othersPaid]),
+            reserved = home.flow.last().reserved,
+            unreserved = home.flow.last().unreserved,
         )
         return home.copy(
             accounts = nextAccounts,
             consolidatedBalance = fromCents(consolidated),
-            reserveBalance = fromCents(reserve),
             flow = flow,
             summary = summary,
             balanceEstimated = nextAccounts !== accounts,

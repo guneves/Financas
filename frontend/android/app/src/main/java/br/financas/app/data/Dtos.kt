@@ -27,8 +27,6 @@ data class AccountDto(
     @SerialName("created_at") val createdAt: String? = null,
     /** Alimentada pela Pluggy: nao se digita (dono, 2026-10-31). */
     val pluggy: Boolean = false,
-    /** A Reserva (o Tesouro Reserva, services/reserve.py): fora do saldo em contas. */
-    @SerialName("is_reserve") val isReserve: Flag = false,
 ) {
     val isBrokerage: Boolean get() = type == TYPE_BROKERAGE
     val isArchived: Boolean get() = !archivedAt.isNullOrEmpty()

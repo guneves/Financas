@@ -21,7 +21,6 @@ import {
   ChevronRight,
   Globe2,
   CreditCard,
-  PiggyBank,
   LineChart as LineChartIcon,
   ListChecks,
   Receipt,
@@ -71,7 +70,7 @@ import {
 } from '../components/charts'
 import { formatCurrency, formatDateBR, formatSignedCurrency, monthKey, monthLabel, shortMonthLabel } from '../lib/format'
 import { MASKED_CURRENCY, usePrivateAxisFormatter, usePrivateFormatter, useValuesHidden } from '../lib/privacy'
-import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMessage, isCardRefund, reserveAccounts } from '../lib/transactions'
+import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMessage, isCardRefund } from '../lib/transactions'
 import { toast } from '../lib/toast'
 import { GLOBAL_ACCOUNT_LABEL, globalAccounts, withoutGlobal } from '../lib/globalAccount'
 import { flowPoint, flowSummary as flowSummaryOf, savingsRateText } from '../lib/homeFlow'
@@ -296,7 +295,7 @@ export default function Dashboard() {
   // O mes atual do fluxo de caixa (o cartao no dia da compra). Aporte,
   // resgate e outras pessoas nao sao despesa nem receita do dono e aparecem a
   // parte no "Resumo do mes".
-  const summary = home?.summary || { income: 0, expense: 0, invested: 0, redeemed: 0, others_net: 0 }
+  const summary = home?.summary || { income: 0, expense: 0, invested: 0, redeemed: 0, reserved: 0, unreserved: 0, others_net: 0 }
 
   return (
     <div className="space-y-5">
@@ -331,8 +330,6 @@ export default function Dashboard() {
           className="xl:col-span-8"
           total={bankBalance}
           accounts={bankingAccounts(accounts)}
-          reserve={home?.reserve_balance || 0}
-          reserveCount={reserveAccounts(accounts).length}
           monthName={monthLabel(currentKey)}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:col-span-4 xl:grid-cols-1">
@@ -341,6 +338,8 @@ export default function Dashboard() {
             expense={summary.expense}
             invested={summary.invested}
             redeemed={summary.redeemed}
+            reserved={summary.reserved || 0}
+            unreserved={summary.unreserved || 0}
             others={summary.others_net}
           />
           <NextInvoiceTile
@@ -677,7 +676,7 @@ export default function Dashboard() {
 // contas. So a area bancaria — a carteira fica em Investimentos, para o numero
 // daqui ser o dinheiro que existe nas contas. O movimento do mes fica no
 // "Resumo do mes", ao lado. Saldo e contas somem no modo privado.
-function BalanceHero({ total, accounts, reserve = 0, reserveCount = 0, monthName, className = '' }) {
+function BalanceHero({ total, accounts, monthName, className = '' }) {
   const hidden = useValuesHidden()
   const privateMoney = usePrivateFormatter(formatCurrency)
   const wide = useIsSm()
@@ -730,15 +729,6 @@ function BalanceHero({ total, accounts, reserve = 0, reserveCount = 0, monthName
           })}
         </ul>
       ) : null}
-      {/* A Reserva (services/reserve.py): o dinheiro guardado, fora do saldo
-          em conta e dos investimentos. Aparece quando ha uma conta Reserva. */}
-      {reserveCount > 0 || reserve !== 0 ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-white/[0.08] px-3 py-2 sm:px-4 sm:py-3">
-          <PiggyBank className="h-4 w-4 shrink-0 text-brand-soft" aria-hidden="true" />
-          <p className="flex-1 text-sm font-semibold text-brand-soft">Reserva</p>
-          <p className="whitespace-nowrap text-sm font-bold tabular sm:text-[15px]">{privateMoney(reserve)}</p>
-        </div>
-      ) : null}
       {/* A conta em dolar nao entra no total nem na lista acima: so esta entrada
           e a tela dela (lib/globalAccount.js). */}
       {globalAccounts(accounts).length > 0 ? (
@@ -775,7 +765,7 @@ const sentenceCase = (text = '') => text.charAt(0).toUpperCase() + text.slice(1)
 // dono, o cartao no dia da compra. Investido e outras pessoas so aparecem
 // quando houve. No modo privado todos os valores somem, e a cor do resultado
 // sai junto, senao o sinal vaza.
-function MonthSummary({ income, expense, invested, redeemed, others }) {
+function MonthSummary({ income, expense, invested, redeemed, reserved = 0, unreserved = 0, others }) {
   const hidden = useValuesHidden()
   const privateMoney = usePrivateFormatter(formatCurrency)
   const result = income - expense
@@ -794,6 +784,14 @@ function MonthSummary({ income, expense, invested, redeemed, others }) {
           label: 'Investido',
           value: privateMoney(invested - redeemed),
           hint: `Aportes ${privateMoney(invested)} · Resgates ${privateMoney(redeemed)}`,
+        }
+      : null,
+    // A Reserva (o Tesouro Reserva, services/reserve.py): guardada, fora do "Investido".
+    reserved !== 0 || unreserved !== 0
+      ? {
+          label: 'Reserva',
+          value: privateMoney(reserved - unreserved),
+          hint: `Guardado ${privateMoney(reserved)} · Resgatado ${privateMoney(unreserved)}`,
         }
       : null,
     // Liquido: abaixo do zero o dono pagou mais por elas do que recebeu delas.

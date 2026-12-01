@@ -80,7 +80,6 @@
     <string name="home_balance_title">Saldo em conta</string>
     <string name="home_no_rate">sem câmbio hoje</string>
     <string name="home_global_account">Conta global</string>
-    <string name="home_reserve">Reserva</string>
     <string name="global_title">Conta global</string>
     <string name="global_description">%1$s · em %2$s. Fora daqui o app é em reais; o saldo dela não entra no saldo em contas do Início.</string>
     <string name="global_balance">Saldo em dólar</string>
@@ -121,6 +120,8 @@
     <string name="home_expense_hint">Despesas e compras no cartão</string>
     <string name="home_invested">Investido</string>
     <string name="home_invested_hint">Aportes %1$s · Resgates %2$s</string>
+    <string name="home_reserve">Reserva</string>
+    <string name="home_reserve_hint">Guardado %1$s · Resgatado %2$s</string>
     <string name="home_others_paid">Você pagou para outras pessoas</string>
     <string name="home_others_received">Outras pessoas te pagaram</string>
     <string name="home_others_link">Ver em A receber</string>
@@ -971,6 +972,7 @@
     <string name="inv_tab_variable">Variável</string>
     <string name="inv_tab_fixed">Renda fixa</string>
     <string name="inv_tab_treasury">Tesouro Direto</string>
+    <string name="inv_tab_reserve">Reserva</string>
     <string name="inv_summary_portfolio">Carteira</string>
     <string name="inv_summary_portfolio_hint">Valor de mercado bruto</string>
     <string name="inv_summary_invested">Valor aplicado</string>

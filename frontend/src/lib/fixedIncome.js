@@ -172,6 +172,9 @@ export function describeFixedIncome(metadata = {}) {
     if (metadata.annual_rate != null) rateLabel = `CDI + ${formatPercentNumber(metadata.annual_rate)}% a.a.`
   } else if (metadata.indexer === 'IPCA') {
     if (metadata.annual_rate != null) rateLabel = `IPCA + ${formatPercentNumber(metadata.annual_rate)}% a.a.`
+  } else if (metadata.indexer === 'SELIC') {
+    // O Tesouro Reserva: a Selic pura (services/reserve.py), ou Selic + uma taxa.
+    rateLabel = Number(metadata.annual_rate) ? `Selic + ${formatPercentNumber(metadata.annual_rate)}% a.a.` : 'Selic'
   } else if (metadata.cdi_percentage != null) {
     rateLabel = `${formatPercentNumber(metadata.cdi_percentage)}% do CDI`
   }

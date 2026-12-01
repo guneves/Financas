@@ -110,18 +110,22 @@ def closed_fixed_income_title_ids(investments):
     return {key for key, value in remaining.items() if fixed_income_title_closed(value)}
 
 
-FIXED_INCOME_INDEXERS = {"CDI", "CDI_PLUS", "IPCA"}
+FIXED_INCOME_INDEXERS = {"CDI", "CDI_PLUS", "IPCA", "SELIC"}
 BUSINESS_DAYS_PER_YEAR = 252
 BCB_SERIES_CDI = 12
 BCB_SERIES_IPCA = 433
+# A Selic diaria (% ao dia, como o CDI da 12): o Tesouro Selic e o Tesouro
+# Reserva rendem a Selic (+ uma taxa anual, 0 no Tesouro Reserva).
+BCB_SERIES_SELIC = 11
 
 
 def fixed_income_rate_terms(metadata):
     """Le a forma de remuneracao do titulo a partir do metadata.
 
-    Devolve (indexador, taxa) onde indexador e "PRE", "CDI", "CDI_PLUS" ou
-    "IPCA". Para CDI a taxa e o percentual do CDI (1.10 = 110%); para os
-    demais e a taxa anual (0.065 = 6,5% a.a.). Lancamentos anteriores a
+    Devolve (indexador, taxa) onde indexador e "PRE", "CDI", "CDI_PLUS",
+    "IPCA" ou "SELIC". Para CDI a taxa e o percentual do CDI (1.10 = 110%);
+    para os demais e a taxa anual (0.065 = 6,5% a.a.; na Selic, a taxa acima
+    dela, 0 = a Selic pura). Lancamentos anteriores a
     escolha do indexador so tem `cdi_percentage` e seguem como % do CDI.
     Devolve (None, None) se faltar a taxa.
     """
@@ -186,7 +190,7 @@ def validate_fixed_income_metadata(asset_class, quantity, metadata):
     if rate_type != "PRE":
         indexer = metadata.get("indexer") or "CDI"
         if not isinstance(indexer, str) or indexer not in FIXED_INCOME_INDEXERS:
-            raise ValidationError("Indexador deve ser CDI, CDI+ ou IPCA+.")
+            raise ValidationError("Indexador deve ser CDI, CDI+, IPCA+ ou Selic.")
     indexer, _ = fixed_income_rate_terms(metadata)
     if indexer is None:
         if rate_type == "PRE" or (metadata.get("indexer") or "CDI") != "CDI":
@@ -213,13 +217,20 @@ def ipca_accrual_factor(ipca_monthly, purchase_date):
     return factor
 
 
-def fixed_income_accrual_factor(indexer, rate, cdi_daily, ipca_monthly=None, purchase_date=None):
+def fixed_income_accrual_factor(indexer, rate, cdi_daily, ipca_monthly=None, purchase_date=None, selic_daily=None):
     """Fator de correcao acumulado do titulo.
 
     `cdi_daily` e a serie diaria do CDI (decimal ao dia) desde a compra; alem
     de corrigir os pos-fixados em CDI, seu tamanho e a contagem de dias uteis
-    usada para a parte prefixada (base 252).
+    usada para a parte prefixada (base 252). Na Selic, `selic_daily` (a mesma
+    forma) corrige e conta os dias.
     """
+    if indexer == "SELIC":
+        selic_daily = selic_daily or []
+        factor = 1.0
+        for daily_rate in selic_daily:
+            factor *= 1 + daily_rate
+        return factor * (1 + rate) ** (len(selic_daily) / BUSINESS_DAYS_PER_YEAR)
     business_days = len(cdi_daily)
     if indexer == "CDI":
         factor = 1.0
@@ -348,14 +359,18 @@ def start_fixed_income_refresh(investments_to_update):
 
         titles.append((inv, indexer, rate, purchase_date))
 
-    plan = {"titles": titles, "failed_assets": failed_assets, "cdi": None, "ipca": None}
+    plan = {"titles": titles, "failed_assets": failed_assets, "cdi": None, "ipca": None, "selic": None}
     if titles:
         start_date = min(purchase_date for _, _, _, purchase_date in titles)
-        plan["cdi"] = _index_fetch_executor.submit(fetch_bcb_series, BCB_SERIES_CDI, start_date)
+        if any(indexer != "SELIC" for _, indexer, _, _ in titles):
+            plan["cdi"] = _index_fetch_executor.submit(fetch_bcb_series, BCB_SERIES_CDI, start_date)
         if any(indexer == "IPCA" for _, indexer, _, _ in titles):
             plan["ipca"] = _index_fetch_executor.submit(
                 fetch_bcb_series, BCB_SERIES_IPCA, start_date.replace(day=1)
             )
+        selic_titles = [purchase_date for _, indexer, _, purchase_date in titles if indexer == "SELIC"]
+        if selic_titles:
+            plan["selic"] = _index_fetch_executor.submit(fetch_bcb_series, BCB_SERIES_SELIC, min(selic_titles))
     return plan
 
 
@@ -375,18 +390,23 @@ def finish_fixed_income_refresh(current_user_id, plan):
 
     cdi_series, cdi_error = series_result(plan["cdi"])
     ipca_series, ipca_error = series_result(plan["ipca"])
+    selic_series, selic_error = series_result(plan.get("selic"))
 
     with get_db() as conn:
         for inv, indexer, rate, purchase_date in plan["titles"]:
-            error = cdi_error or (ipca_error if indexer == "IPCA" else None)
+            if indexer == "SELIC":
+                error = selic_error
+            else:
+                error = cdi_error or (ipca_error if indexer == "IPCA" else None)
             if error:
                 failed_assets.append(fixed_income_asset_result(inv, status="failed", error=error))
                 continue
 
             try:
-                cdi_daily = [value for day, value in cdi_series if day >= purchase_date]
+                cdi_daily = [value for day, value in (cdi_series or []) if day >= purchase_date]
+                selic_daily = [value for day, value in (selic_series or []) if day >= purchase_date]
                 accumulated = fixed_income_accrual_factor(
-                    indexer, rate, cdi_daily, ipca_series, purchase_date
+                    indexer, rate, cdi_daily, ipca_series, purchase_date, selic_daily
                 )
                 new_price = rounded_money(safe_float(inv.get("average_price")) * accumulated)
                 quote_metadata = {"provider": "bcb", "indexer": indexer}
@@ -535,12 +555,24 @@ def ipca_since(start_date):
     return _bcb_series_since("ipca", BCB_SERIES_IPCA, datetime(start_date.year, start_date.month, 1))
 
 
-def index_history(start_date, need_ipca):
-    """{"cdi": [(data, taxa diaria)], "ipca": [(mes, variacao)] ou None}, desde start_date."""
+def selic_since(start_date):
+    """[(data, taxa diaria)] da Selic desde `start_date`."""
+    return _bcb_series_since("selic", BCB_SERIES_SELIC, datetime(start_date.year, start_date.month, start_date.day))
+
+
+def index_history(start_date, need_ipca, need_selic=False):
+    """{"cdi": [(data, taxa diaria)], "ipca": [(mes, variacao)] ou None,
+    "selic": [(data, taxa diaria)] ou None}, desde start_date."""
     return {
         "cdi": cdi_since(start_date),
         "ipca": ipca_since(start_date) if need_ipca else None,
+        "selic": selic_since(start_date) if need_selic else None,
     }
+
+
+def needs_selic(investments):
+    """Algum titulo da lista rende a Selic (o historico busca a serie dela)."""
+    return any((inv.get("metadata") or {}).get("indexer") == "SELIC" for inv in investments)
 
 
 class CdiProducts:
@@ -605,6 +637,8 @@ def accrual_factor_until(metadata, purchase_date, until, series):
     dias do trecho, pelos produtos acumulados (`cdi_products()`).
     """
     indexer, rate = fixed_income_rate_terms(metadata)
+    if indexer == "SELIC":
+        return _selic_factor_until(rate, purchase_date, until, (series or {}).get("selic"))
     if indexer is None or not series or series.get("cdi") is None:
         return None
     if indexer == "IPCA" and series.get("ipca") is None:
@@ -631,3 +665,17 @@ def accrual_factor_until(metadata, purchase_date, until, series):
     if indexer == "IPCA":
         return ipca_accrual_factor(ipca, purchase_date) * fixed_part
     raise ValueError(f"Indexador desconhecido: {indexer}")
+
+
+def _selic_factor_until(rate, purchase_date, until, selic):
+    """O fator de um titulo na Selic da compra ate `until`, ou None sem a serie."""
+    if selic is None:
+        return None
+    products = cdi_products(selic)
+    if products is None:
+        daily = [value for day, value in selic if purchase_date <= day <= until]
+        return fixed_income_accrual_factor("SELIC", rate, [], selic_daily=daily)
+    first, last = products.span(purchase_date, until)
+    business_days = max(last - first, 0)
+    cumulative = products.products(1.0)
+    return cumulative[last] / cumulative[first] * (1 + rate) ** (business_days / BUSINESS_DAYS_PER_YEAR)

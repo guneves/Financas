@@ -27,7 +27,7 @@ def test_missing_or_invalid_rate_is_rejected(fixed_income_module):
     assert terms({}) == (None, None)
     assert terms({"rate_type": "PRE"}) == (None, None)
     assert terms({"rate_type": "POS", "indexer": "CDI", "cdi_percentage": 0}) == (None, None)
-    assert terms({"rate_type": "POS", "indexer": "SELIC", "annual_rate": 0.1}) == (None, None)
+    assert terms({"rate_type": "POS", "indexer": "IGPM", "annual_rate": 0.1}) == (None, None)
 
 
 def test_percent_of_cdi_compounds_each_day(fixed_income_module):
@@ -330,7 +330,7 @@ def post_fixed_income(client, auth, metadata, quantity=1):
 
 
 @pytest.mark.parametrize("metadata, message", [
-    ({"rate_type": "POS", "indexer": "SELIC", "annual_rate": 0.1}, "Indexador"),
+    ({"rate_type": "POS", "indexer": "IGPM", "annual_rate": 0.1}, "Indexador"),
     ({"rate_type": "FLUTUANTE", "annual_rate": 0.1}, "pos-fixada"),
     ({"fixed_income_type": "POUPANCA", "rate_type": "PRE", "annual_rate": 0.1}, "Tipo de titulo"),
     ({"rate_type": "PRE"}, "taxa anual"),

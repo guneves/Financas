@@ -10,7 +10,11 @@ categoria e calculada na leitura, nunca gravada:
 - Renda fixa (FIXED_INCOME) se separa em RENDA_FIXA e TESOURO (Tesouro
   Direto): o tipo do titulo `TESOURO` no metadata da aplicacao, ou, num titulo
   sem tipo, o nome comecando por "Tesouro";
-- FII (REIT) e FII; Outros e CRIPTO (Bitcoin) ou OTHER.
+- FII (REIT) e FII; Outros e CRIPTO (Bitcoin) ou OTHER;
+- RESERVA (dono, 2026-12-01): a renda fixa que e a reserva de emergencia (o
+  Tesouro Reserva), discriminada do resto da carteira e fora das metas e da
+  alocacao. E `reserve` no metadata da aplicacao (services/reserve.py grava),
+  ou o nome comecando por "Tesouro Reserva". Vence o Tesouro e a renda fixa.
 
 A renda fixa ainda tem o indexador (`rate_kind`): PRE, POS (CDI, CDI+, Selic)
 ou IPCA, que a alocacao por setor usa no lugar de "Sem setor".
@@ -27,11 +31,16 @@ CATEGORY_LABELS = {
     "FII": "FIIs",
     "RENDA_FIXA": "Renda fixa",
     "TESOURO": "Tesouro Direto",
+    "RESERVA": "Reserva",
     "CRIPTO": "Cripto",
     "OTHER": "Outros",
 }
 
 TREASURY_TYPE = "TESOURO"
+RESERVE_CATEGORY = "RESERVA"
+# A marca no metadata da aplicacao (services/reserve.py).
+RESERVE_KEY = "reserve"
+RESERVE_NAME_PREFIX = "TESOURO RESERVA"
 
 RATE_KIND_LABELS = {
     "PRE": "Pré-fixado",
@@ -54,8 +63,21 @@ def is_treasury_name(name):
     return normalized_name(name).startswith("TESOURO")
 
 
-def asset_category(asset_class, ticker, fixed_income_type=None):
-    """ACAO, ETF, BDR, FII, RENDA_FIXA, TESOURO, CRIPTO ou OTHER."""
+def is_reserve_name(name):
+    return normalized_name(name).startswith(RESERVE_NAME_PREFIX)
+
+
+def is_reserve_metadata(metadata):
+    return bool((metadata or {}).get(RESERVE_KEY))
+
+
+def is_reserve_asset(asset_class, ticker, metadata=None):
+    """A renda fixa que e a Reserva (a marca da aplicacao, ou o nome)."""
+    return asset_class == "FIXED_INCOME" and (is_reserve_metadata(metadata) or is_reserve_name(ticker))
+
+
+def asset_category(asset_class, ticker, fixed_income_type=None, reserve=False):
+    """ACAO, ETF, BDR, FII, RENDA_FIXA, TESOURO, RESERVA, CRIPTO ou OTHER."""
     if asset_class == "REIT":
         return "FII"
     if asset_class == "STOCKS":
@@ -64,6 +86,8 @@ def asset_category(asset_class, ticker, fixed_income_type=None):
             return "ETF"
         return "BDR" if kind == "BDR" else "ACAO"
     if asset_class == "FIXED_INCOME":
+        if reserve or is_reserve_name(ticker):
+            return RESERVE_CATEGORY
         if fixed_income_type == TREASURY_TYPE:
             return "TESOURO"
         if not fixed_income_type and is_treasury_name(ticker):
@@ -99,7 +123,7 @@ def rate_kind(metadata, name=None):
     indexer = metadata.get("indexer")
     if indexer == "IPCA":
         return "IPCA"
-    if indexer in ("CDI", "CDI_PLUS") or metadata.get("rate_type") == "POS" or metadata.get("cdi_percentage") not in (None, ""):
+    if indexer in ("CDI", "CDI_PLUS", "SELIC") or metadata.get("rate_type") == "POS" or metadata.get("cdi_percentage") not in (None, ""):
         return "POS"
     return treasury_rate_kind(name)
 
@@ -114,7 +138,7 @@ def category_fields(asset_class, ticker, metadata=None):
     """Os campos de categoria de um ativo (ou posicao) para as respostas da API."""
     metadata = metadata or {}
     fixed_income_type = metadata.get("fixed_income_type") or None
-    category = asset_category(asset_class, ticker, fixed_income_type)
+    category = asset_category(asset_class, ticker, fixed_income_type, is_reserve_metadata(metadata))
     fields = {
         "category": category,
         "category_label": CATEGORY_LABELS[category],
@@ -148,7 +172,7 @@ def fixed_income_terms_by_asset(conn, current_user_id):
         if row["asset_id"] in terms:
             continue
         metadata = parse_metadata_value(row["metadata"]) or {}
-        if any(metadata.get(key) not in (None, "") for key in ("fixed_income_type", "rate_type", "indexer", "cdi_percentage")):
+        if any(metadata.get(key) not in (None, "") for key in ("fixed_income_type", "rate_type", "indexer", "cdi_percentage", RESERVE_KEY)):
             terms[row["asset_id"]] = metadata
     return terms
 

@@ -16,8 +16,8 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 object PortfolioView {
-    /** As abas da Posicao: renda variavel, renda fixa (sem o Tesouro) e Tesouro Direto. */
-    enum class Tab { VARIAVEL, FIXA, TESOURO }
+    /** As abas da Posicao: renda variavel, renda fixa (sem o Tesouro), Tesouro Direto e a Reserva. */
+    enum class Tab { VARIAVEL, FIXA, TESOURO, RESERVA }
 
     /** Uma posicao, so o que as regras leem. */
     data class Position(
@@ -50,10 +50,14 @@ object PortfolioView {
     /** Tesouro Direto e a categoria TESOURO da renda fixa (services/asset_categories.py). */
     fun isTreasury(position: Position): Boolean = position.category == "TESOURO"
 
+    /** A Reserva (o Tesouro Reserva, services/reserve.py): renda fixa discriminada, fora das metas e da alocacao. */
+    fun isReserve(position: Position): Boolean = position.category == "RESERVA"
+
     fun inTab(position: Position, tab: Tab): Boolean = when (tab) {
         Tab.VARIAVEL -> position.assetClass != "FIXED_INCOME"
-        Tab.FIXA -> position.assetClass == "FIXED_INCOME" && !isTreasury(position)
+        Tab.FIXA -> position.assetClass == "FIXED_INCOME" && !isTreasury(position) && !isReserve(position)
         Tab.TESOURO -> isTreasury(position)
+        Tab.RESERVA -> isReserve(position)
     }
 
     private val RATE_KIND_ORDER = listOf("POS", "PRE", "IPCA")
@@ -80,6 +84,7 @@ object PortfolioView {
 
     /** A chave e o rotulo do grupo da posicao na aba. */
     fun groupKeyAndLabel(position: Position, tab: Tab): Pair<String, String> = when (tab) {
+        Tab.RESERVA -> "RESERVA" to "Tesouro Reserva"
         Tab.TESOURO -> {
             val key = position.rateKind?.takeIf { it.isNotEmpty() } ?: NO_RATE_KIND
             key to (RATE_KIND_LABELS[key] ?: "Sem indexador")
@@ -103,6 +108,7 @@ object PortfolioView {
             Tab.TESOURO -> RATE_KIND_ORDER
             Tab.FIXA -> FIXED_INCOME_ORDER
             Tab.VARIAVEL -> VARIABLE_ORDER
+            Tab.RESERVA -> listOf("RESERVA")
         }
         val groups = LinkedHashMap<String, Triple<String, MutableList<T>, Array<BigDecimal>>>()
         items.forEach { item ->
