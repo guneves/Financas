@@ -1,6 +1,9 @@
 package br.financas.app.ui.investimentos
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,9 +28,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 import org.robolectric.annotation.Config
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
@@ -43,10 +51,31 @@ import java.util.concurrent.TimeUnit
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h4000dp")
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
 class EvolutionPeriodTest {
 
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /**
+     * A activity que hospeda a tela, registrada aqui: o ui-test-manifest so entraria no debug, e
+     * o deploy roda os testes da release (deploy.yml, testReleaseUnitTest).
+     */
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val rules: RuleChain = RuleChain.outerRule(HostActivityRule()).around(compose)
+
+    private class HostActivityRule : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            val component = ComponentName(app, ComponentActivity::class.java)
+            val packages = Shadows.shadowOf(app.packageManager)
+            packages.addActivityIfNotPresent(component)
+            packages.addIntentFilterForActivity(
+                component,
+                IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+            )
+        }
+    }
 
     private val server = MockWebServer()
     private val historyRequests = CopyOnWriteArrayList<Int>()
