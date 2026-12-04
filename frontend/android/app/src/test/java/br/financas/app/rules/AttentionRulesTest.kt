@@ -82,7 +82,7 @@ class AttentionRulesTest {
             attentionText(overdue),
         )
         assertEquals(
-            AttentionText("Fatura fechada: R$${nbsp}80,00", "O pagamento já está liberado."),
+            AttentionText("Fatura fechada: R$${nbsp}80,00", "Pague pelo app do banco — o Open Finance registra o pagamento."),
             attentionText(AttentionItem(key = "k", kind = "INVOICE_PAYABLE", total = money("80"))),
         )
         assertEquals(AttentionText("1 recorrência vencida", ""), attentionText(AttentionItem(key = "k", kind = "RECURRING", count = 1)))
@@ -128,6 +128,8 @@ class AttentionRulesTest {
     @Test
     fun whereEachItemLeads() {
         assertEquals(AttentionLink("/lancamentos/cartoes", "Ver faturas"), attentionLink("INVOICE_OVERDUE"))
+        // A fatura fechada nao tem mais "Pagar" (dono 2026-12-03): a acao e o link.
+        assertEquals(AttentionLink("/lancamentos/cartoes", "Ver faturas"), attentionLink("INVOICE_PAYABLE"))
         assertEquals(AttentionLink("/lancamentos/cartoes", "Ver faturas"), attentionLink("AUTOPAY_SHORTFALL"))
         assertEquals(AttentionLink("/planejamento/recorrentes", "Ver recorrentes"), attentionLink("RECURRING"))
         assertEquals(AttentionLink("/planejamento/orcamento", "Ver orçamento"), attentionLink("OVER_BUDGET"))

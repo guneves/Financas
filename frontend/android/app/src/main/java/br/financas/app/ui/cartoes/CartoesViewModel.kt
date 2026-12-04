@@ -24,7 +24,6 @@ import br.financas.app.data.CcInvoicesDto
 import br.financas.app.data.CreditCardDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.DebitPurchaseDto
-import br.financas.app.data.HomeDto
 import br.financas.app.data.InboxWrite
 import br.financas.app.data.InvoiceCardDto
 import br.financas.app.data.InvoicePurchaseDto
@@ -33,14 +32,10 @@ import br.financas.app.data.storedTimeLabel
 import br.financas.app.rules.CardRules
 import br.financas.app.rules.CategoryOption
 import br.financas.app.rules.EntryOptions
-import br.financas.app.rules.ExtratoRules
-import br.financas.app.rules.OutboxItems
-import br.financas.app.rules.PendingItem
 import br.financas.app.rules.PurchaseRef
 import br.financas.app.rules.ShareForm
 import br.financas.app.rules.Sharing
 import br.financas.app.ui.components.ConfirmRequest
-import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.AttachmentsState
 import br.financas.app.ui.lancamentos.EditTarget
 import br.financas.app.ui.lancamentos.PurchaseEditState
@@ -48,18 +43,11 @@ import br.financas.app.ui.lancamentos.normalizedShare
 import br.financas.app.ui.lancamentos.writeErrorOf
 import br.financas.app.ui.nav.ShellEvents
 import br.financas.app.ui.theme.ShellPrefs
-import br.financas.app.outbox.OutboxStore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.math.BigDecimal
 import java.util.UUID
-
-/** Uma fatura aguardando o "Pagar" do sheet. */
-data class PayTarget(val card: InvoiceCardDto, val invoice: CardInvoiceDto)
 
 /** O sheet "Registrar estorno": aberto por uma compra (cartao travado) ou pelo topo. */
 data class RefundForm(
@@ -79,8 +67,9 @@ data class ShareTarget(val purchase: InvoicePurchaseDto, val start: CardRules.Sh
 
 /**
  * Cartoes nativo (05-cartoes.md): as faturas de GET /api/cc-invoices (o servidor soma, marca
- * fechada, atrasada, a proxima e a que se paga), o saldo e as projecoes de /api/home; pagar,
- * estorno, "De quem é?", excluir e comprovantes, tudo so com o servidor.
+ * fechada, atrasada e a proxima); estorno, "De quem é?", excluir e comprovantes, tudo so com o
+ * servidor. Pagar fatura nao existe no app (dono, 2026-12-03): paga-se no app do banco e o Open
+ * Finance registra o pagamento. O saldo e as projecoes ficam so no Extrato.
  */
 class CartoesViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -90,15 +79,11 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
 
     var data by mutableStateOf<CcInvoicesDto?>(null)
         private set
-    var home by mutableStateOf<HomeDto?>(null)
-        private set
     var accounts by mutableStateOf<List<AccountDto>>(emptyList())
         private set
     var cards by mutableStateOf<List<CreditCardDto>?>(null)
         private set
     var categories by mutableStateOf<List<CategoryDto>>(emptyList())
-        private set
-    var pending by mutableStateOf<List<PendingItem>>(emptyList())
         private set
     var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
         private set
@@ -116,15 +101,6 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
     var toggled by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
     var futureOpen by mutableStateOf<Set<String>>(emptySet())
-        private set
-
-    var paying by mutableStateOf<PayTarget?>(null)
-        private set
-    var payAccountId by mutableStateOf("")
-        private set
-    var payBusy by mutableStateOf(false)
-        private set
-    var payError by mutableStateOf("")
         private set
 
     var refund by mutableStateOf<RefundForm?>(null)
@@ -168,20 +144,6 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
 
     val invoiceCards: List<InvoiceCardDto> get() = data?.cards.orEmpty().filter { it.creditEnabled }
 
-    val nearest: Pair<InvoiceCardDto, CardInvoiceDto>? get() = CardRules.nearest(invoiceCards)
-
-    val header: Triple<BigDecimal, BigDecimal, BigDecimal>?
-        get() {
-            val home = home ?: return null
-            val balance = HomeLogic.view(home, pending).consolidatedBalance
-            val projections = home.projections
-            return Triple(
-                balance,
-                ExtratoRules.projectionWithPending(projections?.nextMonth ?: home.consolidatedBalance, home.consolidatedBalance, balance),
-                ExtratoRules.projectionWithPending(projections?.global ?: home.consolidatedBalance, home.consolidatedBalance, balance),
-            )
-        }
-
     fun invoiceKey(card: InvoiceCardDto, invoice: CardInvoiceDto) = "${card.cardId}|${invoice.key}"
 
     fun isExpanded(card: InvoiceCardDto, invoice: CardInvoiceDto): Boolean {
@@ -215,19 +177,14 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
     val expenseCategoryOptions: List<CategoryOption>
         get() = EntryOptions.filterCategoryOptions(EntryOptions.buildCategoryOptions(categories), "EXPENSE")
 
-    /** As contas do sheet de pagamento, com os pendentes por cima (o HomeAccount do Inicio). */
-    val payAccounts get() = home?.let { HomeLogic.activeAccounts(HomeLogic.view(it, pending).accounts) }.orEmpty()
-
     // ---- Leituras ----
 
     fun refreshAll() {
         hidden = ShellPrefs.valuesHidden(app) ?: hidden
         readInvoices()
-        readHome()
         readAccounts()
         readCards()
         readCategories()
-        readPending()
     }
 
     private fun readCategories() {
@@ -272,18 +229,6 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun readHome() {
-        viewModelScope.launch {
-            graph.home.home().collect { load ->
-                when (load) {
-                    is Load.Cached -> if (home == null) home = load.value
-                    is Load.Fresh -> home = load.value
-                    is Load.Failed -> if (home == null) home = load.cached?.value
-                }
-            }
-        }
-    }
-
     private fun readAccounts() {
         viewModelScope.launch {
             graph.accounts.accounts(includeArchived = true).collect { load ->
@@ -308,15 +253,6 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun readPending() {
-        viewModelScope.launch {
-            pending = withContext(Dispatchers.IO) {
-                OutboxItems.forUser(OutboxStore.get(app).all().map { it.toString() }, graph.sessionUserId())
-            }
-        }
-    }
-
-
     fun toggleHidden() {
         hidden = !hidden
         ShellPrefs.saveValuesHidden(app, hidden)
@@ -328,50 +264,6 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissConfirm() {
         confirm = null
-    }
-
-    // ---- Pagar ----
-
-    fun openPay(card: InvoiceCardDto, invoice: CardInvoiceDto) {
-        if (!invoice.closed) return
-        payError = ""
-        payAccountId = CardRules.suggestedPayAccountId(accounts, card.autopayAccountId)
-        paying = PayTarget(card, invoice)
-    }
-
-    fun openPayNearest() {
-        val (card, invoice) = nearest ?: return
-        openPay(card, invoice)
-    }
-
-    fun choosePayAccount(id: String) {
-        payAccountId = id
-    }
-
-    fun closePay() {
-        if (!payBusy) paying = null
-    }
-
-    /** Um pedido so: o servidor lanca o pagamento e baixa a fatura juntos. */
-    fun confirmPay() {
-        val target = paying ?: return
-        if (payBusy) return
-        payBusy = true
-        payError = ""
-        val accountId = payAccountId.ifEmpty { null }
-        graph.appScope.launch {
-            val result = repo.payInvoice(target.card.cardId, target.invoice.invoiceMonth, target.invoice.invoiceYear, accountId)
-            payBusy = false
-            val error = writeErrorOf(app, result, R.string.cartoes_pay_failed)
-            if (error == null) {
-                paying = null
-                changed(CardRules.paidNotice(target.card.cardName, target.invoice, accountId?.let { accountName(it) }))
-            } else if (cleared) {
-                Toast.makeText(app, error, Toast.LENGTH_LONG).show()
-            } else {
-                payError = error
-            }
-        }
     }
 
     // ---- Estorno ----

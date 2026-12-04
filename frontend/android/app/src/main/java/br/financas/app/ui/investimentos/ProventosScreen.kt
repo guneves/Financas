@@ -51,6 +51,7 @@ import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -60,7 +61,6 @@ import java.math.BigDecimal
 /** Investimentos › Proventos nativo (15-investimentos-proventos.md): o calendario primeiro, filtros que recolhem. */
 @Composable
 fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (InvestimentosTab) -> Unit) {
-    val palette = LocalPalette.current
     val dismiss = stringResource(R.string.lanc_dismiss)
     val hidden = viewModel.hidden
     val summary = viewModel.summary.value
@@ -74,12 +74,16 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
     ) {
         item(key = "intro") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.inv_proventos_description), fontSize = 14.sp, color = palette["zinc-600"])
-                AppButton(stringResource(R.string.inv_proceed_register), viewModel::openNew, Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppButton(stringResource(R.string.inv_proceeds_refresh), viewModel::sync, Modifier.weight(1f), variant = ButtonVariant.SECONDARY, loading = viewModel.syncing)
-                    AppButton(stringResource(R.string.inv_export), viewModel.export::show, Modifier.weight(1f), variant = ButtonVariant.SECONDARY, enabled = !proceeds.isNullOrEmpty())
-                }
+                InvestActionsRow(
+                    primary = stringResource(R.string.inv_proceed_register),
+                    onPrimary = viewModel::openNew,
+                    more = listOfNotNull(
+                        MenuAction(stringResource(R.string.inv_proceeds_refresh), viewModel::sync).takeIf { !viewModel.syncing },
+                        MenuAction(stringResource(R.string.inv_export), viewModel.export::show).takeIf { !proceeds.isNullOrEmpty() },
+                    ),
+                    busy = if (viewModel.syncing) stringResource(R.string.inv_proceeds_syncing) else null,
+                )
+                HowItWorks(stringResource(R.string.inv_proventos_description))
             }
         }
         item(key = "alerts") {

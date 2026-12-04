@@ -73,19 +73,18 @@ import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
-import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.lancamentos.AttachmentsSheet
 import br.financas.app.ui.lancamentos.LancamentosTab
 import br.financas.app.ui.lancamentos.LancamentosTopBar
-import br.financas.app.ui.lancamentos.ProjectionHeader
 import br.financas.app.ui.lancamentos.PurchaseEditSheet
 import br.financas.app.ui.lancamentos.ShareFields
 import br.financas.app.ui.theme.LocalPalette
 
 /**
- * Cartoes nativo (05-cartoes.md): pages/lancamentos/Cartoes.jsx, CardRefundSheet, CardShareSheet
- * e PayInvoiceSheet em Compose, sobre GET /api/cc-invoices.
+ * Cartoes nativo (05-cartoes.md): pages/lancamentos/Cartoes.jsx, CardRefundSheet e CardShareSheet
+ * em Compose, sobre GET /api/cc-invoices. Sem "Pagar" (dono, 2026-12-03): a fatura se paga no app
+ * do banco e o Open Finance registra; o saldo e as projecoes ficam no Extrato, os cartoes vem primeiro.
  */
 @Composable
 fun CartoesScreen(
@@ -145,9 +144,6 @@ fun CartoesScreen(
                     AlertMessage(message = viewModel.actionError, tone = AlertTone.WARNING, dismissLabel = dismiss, onDismiss = viewModel::dismissActionError)
                 }
             }
-            item(key = "header") {
-                viewModel.header?.let { (balance, next, global) -> ProjectionHeader(balance, next, global, viewModel.hidden) }
-            }
             when {
                 data == null || viewModel.cards == null -> item(key = "skeleton") { ListSkeleton(rows = 4) }
                 viewModel.creditCards.isEmpty() && cards.isEmpty() && debitOnly.isEmpty() -> item(key = "no-cards") {
@@ -176,7 +172,6 @@ fun CartoesScreen(
         }
     }
 
-    viewModel.paying?.let { PaySheet(it, viewModel) }
     viewModel.refund?.let { RefundSheet(it, viewModel) }
     viewModel.share?.let { ShareSheet(it, viewModel) }
     PurchaseEditSheet(viewModel.edit, viewModel.expenseCategoryOptions)
@@ -198,10 +193,6 @@ private fun Intro(viewModel: CartoesViewModel, onNewPurchase: () -> Unit) {
             AppButton(text = stringResource(R.string.cartoes_new_purchase), onClick = onNewPurchase, variant = ButtonVariant.SECONDARY)
             if (viewModel.creditCards.isNotEmpty()) {
                 AppButton(text = stringResource(R.string.cartoes_refund), onClick = { viewModel.openRefund(null, null) }, variant = ButtonVariant.SECONDARY)
-            }
-            // "Pagar fatura" so quando a mais proxima ja fechou.
-            if (viewModel.nearest?.second?.closed == true) {
-                AppButton(text = stringResource(R.string.cartoes_pay_nearest), onClick = viewModel::openPayNearest)
             }
         }
     }
@@ -379,7 +370,8 @@ private fun Chevron(open: Boolean) {
 private fun InvoiceBlock(card: InvoiceCardDto, invoice: CardInvoiceDto, viewModel: CartoesViewModel, future: Boolean) {
     val palette = LocalPalette.current
     val expanded = viewModel.isExpanded(card, invoice)
-    val hint = CardRules.paymentHint(invoice, card.autopayAccountId, future)
+    // Numa fechada sem debito automatico: "Pague pelo app do banco — ..." (o app nao paga fatura).
+    val hint = CardRules.invoiceHint(invoice, card.autopayAccountId)
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -401,13 +393,6 @@ private fun InvoiceBlock(card: InvoiceCardDto, invoice: CardInvoiceDto, viewMode
                     Text(formatCurrency(invoice.total), color = palette.text, fontWeight = FontWeight.SemiBold)
                     if (hint != null) Text(hint, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-            }
-            if (CardRules.canPay(invoice)) {
-                AppButton(
-                    text = stringResource(R.string.cartoes_pay),
-                    onClick = { viewModel.openPay(card, invoice) },
-                    variant = if (invoice.nearest) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
-                )
             }
         }
         if (expanded) {
@@ -492,53 +477,6 @@ private fun PurchaseRow(purchase: InvoicePurchaseDto, card: InvoiceCardDto, view
 }
 
 // ---- Sheets ----
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PaySheet(target: PayTarget, viewModel: CartoesViewModel) {
-    val palette = LocalPalette.current
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value -> value != SheetValue.Hidden || !viewModel.payBusy },
-    )
-    val accounts = viewModel.payAccounts
-    val selected = accounts.firstOrNull { it.id == viewModel.payAccountId }
-    AppSheet(
-        title = stringResource(R.string.cartoes_pay_title),
-        sheetState = sheetState,
-        onDismiss = viewModel::closePay,
-        footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(stringResource(R.string.lanc_cancel), viewModel::closePay, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.payBusy)
-                AppButton(
-                    text = stringResource(R.string.home_pay_confirm, formatCurrency(HomeLogic.paymentTotal(target.invoice.total, target.invoice.paymentTotal))),
-                    onClick = viewModel::confirmPay,
-                    loading = viewModel.payBusy,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(
-                "${target.card.cardName} · ${CardRules.formatInvoiceLabel(target.invoice.invoiceMonth, target.invoice.invoiceYear)}",
-                color = palette["zinc-600"],
-                fontSize = 14.sp,
-            )
-            AlertMessage(message = viewModel.payError, dismissLabel = stringResource(R.string.lanc_dismiss))
-            Field(stringResource(R.string.home_pay_account)) {
-                SelectField(
-                    value = viewModel.payAccountId,
-                    options = accounts.map { SelectOption(it.id, HomeLogic.accountOptionLabel(it, viewModel.hidden)) },
-                    onSelect = viewModel::choosePayAccount,
-                )
-            }
-            if (selected != null && HomeLogic.shortfall(selected, HomeLogic.paymentTotal(target.invoice.total, target.invoice.paymentTotal))) {
-                AlertMessage(message = HomeLogic.shortfallText(selected, viewModel.hidden), tone = AlertTone.WARNING, dismissLabel = stringResource(R.string.lanc_dismiss))
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

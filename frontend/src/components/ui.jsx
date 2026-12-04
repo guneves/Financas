@@ -990,8 +990,8 @@ export function Expand({ open, id, className = '', innerClassName = '', children
 export function Sheet({ open, onClose, title, description, children, footer, className = '' }) {
   const { mounted, closing } = usePresence(open, 200)
   // Na saida, mostra o ultimo conteudo aberto: quem chama costuma zerar o
-  // estado junto com o `open` (ex.: `paying` vira null), e o sheet piscaria
-  // "Pagar R$ 0,00" enquanto some.
+  // estado junto com o `open` (ex.: o alvo vira null), e o sheet piscaria
+  // vazio enquanto some.
   const lastOpenRef = useRef(null)
   if (open) lastOpenRef.current = { title, description, children, footer }
   const shown = open ? { title, description, children, footer } : lastOpenRef.current || {}

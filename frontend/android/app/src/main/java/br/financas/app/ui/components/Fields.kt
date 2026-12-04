@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -89,7 +91,11 @@ fun Field(
 
 private val FieldShape = RoundedCornerShape(14.dp)
 
-/** Um campo de texto do app (o app-input da web), 56 dp de altura, cores do tema. */
+/**
+ * Um campo de texto do app (o app-input da web), 56 dp de altura, cores do tema. [imeAction] e
+ * [onImeAction]: a tecla de acao do teclado (Proximo por padrao; Concluido no ultimo campo, que
+ * grava). [passwordVisible] mostra a senha digitada; [trailingIcon] vai a direita (o olho).
+ */
 @Composable
 fun AppTextField(
     value: String,
@@ -101,6 +107,10 @@ fun AppTextField(
     focusRequester: FocusRequester? = null,
     contentDescription: String? = null,
     password: Boolean = false,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeAction: (() -> Unit)? = null,
+    passwordVisible: Boolean = false,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
     var fieldModifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -119,9 +129,12 @@ fun AppTextField(
         },
         keyboardOptions = KeyboardOptions(
             keyboardType = if (password) KeyboardType.Password else keyboardType,
-            imeAction = ImeAction.Next,
+            imeAction = imeAction,
         ),
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        // Sem [onImeAction], a tecla faz o padrao (Proximo passa ao campo seguinte).
+        keyboardActions = if (onImeAction != null) KeyboardActions(onAny = { onImeAction() }) else KeyboardActions.Default,
+        visualTransformation = if (password && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = trailingIcon,
         shape = FieldShape,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.accent,
@@ -151,10 +164,15 @@ fun SelectField(
 ) {
     val palette = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val selected = options.firstOrNull { it.value == value }
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
-            onClick = { expanded = true },
+            // Tira o foco do campo de texto: o teclado fecha e nao cobre a lista nem o resto do sheet.
+            onClick = {
+                focusManager.clearFocus()
+                expanded = true
+            },
             shape = FieldShape,
             color = palette.surface,
             border = BorderStroke(1.dp, palette["zinc-300"]),
@@ -225,9 +243,13 @@ fun DateField(
 ) {
     val palette = LocalPalette.current
     var open by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
     Surface(
-        onClick = { open = true },
+        onClick = {
+            focusManager.clearFocus()
+            open = true
+        },
         shape = FieldShape,
         color = palette.surface,
         border = BorderStroke(1.dp, palette["zinc-300"]),

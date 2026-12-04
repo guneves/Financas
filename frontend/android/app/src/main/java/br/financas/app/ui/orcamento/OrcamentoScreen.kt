@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -26,7 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +69,7 @@ import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.planejar.BudgetProgressBar
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
@@ -281,7 +286,7 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
                 }
             }
             HorizontalDivider(color = palette["zinc-100"])
-            Text(stringResource(R.string.orc_footnote), fontSize = 12.sp, color = palette.muted, modifier = Modifier.padding(16.dp))
+            HowItWorks(stringResource(R.string.orc_footnote), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
     }
 }
@@ -472,25 +477,34 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
                 AppButton(stringResource(R.string.orc_save), { viewModel.saveEdit(item) }, Modifier.weight(1f), loading = viewModel.busy)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(end = 8.dp)) {
-            BudgetProgressBar(item.percent, status, Modifier.weight(1f))
+        BudgetProgressBar(item.percent, status, Modifier.padding(end = 8.dp))
+        // So rearruma o que o servidor devolve: gasto de disponivel a esquerda, "Restam" na cor do estado.
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(end = 8.dp)) {
             Text(
-                item.remaining?.let { formatCurrency(it) } ?: "—",
-                fontWeight = FontWeight.SemiBold,
+                if (item.available != null) stringResource(R.string.orc_spent_of, formatCurrency(item.spent), formatCurrency(item.available))
+                else stringResource(R.string.orc_spent_value, formatCurrency(item.spent)),
                 fontSize = 14.sp,
-                color = if ((item.remaining?.signum() ?: 0) < 0) palette.loss else palette["zinc-700"],
+                color = palette["zinc-600"],
+                modifier = Modifier.weight(1f),
             )
+            val remaining = item.remaining
+            if (remaining != null) {
+                val over = remaining.signum() < 0 || status == BudgetStatus.OVER
+                Text(
+                    if (remaining.signum() < 0) stringResource(R.string.orc_over_by, formatCurrency(remaining.negate()))
+                    else stringResource(R.string.orc_remaining, formatCurrency(remaining)),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = when {
+                        over -> palette.loss
+                        status == BudgetStatus.WARNING -> palette.warning
+                        else -> palette["zinc-700"]
+                    },
+                )
+            }
         }
         val carry = item.carryover?.takeIf { it.signum() != 0 }
-        Text(
-            buildString {
-                append(stringResource(R.string.orc_spent_value, formatCurrency(item.spent)))
-                if (item.available != null) append(stringResource(R.string.orc_of_available, formatCurrency(item.available)))
-                if (carry != null) append(stringResource(R.string.orc_carryover, formatCurrency(carry)))
-            },
-            fontSize = 14.sp,
-            color = palette["zinc-600"],
-        )
+        if (carry != null) Text(stringResource(R.string.orc_carryover, formatCurrency(carry)), fontSize = 13.sp, color = palette.muted)
         if (!item.note.isNullOrEmpty()) Text(item.note, fontSize = 14.sp, color = palette["zinc-600"])
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -507,22 +521,8 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
                 )
             }
             if (!editing) {
-                Surface(
-                    onClick = { viewModel.toggleRollover(item) },
-                    shape = RoundedCornerShape(50),
-                    color = if (item.rollover) palette["emerald-50"] else palette.surface,
-                    border = BorderStroke(1.dp, if (item.rollover) palette.accent.copy(alpha = 0.35f) else palette.border),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(
-                            stringResource(R.string.orc_rollover_pill),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (item.rollover) palette["emerald-700"] else palette["zinc-600"],
-                        )
-                    }
-                }
+                RolloverChip(item.rollover) { viewModel.toggleRollover(item) }
+                Spacer(Modifier.width(8.dp))
                 OverflowMenu(
                     actions = listOf(
                         MenuAction(stringResource(R.string.orc_edit_percent)) { viewModel.startEdit(item) },
@@ -533,6 +533,41 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
             }
         }
         if (open) BudgetLinesBlock(item, viewModel)
+    }
+}
+
+/**
+ * "Acumula sobras" e um estado, nao uma acao: um chip ligado/desligado (com o visto quando ligado),
+ * de 48 dp de toque, lido como interruptor pelo leitor de tela.
+ */
+@Composable
+private fun RolloverChip(on: Boolean, onToggle: () -> Unit) {
+    val palette = LocalPalette.current
+    val description = stringResource(R.string.orc_rollover)
+    Surface(
+        checked = on,
+        onCheckedChange = { onToggle() },
+        shape = RoundedCornerShape(50),
+        color = if (on) palette["emerald-50"] else palette.surface,
+        border = BorderStroke(1.dp, if (on) palette.accent else palette["zinc-300"]),
+        modifier = Modifier.heightIn(min = 48.dp).semantics {
+            role = Role.Switch
+            contentDescription = description
+        },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
+        ) {
+            if (on) Icon(AppIcons.CheckCircle, null, tint = palette["emerald-700"], modifier = Modifier.size(16.dp))
+            Text(
+                stringResource(R.string.orc_rollover_pill),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (on) palette["emerald-700"] else palette["zinc-600"],
+            )
+        }
     }
 }
 

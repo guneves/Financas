@@ -1,18 +1,17 @@
 // O que o Inicio nativo calcula sobre as respostas, sem Android nem Compose (HomeLogicTest.kt):
 // GET /api/home com os pendentes da fila por cima (rules/OutboxPending.applyPendingToHome), as
-// contas da faixa, os pedidos de pagamento de fatura e o que o sheet de pagamento mostra. A
-// mesma coisa que pages/Dashboard.jsx e components/PayInvoiceSheet.jsx fazem na web.
+// contas da faixa e o tom do "Ritmo de gastos". A mesma coisa que pages/Dashboard.jsx faz na web.
+// A fatura se paga no app do banco (dono 2026-12-03): o Inicio nao paga nada.
 package br.financas.app.ui.home
 
 import br.financas.app.core.formatCurrency
 import br.financas.app.data.AccountDto
-import br.financas.app.data.AttentionItemDto
 import br.financas.app.data.HomeDto
 import br.financas.app.data.NextInvoiceDto
 import br.financas.app.rules.AttentionRules
 import br.financas.app.rules.HomeData
 import br.financas.app.rules.HomeMonth
-import br.financas.app.rules.HomeRules
+import br.financas.app.rules.HomePanelsRules
 import br.financas.app.rules.HomeSummary
 import br.financas.app.rules.OutboxPending
 import br.financas.app.rules.PendingAccount
@@ -45,16 +44,11 @@ data class HomeView(
     val estimated: Boolean,
 )
 
-/** Uma fatura a pagar: um POST /api/cc-expenses/pay-invoice cada. */
-data class PayInvoice(val cardId: String, val invoiceMonth: Int, val invoiceYear: Int, val total: BigDecimal)
-
-/** O sheet "Pagar fatura": titulo, descricao, as faturas (em ordem) e o total. */
-data class PayRequest(
-    val title: String,
-    val description: String,
-    val invoices: List<PayInvoice>,
-    val total: BigDecimal,
-)
+/**
+ * O tom da frase do "Ritmo de gastos": [ALARM] (rosa) so quando o gasto ate hoje passa da media em
+ * mais de [HomeLogic.PACE_ALARM_PERCENT]%; um pouco acima e [ABOVE] (ambar).
+ */
+enum class PaceTone { BELOW, ON_AVERAGE, ABOVE, ALARM }
 
 object HomeLogic {
     /** O texto do modo privado (MASKED_CURRENCY de lib/privacy.js). */
@@ -109,8 +103,8 @@ object HomeLogic {
     fun bannerDetail(actionError: String, loadError: String): String = actionError.ifEmpty { loadError }
 
     /**
-     * As contas ativas do sheet de pagamento: sem a Conta global (dono, 2026-10-30), de onde
-     * fatura nenhuma sai.
+     * As contas ativas (a faixa do hero): sem a Conta global (dono,
+     * 2026-10-30), de onde fatura nenhuma sai.
      */
     fun activeAccounts(accounts: List<HomeAccount>): List<HomeAccount> = accounts.filter { !it.archived && !it.isGlobal }
 
@@ -140,63 +134,24 @@ object HomeLogic {
     fun allInvoicesClosed(invoices: List<NextInvoiceDto>): Boolean =
         invoices.isNotEmpty() && invoices.all { it.payable }
 
-    /** As proximas faturas ja fechadas: so elas podem ser pagas, uma por cartao. */
-    fun payableInvoices(invoices: List<NextInvoiceDto>): List<PayInvoice> =
-        invoices.filter { it.payable }.map { PayInvoice(it.cardId, it.invoiceMonth, it.invoiceYear, paymentTotal(it.total, it.paymentTotal)) }
-
-    /** O valor do Pagar: o que sai da conta (`payment_total`, com o credito de uma fatura anterior); sem ele, o total. */
-    fun paymentTotal(total: BigDecimal, paymentTotal: BigDecimal?): BigDecimal = paymentTotal ?: total
-
-    /** "Pagar" do aviso de fatura fechada (e do quadro): null quando nao ha o que pagar. */
-    fun payableRequest(invoices: List<NextInvoiceDto>): PayRequest? {
-        val payable = payableInvoices(invoices)
-        val total = payable.fold(BigDecimal.ZERO) { acc, it -> acc + it.total }
-        if (payable.isEmpty() || total.signum() <= 0) return null
-        return PayRequest(
-            title = HomeRules.payableTitle(payable.size),
-            description = HomeRules.payableDescription(payable.size),
-            invoices = payable,
-            total = total,
-        )
-    }
-
-    /** "Pagar" do aviso de fatura vencida: todas as vencidas; null sem nenhuma. */
-    fun overdueRequest(item: AttentionItemDto?): PayRequest? {
-        if (item == null || item.kind != AttentionRules.INVOICE_OVERDUE) return null
-        val invoices = item.invoices.mapNotNull { invoice ->
-            val cardId = invoice.cardId ?: return@mapNotNull null
-            val month = invoice.invoiceMonth ?: return@mapNotNull null
-            val year = invoice.invoiceYear ?: return@mapNotNull null
-            PayInvoice(cardId, month, year, invoice.total ?: BigDecimal.ZERO)
-        }
-        if (invoices.isEmpty()) return null
-        return PayRequest(
-            title = HomeRules.overdueTitle(invoices.size),
-            description = AttentionRules.overdueDetail(item.rule.invoices),
-            invoices = invoices,
-            total = item.total ?: BigDecimal.ZERO,
-        )
-    }
+    /** Acima da media em mais que isto (%) o ritmo fica rosa; ate aqui, ambar. */
+    const val PACE_ALARM_PERCENT = 10
 
     /**
-     * Uma conta na lista "Debitar da conta": "<nome> (padrão) · R$ saldo". Sem o saldo no modo
-     * privado, na Corretora (o saldo dela so aparece em Investimentos) e sem cambio hoje.
+     * O tom do ritmo: abaixo, na media (HomePanelsRules.paceDirection: menos de meio centavo), um
+     * pouco acima ou bem acima (mais de [PACE_ALARM_PERCENT]% da media ate o dia). Sem media (zero)
+     * nao ha base para o alarme: fica [PaceTone.ABOVE]. Uns reais a mais no dia 3 nao sao alarme.
      */
-    fun accountOptionLabel(account: HomeAccount, hidden: Boolean): String {
-        val name = account.name + if (account.isDefault) " (padrão)" else ""
-        val balance = account.balanceBrl
-        return if (hidden || account.isBrokerage || balance == null) name else "$name · ${formatCurrency(balance)}"
-    }
+    fun paceTone(currentToDate: BigDecimal, averageToDate: BigDecimal): PaceTone =
+        when (HomePanelsRules.paceDirection(currentToDate, averageToDate)) {
+            0 -> PaceTone.ON_AVERAGE
+            -1 -> PaceTone.BELOW
+            else -> {
+                val excess = (currentToDate - averageToDate).multiply(HUNDRED)
+                val limit = averageToDate.multiply(BigDecimal(PACE_ALARM_PERCENT))
+                if (averageToDate.signum() > 0 && excess > limit) PaceTone.ALARM else PaceTone.ABOVE
+            }
+        }
 
-    /** O saldo da conta escolhida nao cobre a fatura? Corretora e sem cambio nao se comparam. */
-    fun shortfall(account: HomeAccount?, total: BigDecimal): Boolean {
-        if (account == null || account.isBrokerage) return false
-        val balance = account.balanceBrl ?: return false
-        return balance < total
-    }
-
-    fun shortfallText(account: HomeAccount, hidden: Boolean): String {
-        val amount = if (hidden || account.balanceBrl == null) "" else " (${formatCurrency(account.balanceBrl)})"
-        return "O saldo de ${account.name}$amount não cobre a fatura; a conta ficará negativa."
-    }
+    private val HUNDRED = BigDecimal(100)
 }

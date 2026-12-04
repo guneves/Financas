@@ -72,12 +72,15 @@ private fun categoryColor(index: Int, size: Int): Color {
     return if (color in 0..7) palette["series-$color"] else palette["zinc-400"]
 }
 
-/** O DeltaBadge da web: seta e %, verde quando o gasto caiu, rosa quando subiu. */
+/**
+ * O DeltaBadge da web: seta e %, verde quando o gasto caiu, rosa quando subiu. [colors] (fundo,
+ * tinta) troca o tom: o ritmo usa o do [PaceTone].
+ */
 @Composable
-internal fun DeltaBadge(value: Double?) {
+internal fun DeltaBadge(value: Double?, colors: Pair<Color, Color>? = null) {
     if (value == null || !value.isFinite()) return
     val palette = LocalPalette.current
-    val (fill, ink) = when (HomePanelsRules.deltaTone(value)) {
+    val (fill, ink) = colors ?: when (HomePanelsRules.deltaTone(value)) {
         HomePanelsRules.DeltaTone.GOOD -> palette["emerald-50"] to palette["emerald-700"]
         HomePanelsRules.DeltaTone.BAD -> palette["rose-50"] to palette["rose-700"]
         HomePanelsRules.DeltaTone.FLAT -> palette["zinc-100"] to palette["zinc-600"]
@@ -245,6 +248,14 @@ internal fun PacePanel(panels: HomePanelsDto) {
     val pace = panels.pace
     val monthKeys = pace.months.map { it.month }
     val averageLabel = HomePanelsRules.paceAverageLabel(monthKeys)
+    // Rosa so bem acima da media (HomeLogic.paceTone); um pouco acima, ambar.
+    val tone = HomeLogic.paceTone(pace.currentToDate, pace.averageToDate)
+    val badgeColors = when (tone) {
+        PaceTone.ALARM -> palette["rose-50"] to palette["rose-700"]
+        PaceTone.ABOVE -> palette["amber-50"] to palette["amber-800"]
+        PaceTone.ON_AVERAGE -> palette["zinc-100"] to palette["zinc-600"]
+        PaceTone.BELOW -> palette["emerald-50"] to palette["emerald-700"]
+    }
     Panel {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,7 +263,7 @@ internal fun PacePanel(panels: HomePanelsDto) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(stringResource(R.string.home_pace_to_date), color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DeltaBadge(pace.vsAverage)
+                        DeltaBadge(pace.vsAverage, badgeColors.takeIf { pace.months.isNotEmpty() })
                         Text(formatCurrency(pace.currentToDate), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
                 }
@@ -266,23 +277,31 @@ internal fun PacePanel(panels: HomePanelsDto) {
                 return@Column
             }
             if (pace.months.isNotEmpty()) {
-                val direction = HomePanelsRules.paceDirection(pace.currentToDate, pace.averageToDate)
                 val difference = (pace.currentToDate - pace.averageToDate).abs()
-                val lead = when (direction) {
-                    0 -> stringResource(R.string.home_pace_on_average)
-                    1 -> stringResource(R.string.home_pace_above, formatCurrency(difference))
-                    else -> stringResource(R.string.home_pace_below, formatCurrency(difference))
+                val lead = when (tone) {
+                    PaceTone.ON_AVERAGE -> stringResource(R.string.home_pace_on_average)
+                    PaceTone.BELOW -> stringResource(R.string.home_pace_below, formatCurrency(difference))
+                    PaceTone.ABOVE, PaceTone.ALARM -> stringResource(R.string.home_pace_above, formatCurrency(difference))
                 }
-                Text(
-                    stringResource(R.string.home_pace_sentence, lead, pace.todayDay, formatCurrency(pace.averageMonth)),
-                    color = when (direction) {
-                        1 -> palette.loss
-                        -1 -> palette["emerald-700"]
-                        else -> palette["zinc-700"]
-                    },
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                // Uma linha curta com a cor do tom; a media do mes inteiro, neutra, embaixo.
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.home_pace_sentence, lead, pace.todayDay),
+                        color = when (tone) {
+                            PaceTone.ALARM -> palette.loss
+                            PaceTone.ABOVE -> palette["amber-800"]
+                            PaceTone.BELOW -> palette["emerald-700"]
+                            PaceTone.ON_AVERAGE -> palette["zinc-700"]
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.home_pace_month_average, formatCurrency(pace.averageMonth)),
+                        color = palette.muted,
+                        fontSize = 13.sp,
+                    )
+                }
                 val average = stringResource(R.string.home_pace_average_until, averageLabel, pace.todayDay) to formatCurrency(pace.averageToDate)
                 val perMonth = if (pace.months.size > 1) {
                     pace.months.map { month ->

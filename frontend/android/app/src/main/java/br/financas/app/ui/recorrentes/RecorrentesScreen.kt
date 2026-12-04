@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +49,7 @@ import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.AmountInput
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
@@ -71,13 +73,16 @@ fun RecorrentesScreen(viewModel: RecorrentesViewModel, onBack: () -> Unit, onTab
         item(key = "intro") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.rec_description), fontSize = 14.sp, color = palette["zinc-600"])
+                // So ha o que lancar quando algo venceu: com tudo em dia o botao some (o resumo ja diz).
                 val pending = viewModel.pendingCount
-                AppButton(
-                    if (pending > 0) stringResource(R.string.rec_run_n, pending) else stringResource(R.string.rec_run),
-                    viewModel::run,
-                    Modifier.fillMaxWidth(),
-                    loading = viewModel.busy,
-                )
+                if (pending > 0) {
+                    AppButton(
+                        pluralStringResource(R.plurals.rec_run_n, pending, pending),
+                        viewModel::run,
+                        Modifier.fillMaxWidth(),
+                        loading = viewModel.busy,
+                    )
+                }
             }
         }
         item(key = "alerts") {
@@ -129,9 +134,9 @@ private fun ListPanel(viewModel: RecorrentesViewModel) {
     val palette = LocalPalette.current
     Panel {
         Column {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
                 Text(stringResource(R.string.rec_list_title), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.text)
-                Text(stringResource(R.string.rec_list_description), fontSize = 13.sp, color = palette.muted)
+                HowItWorks(stringResource(R.string.rec_list_description))
             }
             HorizontalDivider(color = palette["zinc-100"])
             NewForm(viewModel)

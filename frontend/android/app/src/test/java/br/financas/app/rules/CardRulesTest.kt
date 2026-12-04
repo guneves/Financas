@@ -3,7 +3,6 @@
 // outros cobrem as regras inline de pages/lancamentos/Cartoes.jsx e dos sheets, sem teste na web.
 package br.financas.app.rules
 
-import br.financas.app.data.AccountDto
 import br.financas.app.data.CardInvoiceDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.DebitPurchaseDto
@@ -60,7 +59,7 @@ class CardRulesTest {
         nearest: Boolean = false,
     ) = CardInvoiceDto(
         invoiceMonth = 11, invoiceYear = 2026, key = "2026-11", closingDate = closing, dueDate = due,
-        closed = closed, pastDue = pastDue, payable = closed && money(total).signum() >= 0, nearest = nearest, total = money(total),
+        closed = closed, pastDue = pastDue, nearest = nearest, total = money(total),
     )
 
     @Test
@@ -72,27 +71,14 @@ class CardRulesTest {
     }
 
     @Test
-    fun thePaymentHintSaysWhyPagarIsThereOrNot() {
-        assertEquals("O crédito do estorno abate a próxima fatura", CardRules.paymentHint(invoice(total = "-5"), null))
-        assertEquals("Fecha em 03/11/2026 · pagamento liberado depois", CardRules.paymentHint(invoice(), null))
-        assertEquals("Fecha em 03/11/2026", CardRules.paymentHint(invoice(), null, future = true))
-        assertEquals("Pagamento liberado após o fechamento", CardRules.paymentHint(invoice(closing = null), null))
-        assertEquals("Débito automático em 10/11/2026", CardRules.paymentHint(invoice(closed = true), "conta"))
-        assertNull(CardRules.paymentHint(invoice(closed = true), null))
-    }
-
-    @Test
-    fun theSuggestedAccountIsTheAutopayOneThenTheDefault() {
-        val accounts = listOf(
-            AccountDto(id = "velha", name = "Velha", archivedAt = "2026-01-01"),
-            AccountDto(id = "itau", name = "Itaú"),
-            AccountDto(id = "nubank", name = "Nubank", isDefault = true),
-        )
-        assertEquals("itau", CardRules.suggestedPayAccountId(accounts, "itau"))
-        assertEquals("nubank", CardRules.suggestedPayAccountId(accounts, "velha"))
-        assertEquals("nubank", CardRules.suggestedPayAccountId(accounts, null))
-        assertEquals("itau", CardRules.suggestedPayAccountId(accounts.take(2), null))
-        assertEquals("", CardRules.suggestedPayAccountId(emptyList(), null))
+    fun theInvoiceHintSaysWhenItClosesAndThatTheBankPaysIt() {
+        assertEquals("O crédito do estorno abate a próxima fatura", CardRules.invoiceHint(invoice(total = "-5"), null))
+        assertEquals("Fecha em 03/11/2026", CardRules.invoiceHint(invoice(), null))
+        assertNull(CardRules.invoiceHint(invoice(closing = null), null))
+        assertEquals("Débito automático em 10/11/2026", CardRules.invoiceHint(invoice(closed = true), "conta"))
+        // O app nao paga fatura (dono, 2026-12-03): a fechada sem debito automatico se paga no banco.
+        assertEquals("Pague pelo app do banco — o Open Finance registra o pagamento.", CardRules.invoiceHint(invoice(closed = true), null))
+        assertEquals(CardRules.PAY_AT_BANK, CardRules.invoiceHint(invoice(closed = true, pastDue = true), null))
     }
 
     @Test
@@ -118,12 +104,9 @@ class CardRulesTest {
     }
 
     @Test
-    fun theNoticesNameTheInvoice() {
+    fun theRefundNoticeNamesTheInvoice() {
         assertEquals("Estorno de R$ 30,00 lançado na fatura 12/2026.", CardRules.refundNotice(money("30"), 12, 2026))
         assertEquals("Estorno de R$ 30,00 lançado.", CardRules.refundNotice(money("30"), null, null))
-        val paid = invoice(total = "120", closed = true)
-        assertEquals("Fatura Nubank 11/2026 paga — R$ 120,00 saiu de Itaú.", CardRules.paidNotice("Nubank", paid, "Itaú"))
-        assertEquals("Fatura Nubank 11/2026 paga — R$ 120,00 foi debitado.", CardRules.paidNotice("Nubank", paid, null))
     }
 
     @Test

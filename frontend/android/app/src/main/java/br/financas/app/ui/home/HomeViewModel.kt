@@ -39,9 +39,9 @@ data class HomeNotice(val message: String, val info: Boolean = false)
 /**
  * O estado do Inicio nativo, o mesmo de pages/Dashboard.jsx: GET /api/home (com os pendentes da
  * fila por cima), GET /api/attention, GET /api/budgets?month= — leituras independentes, uma que
- * falha nao esconde as outras —, as dispensas deste aparelho, o modo privado e as duas acoes
- * (pagar fatura, lancar recorrencias), que rodam no escopo do app (AppGraph.appScope): um
- * pagamento ja enviado termina e avisa mesmo com a tela fechada.
+ * falha nao esconde as outras —, as dispensas deste aparelho, o modo privado e a acao "Lançar"
+ * (recorrencias), que roda no escopo do app (AppGraph.appScope): um pedido ja enviado termina e
+ * avisa mesmo com a tela fechada. Fatura nao se paga aqui (dono 2026-12-03): so no app do banco.
  */
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -80,7 +80,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /**
-     * O erro (ou o aviso de bloqueadas) de uma acao: "Lançar", pagar. Fica ate a proxima acao —
+     * O erro (ou o aviso de bloqueadas) da acao "Lançar". Fica ate a proxima acao —
      * uma releitura nunca o apaga (na web o mesmo estado so muda no erro seguinte).
      */
     var actionError by mutableStateOf("")
@@ -101,15 +101,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     var sessionExpired by mutableStateOf(false)
-        private set
-
-    var payRequest by mutableStateOf<PayRequest?>(null)
-        private set
-
-    var paying by mutableStateOf(false)
-        private set
-
-    var payError by mutableStateOf("")
         private set
 
     var runningRecurring by mutableStateOf(false)
@@ -295,64 +286,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeBell() {
         bellOpen = false
-    }
-
-    // ---- Pagar fatura ----
-
-    fun openPayOverdue() {
-        val request = HomeLogic.overdueRequest(attention.firstOrNull { it.kind == AttentionRules.INVOICE_OVERDUE }) ?: return
-        payError = ""
-        payRequest = request
-    }
-
-    fun openPayPayable() {
-        val request = HomeLogic.payableRequest(home?.nextInvoices.orEmpty()) ?: return
-        payError = ""
-        payRequest = request
-    }
-
-    fun closePay() {
-        if (!paying) payRequest = null
-    }
-
-    /**
-     * Um pedido por fatura, em sequencia, como a web. [accountId] "" = "Conta de cada cartão" (o
-     * servidor escolhe). Uma recusa para no meio: as anteriores podem ter sido pagas, entao tudo
-     * e relido de qualquer jeito.
-     */
-    fun confirmPay(accountId: String) {
-        val request = payRequest ?: return
-        if (paying) return
-        paying = true
-        payError = ""
-        graph.appScope.launch {
-            var failure: String? = null
-            for (invoice in request.invoices) {
-                val result = repo.payInvoice(invoice.cardId, invoice.invoiceMonth, invoice.invoiceYear, accountId)
-                failure = when (result) {
-                    is InboxWrite.Done -> null
-                    is InboxWrite.Offline -> app.getString(R.string.home_offline_action)
-                    is InboxWrite.SessionExpired -> {
-                        sessionExpired = true
-                        result.message ?: app.getString(R.string.data_session_expired)
-                    }
-                    is InboxWrite.Conflict -> result.message ?: app.getString(R.string.home_pay_failed)
-                    is InboxWrite.Refused -> result.message ?: app.getString(R.string.home_pay_failed)
-                }
-                if (failure != null) break
-            }
-            paying = false
-            if (failure == null) {
-                payRequest = null
-                notice(HomeNotice(HomeRules.paidNotice(request.invoices.size, request.total)))
-            } else if (cleared) {
-                Toast.makeText(app, failure, Toast.LENGTH_LONG).show()
-            } else {
-                payError = failure
-            }
-            ShellEvents.emitDataChanged()
-            if (!cleared) refreshAll()
-        }
     }
 
     // ---- Lancar recorrencias ----

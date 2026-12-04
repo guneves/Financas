@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle, ChevronDown, CreditCard, Paperclip, Pencil, Plus, Trash2, Undo2, Users } from 'lucide-react'
+import { ChevronDown, CreditCard, Paperclip, Pencil, Plus, Trash2, Undo2, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ccExpensesApi, ccInvoicesApi } from '../../lib/dataApi'
 import { useNewEntry } from '../../lib/newEntry'
@@ -18,7 +18,6 @@ import {
 import { formatCurrency, formatSignedCurrency } from '../../lib/format'
 import { formatDateBR, formatInvoiceLabel } from './helpers'
 import ProjectionHeader from './ProjectionHeader'
-import PayInvoiceSheet from '../../components/PayInvoiceSheet'
 import AttachmentsSheet from '../../components/AttachmentsSheet'
 import CardShareSheet from './CardShareSheet'
 import CardRefundSheet from './CardRefundSheet'
@@ -28,7 +27,6 @@ import { mergeCardGroups } from '../../lib/cardGroups'
 import useLancamentos from './useLancamentos'
 import { confirmAction } from '../../lib/confirm'
 import { useQuery } from '../../lib/queries'
-import { toast } from '../../lib/toast'
 
 // Uma compra de GET /api/cc-invoices como a tela e os sheets a leem.
 function purchaseRow(purchase, cardId) {
@@ -71,12 +69,9 @@ function cardGroupOf(card) {
       closingDate: invoice.closing_date,
       dueDate: invoice.due_date,
       pastDue: invoice.past_due,
-      payable: invoice.payable,
       nearest: invoice.nearest,
       future: invoice.future,
       total: invoice.total,
-      // O que o Pagar debita: o credito de uma fatura anterior abate (servidor).
-      paymentTotal: invoice.payment_total ?? invoice.total,
       purchases: invoice.purchases.map((purchase) => purchaseRow(purchase, card.card_id)),
     })),
   }
@@ -93,17 +88,12 @@ export default function Cartoes() {
     fetchData,
     balance,
     cards,
-    accounts,
     projectedBalanceGlobal,
     projectedBalanceNextMonth,
     accountName,
     categoryOptionsFor,
   } = useLancamentos()
 
-  const [saving, setSaving] = useState(false)
-  // Fatura aguardando confirmacao no sheet de pagamento: { invoice, cardGroup }.
-  const [paying, setPaying] = useState(null)
-  const [payError, setPayError] = useState('')
   const [attachmentsFor, setAttachmentsFor] = useState(null)
   // Comprovantes de uma compra no debito (um lancamento da conta).
   const [debitAttachmentsFor, setDebitAttachmentsFor] = useState(null)
@@ -131,7 +121,7 @@ export default function Cartoes() {
   )
 
   // A fatura em aberto com o vencimento mais proximo (atrasadas primeiro),
-  // marcada pelo servidor: o "Pagar fatura" do topo a paga.
+  // marcada pelo servidor: leva o selo "Proxima" e o resumo do topo.
   const nearestInvoice = useMemo(() => {
     for (const cardGroup of openInvoicesByCard) {
       const invoice = cardGroup.invoices.find((entry) => entry.nearest)
@@ -145,45 +135,6 @@ export default function Cartoes() {
 
   const toggleInvoice = (key) => {
     setToggledInvoices((prev) => ({ ...prev, [key]: !isInvoiceExpanded(key) }))
-  }
-
-  const handlePayInvoice = (invoice, cardGroup) => {
-    if (!invoice.closed) return
-    setPayError('')
-    setPaying({ invoice, cardGroup })
-  }
-
-  // Conta sugerida: a do debito automatico do cartao, senao a padrao — a
-  // mesma que o servidor usa quando account_id nao vem.
-  const suggestedPayAccountId = useMemo(() => {
-    const active = accounts.filter((account) => !account.archived_at)
-    const autopayId = paying?.cardGroup.autopayAccountId
-    if (autopayId && active.some((account) => account.id === autopayId)) return autopayId
-    return (active.find((account) => account.is_default) || active[0])?.id || ''
-  }, [accounts, paying])
-
-  const confirmPayInvoice = async (accountId) => {
-    if (!paying) return
-    const { invoice, cardGroup } = paying
-    setSaving(true)
-    setPayError('')
-    try {
-      // Um unico pedido: o servidor lanca a despesa e baixa a fatura juntos.
-      await ccExpensesApi.payInvoice({
-        card_id: cardGroup.cardId,
-        invoice_month: invoice.invoiceMonth,
-        invoice_year: invoice.invoiceYear,
-        account_id: accountId || undefined,
-      })
-      setPaying(null)
-      const payer = accountId ? ` saiu de ${accountName(accountId)}` : ' foi debitado'
-      toast(`Fatura ${cardGroup.cardName} ${formatInvoiceLabel(invoice.invoiceMonth, invoice.invoiceYear)} paga — ${formatCurrency(invoice.total)}${payer}.`)
-      await fetchData()
-    } catch (error) {
-      setPayError(error.message || 'Não foi possível pagar a fatura.')
-    } finally {
-      setSaving(false)
-    }
   }
 
   const handleDeleteRefund = async (purchase) => {
@@ -227,42 +178,24 @@ export default function Cartoes() {
     return <Badge>Aberta</Badge>
   }
 
-  // Por que o botao Pagar esta (ou nao) ali, numa linha. Numa fatura futura
-  // basta a data do fechamento; o "liberado depois" ja esta dito na primeira.
-  const paymentHint = (invoice, cardGroup, future = false) => {
+  // Uma linha sob a fatura. O app nao paga fatura (dono, 2026-12-03): paga-se
+  // pelo app do banco e o Open Finance (ou o debito automatico) a baixa aqui.
+  const invoiceHint = (invoice, cardGroup) => {
     if (invoice.total < 0) return 'O crédito do estorno abate a próxima fatura'
-    if (!invoice.closed) {
-      if (!invoice.closingDate) return 'Pagamento liberado após o fechamento'
-      return future
-        ? `Fecha em ${formatDateBR(invoice.closingDate)}`
-        : `Fecha em ${formatDateBR(invoice.closingDate)} · pagamento liberado depois`
-    }
+    if (!invoice.closed) return invoice.closingDate ? `Fecha em ${formatDateBR(invoice.closingDate)}` : null
     if (cardGroup.autopayAccountId && invoice.dueDate) {
       return `Débito automático em ${formatDateBR(invoice.dueDate)}`
     }
-    return null
+    return 'Pague pelo app do banco — o Open Finance registra o pagamento.'
   }
 
   const openCreditTotal = invoiceData?.open_total || 0
 
-  // "Pagar fatura" no cabecalho so quando a fatura mais proxima pode ser paga;
-  // um botao cinza ali so repetia "ainda nao".
-  const canPayNearest = Boolean(nearestInvoice?.invoice.closed)
   const headerActions = (
     <>
       <Button type="button" variant="secondary" icon={Plus} onClick={() => openNewEntry('CARD')}>Nova compra</Button>
       {cards.length > 0 ? (
         <Button type="button" variant="secondary" icon={Undo2} onClick={() => setRefundFor({})}>Estorno</Button>
-      ) : null}
-      {canPayNearest ? (
-        <Button
-          type="button"
-          icon={CheckCircle}
-          loading={saving}
-          onClick={() => handlePayInvoice(nearestInvoice.invoice, nearestInvoice.cardGroup)}
-        >
-          Pagar fatura
-        </Button>
       ) : null}
     </>
   )
@@ -271,7 +204,7 @@ export default function Cartoes() {
     const key = `${cardGroup.cardId}|${invoice.invoiceKey}`
     const expanded = isInvoiceExpanded(key)
     const isNearest = key === nearestInvoice?.key
-    const hint = paymentHint(invoice, cardGroup, future)
+    const hint = invoiceHint(invoice, cardGroup)
 
     return (
       <div key={invoice.invoiceKey}>
@@ -289,25 +222,13 @@ export default function Cartoes() {
                 {invoice.total < 0 ? <Badge tone="success">Crédito</Badge> : future ? null : getInvoiceStatus(invoice)}
                 {isNearest ? <Badge>Próxima</Badge> : null}
               </div>
-              {/* No celular o valor desce para baixo do rotulo: ao lado, com o
-                  Pagar, sobravam ~40px e os selos passavam por cima dele. */}
+              {/* No celular o valor desce para baixo do rotulo, para os selos
+                  nao passarem por cima dele. */}
               <p className="num mt-0.5 whitespace-nowrap font-semibold text-zinc-950 sm:hidden">{formatCurrency(invoice.total)}</p>
-              {hint ? <p className="mt-0.5 truncate text-xs text-zinc-500">{hint}</p> : null}
+              {hint ? <p className="mt-0.5 text-xs text-zinc-500">{hint}</p> : null}
             </div>
           </button>
           <p className="num hidden whitespace-nowrap font-semibold text-zinc-950 sm:block">{formatCurrency(invoice.total)}</p>
-          {invoice.payable ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={isNearest ? 'primary' : 'secondary'}
-              icon={CheckCircle}
-              loading={saving}
-              onClick={() => handlePayInvoice(invoice, cardGroup)}
-            >
-              Pagar
-            </Button>
-          ) : null}
         </div>
 
         <Expand open={expanded} innerClassName="px-3 pb-4 sm:px-5">
@@ -499,20 +420,6 @@ export default function Cartoes() {
         transaction={debitAttachmentsFor}
         onClose={() => setDebitAttachmentsFor(null)}
         onChanged={fetchData}
-      />
-      <PayInvoiceSheet
-        open={Boolean(paying)}
-        onClose={() => setPaying(null)}
-        title="Pagar fatura"
-        description={paying
-          ? `${paying.cardGroup.cardName} · ${formatInvoiceLabel(paying.invoice.invoiceMonth, paying.invoice.invoiceYear)}`
-          : undefined}
-        total={paying?.invoice.paymentTotal || 0}
-        accounts={accounts}
-        defaultAccountId={suggestedPayAccountId}
-        saving={saving}
-        error={payError}
-        onConfirm={confirmPayInvoice}
       />
 
       <ProjectionHeader

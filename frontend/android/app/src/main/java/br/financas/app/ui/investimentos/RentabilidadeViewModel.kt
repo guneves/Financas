@@ -83,3 +83,29 @@ class RentabilidadeViewModel(application: Application) : AndroidViewModel(applic
         const val BENCHMARKS_KEY = "rentabilidadeBenchmarks"
     }
 }
+
+/**
+ * As notas dos indices debaixo do grafico de Rentabilidade, separadas: [inline] as de um indice que
+ * aparece mas falta mes (o IPCA ainda nao divulgado), curtas e a vista; [more] as de um indice
+ * indisponivel (o cartao ja diz "indisponível"), atras do "Como funciona". Texto do servidor, so
+ * rearrumado.
+ */
+data class ReturnsFootnotes(val inline: List<String>, val more: List<String>) {
+    companion object {
+        /**
+         * O rotulo so entra quando a nota nao comeca com ele ("IPCA: IPCA a partir de..." vira
+         * "IPCA a partir de..."). O CDI fica de fora (o resumo ja fala dele).
+         */
+        fun of(items: List<ReturnsRules.Comparison>): ReturnsFootnotes {
+            val noted = items.filter { it.code != "CDI" && !it.note.isNullOrBlank() }
+            fun text(item: ReturnsRules.Comparison): String {
+                val note = item.note.orEmpty().trim()
+                return if (note.startsWith(item.label, ignoreCase = true)) note else "${item.label}: $note"
+            }
+            return ReturnsFootnotes(
+                inline = noted.filter { it.available }.map(::text),
+                more = noted.filter { !it.available }.map(::text),
+            )
+        }
+    }
+}

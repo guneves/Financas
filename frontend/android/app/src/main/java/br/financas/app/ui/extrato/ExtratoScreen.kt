@@ -3,6 +3,8 @@ package br.financas.app.ui.extrato
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -28,14 +32,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,18 +188,6 @@ fun ExtratoScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (LancamentosTab) -> Unit, onNewEntry: () -> Unit) {
-    item(key = "intro") {
-        val palette = LocalPalette.current
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.extrato_description), color = palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            AppButton(
-                text = stringResource(R.string.extrato_export),
-                onClick = viewModel::openExport,
-                variant = ButtonVariant.SECONDARY,
-                enabled = viewModel.statementRows.isNotEmpty(),
-            )
-        }
-    }
     item(key = "alerts") { ContasAlerts(viewModel) }
     // Gravar sozinho (045): a confirmacao e automatica; no alto, so o que nao gravou sozinho.
     item(key = "waiting") { WaitingPanel(viewModel) }
@@ -200,8 +197,8 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
             ProjectionHeader(header.first, header.second, header.third, viewModel.hidden, estimated = viewModel.balanceEstimated)
         }
     }
-    item(key = "panel") { StatementPanelHeader(viewModel) }
     item(key = "filters") { FiltersBlock(viewModel) }
+    item(key = "panel") { StatementPanelHeader(viewModel) }
 
     val rows = viewModel.rows
     val shown = viewModel.statementRows
@@ -224,8 +221,12 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
             // A chave leva a posicao: um pendente da fila com data antiga abre o mesmo dia duas vezes.
             ExtratoRules.groupByDay(shown, viewModel.dayTotals).forEachIndexed { index, day ->
                 stickyHeader(key = "day:$index:${day.date}") {
-                    // Um dia so de compras no cartao nao tem total: elas nao mexem em conta.
-                    DayHeader(ExtratoRules.dayLabel(day.date, today), if (day.hasTotal) formatSignedCurrency(day.total) else "")
+                    // Um dia so de compras no cartao nao tem total: elas nao mexem em conta. O cabecalho
+                    // diz isso, em vez de ficar sem nada a direita como se faltasse o valor.
+                    DayHeader(
+                        ExtratoRules.dayLabel(day.date, today),
+                        if (day.hasTotal) formatSignedCurrency(day.total) else stringResource(R.string.extrato_day_card_only),
+                    )
                 }
                 day.items.forEach { row ->
                     item(key = "row:${ReviewRules.statementKey(row)}") { TransactionRow(row, viewModel, onOpenCards = { onTab(LancamentosTab.CARTOES) }) }
@@ -254,18 +255,16 @@ private fun ContasAlerts(viewModel: ExtratoViewModel) {
     }
 }
 
+/** Uma linha so: a contagem (e os totais, com filtro) e o Exportar. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatementPanelHeader(viewModel: ExtratoViewModel) {
-    val palette = LocalPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.extrato_panel_title), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text(
-            stringResource(if (viewModel.filtersActive) R.string.extrato_panel_filtered else R.string.extrato_panel_latest),
-            color = palette.muted,
-            fontSize = 13.sp,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             if (viewModel.filtersActive) {
                 val totals = viewModel.totals
                 GainBadge(formatSignedCurrency(totals.income, 1))
@@ -279,6 +278,12 @@ private fun StatementPanelHeader(viewModel: ExtratoViewModel) {
             }
             Badge(if (viewModel.filtering && viewModel.filtersActive) stringResource(R.string.extrato_filtering) else stringResource(R.string.extrato_count, viewModel.count + pendingShown(viewModel)))
         }
+        AppButton(
+            text = stringResource(R.string.extrato_export),
+            onClick = viewModel::openExport,
+            variant = ButtonVariant.SUBTLE,
+            enabled = viewModel.statementRows.isNotEmpty(),
+        )
     }
 }
 
@@ -306,17 +311,15 @@ private fun FiltersBlock(viewModel: ExtratoViewModel) {
                 placeholder = stringResource(R.string.extrato_search),
                 modifier = Modifier.weight(1f),
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val hiddenCount = ExtratoRules.countHiddenFilters(filters)
             AppButton(
                 text = if (hiddenCount > 0) stringResource(R.string.extrato_filters_count, hiddenCount) else stringResource(R.string.extrato_filters),
                 onClick = viewModel::toggleFilters,
                 variant = ButtonVariant.SECONDARY,
             )
-            if (viewModel.filtersActive) {
-                AppButton(text = stringResource(R.string.extrato_clear_filters), onClick = viewModel::clearFilters, variant = ButtonVariant.SUBTLE)
-            }
+        }
+        if (viewModel.filtersActive) {
+            AppButton(text = stringResource(R.string.extrato_clear_filters), onClick = viewModel::clearFilters, variant = ButtonVariant.SUBTLE)
         }
         if (viewModel.filtersOpen) FilterPanel(viewModel)
         if (viewModel.filterError.isNotEmpty()) Text(viewModel.filterError, color = palette.loss, fontSize = 13.sp)
@@ -390,6 +393,11 @@ private fun DayHeader(label: String, total: String) {
     }
 }
 
+/**
+ * Uma linha do extrato. O toque edita (o lancamento ou a compra no cartao); numa linha que nao se
+ * edita aqui (pagamento de fatura, operacao de investimento) o toque abre as acoes. O toque longo
+ * sempre abre as acoes, e o ⋯ discreto (48 dp, sem moldura) da a descricao a largura da linha.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onOpenCards: () -> Unit) {
@@ -405,28 +413,35 @@ private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onO
     } else {
         rowActions(row, viewModel)
     }
+    var menuOpen by remember { mutableStateOf(false) }
     val onTap: () -> Unit = when {
         card -> { { viewModel.editCardPurchase(row) } }
         editable -> { { viewModel.startEditing(row) } }
-        !row.pending -> { { viewModel.openAttachments(row) } }
+        actions.isNotEmpty() -> { { menuOpen = true } }
         else -> { {} }
     }
+    val actionsLabel = stringResource(R.string.lanc_actions_of, ExtratoRules.title(row))
     Panel {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
-                .clickable(onClick = onTap)
+                .combinedClickable(
+                    onClick = onTap,
+                    onLongClick = if (actions.isNotEmpty()) ({ menuOpen = true }) else null,
+                    onLongClickLabel = if (actions.isNotEmpty()) actionsLabel else null,
+                )
                 .heightIn(min = 56.dp)
-                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 14.dp, end = if (actions.isNotEmpty()) 0.dp else 14.dp, top = 10.dp, bottom = 10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Duas linhas antes das reticencias: "Supermercado Pão de Açúcar" inteiro.
                     Text(
                         ExtratoRules.title(row),
                         color = palette.text,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -457,7 +472,37 @@ private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onO
                 ExtratoRules.typeBadge(row)?.let { Badge(it) }
             }
             if (actions.isNotEmpty()) {
-                OverflowMenu(actions = actions, label = stringResource(R.string.lanc_actions_of, ExtratoRules.title(row)))
+                RowMenu(actions, actionsLabel, open = menuOpen, onOpen = { menuOpen = true }, onDismiss = { menuOpen = false })
+            }
+        }
+    }
+}
+
+/** O ⋯ da linha: so o simbolo, sem moldura, num alvo de 48 dp; o menu abre ancorado nele. */
+@Composable
+private fun RowMenu(actions: List<MenuAction>, label: String, open: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val palette = LocalPalette.current
+    Box {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpen)
+                .semantics { contentDescription = label },
+        ) {
+            Text("⋯", color = palette.muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+            actions.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label, color = palette.text) },
+                    onClick = {
+                        onDismiss()
+                        action.onSelect()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
             }
         }
     }

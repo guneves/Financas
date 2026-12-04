@@ -61,7 +61,7 @@ export function attentionText(item, privateMoney = formatCurrency) {
     case 'INVOICE_OVERDUE':
       return { title: `Fatura vencida: ${formatCurrency(item.total)}`, detail: `${overdueDetail(item.invoices || [])} · ${item.item_count} lançamento(s)` }
     case 'INVOICE_PAYABLE':
-      return { title: `Fatura fechada: ${formatCurrency(item.total)}`, detail: 'O pagamento já está liberado.' }
+      return { title: `Fatura fechada: ${formatCurrency(item.total)}`, detail: 'Pague pelo app do banco — o Open Finance registra o pagamento.' }
     case 'AUTOPAY_SHORTFALL':
       return {
         title: `Débito automático sem saldo: faltam ${privateMoney(item.missing)}`,

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -45,19 +44,12 @@ import br.financas.app.rules.HomeRules
 import br.financas.app.ui.charts.AreaLineChart
 import br.financas.app.ui.charts.BarColumn
 import br.financas.app.ui.charts.StackedBarChart
-import br.financas.app.ui.components.AlertMessage
-import br.financas.app.ui.components.AlertTone
-import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppSheet
 import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
-import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.EmptyState
-import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.Panel
-import br.financas.app.ui.components.SelectField
-import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -375,72 +367,6 @@ internal fun BalancePanel(view: HomeView, hidden: Boolean) {
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-// ---- Pagar fatura ----
-
-/**
- * O PayInvoiceSheet da web com `allowPerCard`: a conta de onde sai o dinheiro ("Conta de cada
- * cartão" deixa o servidor escolher por cartao), o aviso quando o saldo nao cobre, e "Pagar R$ X".
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PayInvoiceSheet(request: PayRequest, viewModel: HomeViewModel, accounts: List<HomeAccount>) {
-    val palette = LocalPalette.current
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        // Com o pagamento no ar o sheet nao fecha (a web desliga o fechar enquanto salva).
-        confirmValueChange = { value -> value != SheetValue.Hidden || !viewModel.paying },
-    )
-    var accountId by remember(request) { mutableStateOf("") }
-    val hidden = viewModel.hidden
-    val active = HomeLogic.activeAccounts(accounts)
-    val selected = active.firstOrNull { it.id == accountId }
-    AppSheet(
-        title = request.title,
-        sheetState = sheetState,
-        onDismiss = viewModel::closePay,
-        footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(
-                    text = stringResource(R.string.home_pay_cancel),
-                    onClick = viewModel::closePay,
-                    variant = ButtonVariant.SECONDARY,
-                    enabled = !viewModel.paying,
-                    modifier = Modifier.weight(1f),
-                )
-                AppButton(
-                    text = stringResource(R.string.home_pay_confirm, formatCurrency(request.total)),
-                    onClick = { viewModel.confirmPay(accountId) },
-                    loading = viewModel.paying,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(request.description, color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = viewModel.payError, tone = AlertTone.DANGER, dismissLabel = stringResource(R.string.home_dismiss_error))
-            Field(label = stringResource(R.string.home_pay_account)) {
-                SelectField(
-                    value = accountId,
-                    options = listOf(SelectOption("", stringResource(R.string.home_pay_per_card))) +
-                        active.map { SelectOption(it.id, HomeLogic.accountOptionLabel(it, hidden)) },
-                    onSelect = { accountId = it },
-                )
-            }
-            if (accountId.isEmpty()) {
-                Text(stringResource(R.string.home_pay_per_card_hint), color = palette.muted, fontSize = 13.sp)
-            }
-            if (selected != null && HomeLogic.shortfall(selected, request.total)) {
-                AlertMessage(
-                    message = HomeLogic.shortfallText(selected, hidden),
-                    tone = AlertTone.WARNING,
-                    dismissLabel = stringResource(R.string.home_dismiss_error),
-                )
             }
         }
     }

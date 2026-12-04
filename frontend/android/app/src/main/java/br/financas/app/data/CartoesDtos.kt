@@ -38,13 +38,10 @@ data class CardInvoiceDto(
     @SerialName("due_date") val dueDate: String? = null,
     val closed: Boolean = false,
     @SerialName("past_due") val pastDue: Boolean = false,
-    val payable: Boolean = false,
     val next: Boolean = false,
     val nearest: Boolean = false,
     val future: Boolean = false,
     val total: Money = BigDecimal.ZERO,
-    // O que o pagamento debita: o credito de uma fatura anterior abate (card_invoices.open_invoices).
-    @SerialName("payment_total") val paymentTotal: Money? = null,
     @SerialName("item_count") val itemCount: Int = 0,
     val purchases: List<InvoicePurchaseDto> = emptyList(),
 )

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.financas.app.R
@@ -89,6 +92,8 @@ fun NewEntryScreen(
     val haptic = LocalHapticFeedback.current
     val amountFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val scroll = rememberScrollState()
 
     val hideThen: (() -> Unit) -> Unit = { action ->
         scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
@@ -105,6 +110,21 @@ fun NewEntryScreen(
         }
     }
 
+    // Um erro aparece no alto do formulario: rola ate ele (o Concluido grava de la de baixo).
+    LaunchedEffect(viewModel.error) {
+        if (viewModel.error.isNotEmpty()) scroll.animateScrollTo(0)
+    }
+
+    // O Concluido do ultimo campo de texto: fecha o teclado e grava, como o Enter do form na web.
+    val submit: () -> Unit = {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        viewModel.save()
+    }
+    val installmentsFocus = remember { FocusRequester() }
+    val descriptionFocus = remember { FocusRequester() }
+    val keys = EntryKeys(amountFocus, installmentsFocus, descriptionFocus, submit)
+
     LaunchedEffect(viewModel.finished) {
         if (viewModel.finished != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
@@ -114,6 +134,7 @@ fun NewEntryScreen(
         title = title,
         sheetState = sheetState,
         onDismiss = onClose,
+        scrollState = scroll,
         footer = {
             Footer(
                 saving = viewModel.saving,
@@ -133,9 +154,9 @@ fun NewEntryScreen(
         )
         val navigate: (String) -> Unit = { route -> hideThen { onNavigate(route) } }
         when (viewModel.type) {
-            EntryType.TRANSFER -> TransferFields(viewModel, amountFocus, navigate)
-            EntryType.CARD -> CardFields(viewModel, amountFocus, navigate)
-            else -> BankFields(viewModel, amountFocus, navigate)
+            EntryType.TRANSFER -> TransferFields(viewModel, keys, navigate)
+            EntryType.CARD -> CardFields(viewModel, keys, navigate)
+            else -> BankFields(viewModel, keys, navigate)
         }
     }
 }
@@ -233,8 +254,29 @@ private fun TypePicker(value: String, onChange: (String) -> Unit) {
 private fun amountStyle(): TextStyle =
     MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
 
+/**
+ * Os focos dos campos de texto do formulario: o Proximo do teclado vai do valor as parcelas (se
+ * houver) e a descricao, sempre o ultimo campo de texto, cujo Concluido grava ([submit]). Os
+ * seletores (categoria, conta, data) ficam fora: o toque neles fecha o teclado.
+ */
+private class EntryKeys(
+    val amount: FocusRequester,
+    val installments: FocusRequester,
+    val description: FocusRequester,
+    val submit: () -> Unit,
+)
+
+/** Passa o foco ao campo; um campo que nao esta na tela (troca de tipo no meio) e ignorado. */
+private fun focusOn(target: FocusRequester) {
+    try {
+        target.requestFocus()
+    } catch (ignored: IllegalStateException) {
+        // O campo saiu da composicao.
+    }
+}
+
 @Composable
-private fun AmountField(value: String, onChange: (String) -> Unit, focus: FocusRequester, label: String) {
+private fun AmountField(value: String, onChange: (String) -> Unit, focus: FocusRequester, label: String, next: FocusRequester) {
     AppTextField(
         value = value,
         onValueChange = onChange,
@@ -243,6 +285,7 @@ private fun AmountField(value: String, onChange: (String) -> Unit, focus: FocusR
         textStyle = amountStyle(),
         focusRequester = focus,
         contentDescription = label,
+        onImeAction = { focusOn(next) },
     )
 }
 
@@ -285,12 +328,12 @@ private fun LinkLine(before: String, link: String, after: String, onClick: () ->
 private val FieldGap = 16.dp
 
 @Composable
-private fun BankFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester, navigate: (String) -> Unit) {
+private fun BankFields(viewModel: NewEntryViewModel, keys: EntryKeys, navigate: (String) -> Unit) {
     val form = viewModel.bank
     val amountLabel = stringResource(R.string.newentry_amount)
     Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
         Field(label = amountLabel) {
-            AmountField(form.amount, { viewModel.updateBank(form.copy(amount = it)) }, amountFocus, amountLabel)
+            AmountField(form.amount, { viewModel.updateBank(form.copy(amount = it)) }, keys.amount, amountLabel, keys.description)
         }
         val categoryLabel = stringResource(R.string.newentry_category)
         Field(label = categoryLabel) {
@@ -313,6 +356,9 @@ private fun BankFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester
                     else R.string.newentry_description_expense_placeholder,
                 ),
                 contentDescription = descriptionLabel,
+                focusRequester = keys.description,
+                imeAction = ImeAction.Done,
+                onImeAction = keys.submit,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -342,14 +388,14 @@ private fun BankFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester
 }
 
 @Composable
-private fun TransferFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester, navigate: (String) -> Unit) {
+private fun TransferFields(viewModel: NewEntryViewModel, keys: EntryKeys, navigate: (String) -> Unit) {
     val form = viewModel.transfer
     val accounts = viewModel.accounts
     val amountLabel = stringResource(R.string.newentry_amount)
     val select = stringResource(R.string.newentry_select)
     Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
         Field(label = amountLabel) {
-            AmountField(form.amount, { viewModel.updateTransfer(form.copy(amount = it)) }, amountFocus, amountLabel)
+            AmountField(form.amount, { viewModel.updateTransfer(form.copy(amount = it)) }, keys.amount, amountLabel, keys.description)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val fromLabel = stringResource(R.string.newentry_from)
@@ -384,6 +430,9 @@ private fun TransferFields(viewModel: NewEntryViewModel, amountFocus: FocusReque
                 onValueChange = { viewModel.updateTransfer(form.copy(description = it)) },
                 placeholder = stringResource(R.string.newentry_transfer_description_placeholder),
                 contentDescription = descriptionLabel,
+                focusRequester = keys.description,
+                imeAction = ImeAction.Done,
+                onImeAction = keys.submit,
             )
         }
         if (!viewModel.lists.loading && accounts.size < 2) {
@@ -398,7 +447,7 @@ private fun TransferFields(viewModel: NewEntryViewModel, amountFocus: FocusReque
 }
 
 @Composable
-private fun CardFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester, navigate: (String) -> Unit) {
+private fun CardFields(viewModel: NewEntryViewModel, keys: EntryKeys, navigate: (String) -> Unit) {
     val palette = LocalPalette.current
     val cards = viewModel.cards
     if (!viewModel.lists.loading && cards.isEmpty()) {
@@ -450,7 +499,13 @@ private fun CardFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester
     Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(label = amountLabel, modifier = Modifier.weight(1f)) {
-                AmountField(form.totalAmount, { viewModel.updateCard(form.copy(totalAmount = it)) }, amountFocus, amountLabel)
+                AmountField(
+                    form.totalAmount,
+                    { viewModel.updateCard(form.copy(totalAmount = it)) },
+                    keys.amount,
+                    amountLabel,
+                    if (debit) keys.description else keys.installments,
+                )
             }
             if (!debit) {
                 val installmentsLabel = stringResource(R.string.newentry_installments)
@@ -461,6 +516,8 @@ private fun CardFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester
                         keyboardType = KeyboardType.Number,
                         textStyle = amountStyle().copy(textAlign = TextAlign.Center),
                         contentDescription = installmentsLabel,
+                        focusRequester = keys.installments,
+                        onImeAction = { focusOn(keys.description) },
                     )
                 }
             }
@@ -483,6 +540,9 @@ private fun CardFields(viewModel: NewEntryViewModel, amountFocus: FocusRequester
                 onValueChange = { viewModel.updateCard(form.copy(description = it)) },
                 placeholder = stringResource(R.string.newentry_card_description_placeholder),
                 contentDescription = descriptionLabel,
+                focusRequester = keys.description,
+                imeAction = ImeAction.Done,
+                onImeAction = keys.submit,
             )
         }
         val cardLabel = stringResource(R.string.newentry_card)

@@ -27,16 +27,34 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     var email by mutableStateOf("")
     var password by mutableStateOf("")
 
-    /** A chave de acesso remoto (DeviceKey), preenchida com a guardada; sair nao a apaga. */
+    /**
+     * Uma chave de acesso remoto (DeviceKey) nova, colada aqui; a guardada nunca volta para a
+     * tela, e sair nao a apaga. Vazio mantem a guardada (LoginForm.deviceKeyToSave).
+     */
     var deviceKey by mutableStateOf("")
 
     private var storedKey = ""
+
+    /** A leitura da chave guardada terminou ([hasStoredKey] ja vale). */
+    var keyKnown by mutableStateOf(false)
+        private set
+
+    var hasStoredKey by mutableStateOf(false)
+        private set
+
+    /** "Trocar chave de acesso" abriu o campo (ou o servidor recusou a chave guardada). */
+    var editingKey by mutableStateOf(false)
+
+    /** O campo da chave aparece; senao o formulario e so e-mail e senha. */
+    val showKeyField: Boolean
+        get() = LoginForm.showKeyField(keyKnown, hasStoredKey, editingKey)
 
     init {
         viewModelScope.launch {
             val stored = withContext(Dispatchers.IO) { graph.deviceKey() }
             storedKey = stored
-            if (deviceKey.isEmpty()) deviceKey = stored
+            hasStoredKey = stored.isNotEmpty()
+            keyKnown = true
         }
     }
 
@@ -56,8 +74,8 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         error = ""
         val base = graph.serverUrl()
         viewModelScope.launch {
-            val typedKey = deviceKey.trim()
-            if (typedKey != storedKey) {
+            val typedKey = LoginForm.deviceKeyToSave(deviceKey, storedKey)
+            if (typedKey != null) {
                 val saved = withContext(Dispatchers.IO) { runCatching { graph.saveDeviceKey(typedKey) }.isSuccess }
                 if (!saved) {
                     busy = false
@@ -65,6 +83,8 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 storedKey = typedKey
+                hasStoredKey = true
+                deviceKey = ""
             }
             val result = graph.auth.login(base, email, password)
             val failure = when (result) {
@@ -78,7 +98,11 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is LoginResult.Refused -> result.message ?: app.getString(R.string.login_failed)
                 LoginResult.Offline -> app.getString(R.string.login_offline)
-                LoginResult.KeyNeeded -> app.getString(R.string.device_key_invalid)
+                LoginResult.KeyNeeded -> {
+                    // A chave guardada foi recusada: o campo abre para colar a certa.
+                    editingKey = true
+                    app.getString(R.string.device_key_invalid)
+                }
             }
             busy = false
             if (failure == null) {

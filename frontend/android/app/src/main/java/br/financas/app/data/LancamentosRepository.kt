@@ -74,13 +74,7 @@ class LancamentosRepository(
 
     // ---- Escritas de Cartoes ----
 
-    suspend fun payInvoice(cardId: String, invoiceMonth: Int, invoiceYear: Int, accountId: String?): InboxWrite<Unit> =
-        unit(
-            sendWrite(
-                sender, "POST", HomeRepository.PAY_INVOICE_PATH,
-                JsonBody.encode(HomeRepository.payInvoiceBody(cardId, invoiceMonth, invoiceYear, accountId)),
-            ),
-        )
+    // Pagar fatura nao existe no app (dono, 2026-12-03): paga-se no banco e o Open Finance registra.
 
     suspend fun createRefund(body: Map<String, Any?>): InboxWrite<RefundCreatedDto> =
         when (val result = sendWrite(sender, "POST", REFUNDS_PATH, JsonBody.encode(body))) {

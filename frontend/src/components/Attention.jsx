@@ -52,8 +52,8 @@ function AttentionIcon({ item }) {
 }
 
 // Os cartoes do Inicio. `actions` troca o link de um tipo por uma acao da tela
-// (pagar a fatura, lancar as recorrencias); a recorrencia mantem o link no
-// detalhe.
+// (lancar as recorrencias); a recorrencia mantem o link no detalhe. Fatura nao
+// tem acao: o app nao paga fatura (dono, 2026-12-03), o aviso leva a Cartoes.
 export function AttentionCards({ items, actions = {} }) {
   const text = useAttentionText()
   return (
