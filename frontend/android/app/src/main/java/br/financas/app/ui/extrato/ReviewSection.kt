@@ -18,7 +18,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatSignedCurrency
 import br.financas.app.data.InboxItemDto
 import br.financas.app.rules.InboxRules
 import br.financas.app.rules.ReviewRules
@@ -31,6 +30,7 @@ import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.theme.LocalPalette
 
@@ -73,9 +73,16 @@ private fun WaitingItemRow(item: InboxItemDto, viewModel: ExtratoViewModel) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(ReviewRules.waitingTitle(item), color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(ReviewRules.waitingLine(item), color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(ReviewRules.waitingReason(item), color = palette["amber-800"], fontSize = 12.sp)
+                Text(PrivacyText.maskAmounts(ReviewRules.waitingReason(item), viewModel.hidden), color = palette["amber-800"], fontSize = 12.sp)
             }
-            Text(formatSignedCurrency(item.amount, sign), color = if (sign > 0) palette["emerald-700"] else palette.text, fontWeight = FontWeight.Bold, maxLines = 1)
+            // Modo privado: o valor e o verde da entrada somem juntos.
+            val hidden = viewModel.hidden
+            Text(
+                PrivacyText.signed(item.amount, hidden, sign),
+                color = if (sign > 0 && !hidden) palette["emerald-700"] else palette.text,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
         val accounts = ReviewRules.waitingAccountOptions(viewModel.activeAccounts, item).map { SelectOption(it.id, it.name) }
         val pick = stringResource(R.string.review_waiting_pick)

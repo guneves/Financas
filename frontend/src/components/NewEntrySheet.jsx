@@ -14,6 +14,7 @@ import {
 } from '../pages/lancamentos/helpers'
 import { AlertMessage, Button, cx, EmptyState, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { parseMoneyInput } from '../lib/monthlyPlan'
 import { matchedInboxNotice } from '../lib/inboxRules'
 import { toast } from '../lib/toast'
@@ -90,6 +91,7 @@ const CARD_METHOD_ITEMS = [
 // `editingItem` e um item da fila de envio (lib/outbox.js) aberto para
 // corrigir: o sheet abre preenchido e Salvar regrava o item, sem criar outro.
 export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingItem = null, onClose, onSaved }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [type, setType] = useState(initialType)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -231,7 +233,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         description: transForm.description,
         type: transForm.type,
         account_id: transForm.account_id || defaultAccountId || undefined,
-      }, `${transForm.type === 'INCOME' ? 'Receita' : 'Despesa'} de ${formatCurrency(amount)}`)
+      }, `${transForm.type === 'INCOME' ? 'Receita' : 'Despesa'} de ${money(amount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível criar o lançamento.')
     } finally {
@@ -260,7 +262,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         account_id: transferForm.account_id,
         transfer_account_id: transferForm.transfer_account_id,
         description: transferForm.description,
-      }, `Transferência de ${formatCurrency(amount)}`)
+      }, `Transferência de ${money(amount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível registrar a transferência.')
     } finally {
@@ -289,7 +291,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
           categoryId: expenseForm.category_id,
           category: categoryNameOf(categoryOptions, expenseForm.category_id),
           description: expenseForm.description,
-        }), `Compra no débito de ${formatCurrency(totalAmount)}`)
+        }), `Compra no débito de ${money(totalAmount)}`)
       } catch (submitError) {
         setError(submitError.message || 'Não foi possível registrar a compra no débito.')
       } finally {
@@ -309,8 +311,8 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         purchase_date: expenseForm.purchase_date,
         installments: installmentsCount,
       }, installmentsCount > 1
-        ? `Compra no cartão de ${formatCurrency(totalAmount)} em ${installmentsCount}x`
-        : `Compra no cartão de ${formatCurrency(totalAmount)}`)
+        ? `Compra no cartão de ${money(totalAmount)} em ${installmentsCount}x`
+        : `Compra no cartão de ${money(totalAmount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível criar a compra no cartão.')
     } finally {

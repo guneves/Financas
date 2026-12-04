@@ -23,6 +23,7 @@ import { useProceedsSync } from '../../lib/proceedsSync'
 import { buildInvestmentStatement, groupEntriesByDay, statementTotals } from '../../lib/investmentStatement'
 import { confirmAction } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
+import { countText } from '../../lib/plural'
 
 // Extrato de investimentos (Extrato > Investimentos): operacoes da carteira e
 // proventos. Uma operacao se exclui daqui (com o aporte/resgate dela na
@@ -54,13 +55,13 @@ function amountClass(entry) {
   return entry.amount > 0 ? 'text-emerald-700' : 'text-zinc-950'
 }
 
-function detailText(entry) {
+function detailText(entry, money) {
   const parts = []
   if (entry.quantity) {
     parts.push(`${entry.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 6 })} ${entry.source === 'proceed' ? 'cotas' : 'un.'}`)
   }
   if (entry.unitPrice) parts.push(`${formatUnitCurrency(entry.unitPrice)}${entry.source === 'proceed' ? '/cota' : ''}`)
-  if (entry.tax) parts.push(`IR ${formatCurrency(entry.tax)}`)
+  if (entry.tax) parts.push(`IR ${money(entry.tax)}`)
   return parts.join(' · ')
 }
 
@@ -122,7 +123,14 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
       <PageHeader title="Extrato" description="Operações da carteira e proventos recebidos." />
       {viewSwitch}
 
-      <AlertMessage tone="warning" message={error ? 'Não foi possível carregar o extrato de investimentos.' : ''} />
+      <AlertMessage
+        tone="warning"
+        message={error ? 'Não foi possível carregar o extrato de investimentos.' : ''}
+        onRetry={(movementsQuery.isError && !movementsQuery.data) || (proceedsQuery.isError && !proceedsQuery.data) ? () => {
+          if (movementsQuery.isError) movementsQuery.refetch()
+          if (proceedsQuery.isError) proceedsQuery.refetch()
+        } : undefined}
+      />
       <AlertMessage tone="warning" message={deleteError} onDismiss={() => setDeleteError('')} />
 
       <SummaryPanel
@@ -137,7 +145,7 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
         <PanelHeader
           title="Extrato de investimentos"
           description="Operações da carteira e proventos. Não altera o saldo das contas."
-          actions={<Badge>{`${entries.length} registro(s)`}</Badge>}
+          actions={<Badge>{countText(entries.length, 'registro', 'registros')}</Badge>}
         />
 
         <div className="flex flex-col gap-2 border-b border-zinc-100 px-5 py-4 sm:flex-row sm:items-center">
@@ -175,7 +183,7 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
                           {entry.scheduled ? <Badge tone="info">Agendado</Badge> : null}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-zinc-500">
-                          {[detailText(entry), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
+                          {[detailText(entry, money), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <p className={cx('shrink-0 whitespace-nowrap font-semibold tabular', amountClass(entry))}>

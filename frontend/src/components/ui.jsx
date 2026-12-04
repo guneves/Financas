@@ -11,6 +11,7 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
+  RotateCw,
   X,
 } from 'lucide-react'
 import { MASKED_CURRENCY, useValuesHidden } from '../lib/privacy'
@@ -732,7 +733,9 @@ const alertTones = {
 const SheetBodyContext = createContext(false)
 
 // O unico banner de aviso/erro do app. `message` ou `children`; nada = nao renderiza.
-export function AlertMessage({ tone = 'danger', message, children, onDismiss, dismissLabel = 'Fechar aviso', className = '' }) {
+// `onRetry`: a leitura falhou e nao ha nada na tela; o botao "Tentar de novo"
+// busca outra vez (quem chama passa so nesse caso).
+export function AlertMessage({ tone = 'danger', message, children, onDismiss, onRetry, dismissLabel = 'Fechar aviso', className = '' }) {
   const content = children ?? message
   const inSheet = useContext(SheetBodyContext)
   const ref = useRef(null)
@@ -746,7 +749,14 @@ export function AlertMessage({ tone = 'danger', message, children, onDismiss, di
   return (
     <div ref={ref} role={tone === 'danger' ? 'alert' : 'status'} className={cx('flex animate-slide-down items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium', classes, className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="min-w-0 flex-1">{content}</div>
+      <div className="min-w-0 flex-1">
+        {content}
+        {onRetry ? (
+          <div className="mt-2">
+            <Button type="button" variant="secondary" size="sm" icon={RotateCw} onClick={onRetry}>Tentar de novo</Button>
+          </div>
+        ) : null}
+      </div>
       {onDismiss ? (
         <button type="button" onClick={onDismiss} aria-label={dismissLabel} title={dismissLabel} className="-m-1 rounded p-1 opacity-70 hover:opacity-100">
           <X className="h-4 w-4" />
@@ -780,7 +790,7 @@ export function Toaster() {
             <Icon className="mt-0.5 h-4 w-4 shrink-0" />
             <p className="min-w-0 flex-1">
               {item.message}
-              {item.action ? (
+              {item.action?.to ? (
                 <>
                   {' '}
                   <Link to={item.action.to} onClick={() => dismissToast(item.id)} className="underline underline-offset-2">
@@ -789,6 +799,18 @@ export function Toaster() {
                 </>
               ) : null}
             </p>
+            {item.action?.onClick ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissToast(item.id)
+                  item.action.onClick()
+                }}
+                className="-my-2.5 min-h-11 shrink-0 rounded-lg px-2 font-bold underline underline-offset-2 lg:-my-1 lg:min-h-0 lg:py-1"
+              >
+                {item.action.label}
+              </button>
+            ) : null}
             <button type="button" onClick={() => dismissToast(item.id)} aria-label="Fechar aviso" className="-m-1 rounded p-1 opacity-70 hover:opacity-100">
               <X className="h-4 w-4" />
             </button>

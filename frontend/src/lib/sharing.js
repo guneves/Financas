@@ -36,11 +36,12 @@ export function ownAmount(item) {
 export const isShared = (item) => Boolean(item?.share_mode)
 
 // Uma linha curta para a lista: "Dividida com Ana · sua parte R$ 40,00".
-export function shareSummary(item) {
+// `money`: o formatador do modo privado (usePrivateFormatter) na tela.
+export function shareSummary(item, money = formatCurrency) {
   if (!isShared(item)) return ''
   const person = item.share_person || 'outra pessoa'
   if (item.share_mode === 'OTHERS') return `De ${person}`
-  return `Dividida com ${person} · sua parte ${formatCurrency(ownAmount(item))}`
+  return `Dividida com ${person} · sua parte ${money(ownAmount(item))}`
 }
 
 // Os campos do formulario a partir da linha gravada.

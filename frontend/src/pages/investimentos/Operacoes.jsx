@@ -44,6 +44,7 @@ import { confirmAction } from '../../lib/confirm'
 import ExportSheet from '../../components/ExportSheet'
 import CorporateActionsPanel from './CorporateActionsPanel'
 import AportesChart from './AportesChart'
+import { countText, pluralWord } from '../../lib/plural'
 
 const EDIT_FORM_ID = 'investment-movement-edit'
 
@@ -125,6 +126,8 @@ export default function Operacoes() {
     movements,
     dataError,
     setDataError,
+    movementsFailed,
+    retry,
     refreshAll,
     handleUpdateStockPrices,
   } = useInvestments()
@@ -298,14 +301,14 @@ export default function Operacoes() {
         )}
       />
 
-      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} />
+      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} onRetry={movementsFailed ? retry : undefined} />
 
       {realizedCount > 0 ? (
         <SummaryPanel
           lead={{
             label: 'Resultado pós-IR',
             value: signedMoney(realizedSummary.netProfitAfterTax),
-            hint: `${realizedCount} venda(s) e resgate(s) com resultado`,
+            hint: `${realizedCount} ${pluralWord(realizedCount, 'venda ou resgate', 'vendas e resgates')} com resultado`,
             tone: hidden ? 'neutral' : realizedSummary.netProfitAfterTax >= 0 ? 'gain' : 'loss',
           }}
           figures={[
@@ -327,7 +330,7 @@ export default function Operacoes() {
         <PanelHeader
           title="Operações"
           description="Compras e vendas da sua carteira."
-          actions={<Badge>{movements.length} registro(s)</Badge>}
+          actions={<Badge>{countText(movements.length, 'registro', 'registros')}</Badge>}
         />
         {movementsLoading ? (
           <ListSkeleton rows={6} />

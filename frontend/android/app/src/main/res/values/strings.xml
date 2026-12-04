@@ -75,6 +75,10 @@
     <string name="home_load_failed">Não foi possível carregar movimentações e faturas.</string>
     <string name="home_offline_action">Sem conexão com o servidor. Esta ação só funciona conectado.</string>
     <string name="home_recurring_failed">Não foi possível gerar os lançamentos recorrentes.</string>
+    <string name="home_recurring_created_one">%1$d lançamento recorrente gerado.</string>
+    <string name="home_recurring_created_other">%1$d lançamentos recorrentes gerados.</string>
+    <string name="home_recurring_none">Nada pendente: todos os lançamentos recorrentes já estão em dia.</string>
+    <string name="home_no_data_title">Não deu para carregar o Início</string>
     <string name="home_login_again">Entrar novamente</string>
     <string name="home_balance_title">Saldo em conta</string>
     <string name="home_no_rate">sem câmbio hoje</string>
@@ -163,6 +167,8 @@
     <string name="home_budget_warning">Perto do limite</string>
     <string name="home_budget_over">Estourou</string>
     <string name="home_budget_needs_income">Falta a renda</string>
+    <string name="home_budget_more_one">+%1$d categoria perto do limite ou acima</string>
+    <string name="home_budget_more_other">+%1$d categorias perto do limite ou acima</string>
     <string name="home_balance_chart_title">Evolução do saldo</string>
     <string name="home_balance_chart_description">Saldo consolidado no fim de cada mês.</string>
     <string name="home_balance_empty_title">Sem histórico</string>
@@ -215,6 +221,9 @@
     <string name="lanc_save">Salvar</string>
     <string name="lanc_dismiss">Fechar aviso</string>
     <string name="lanc_retry">Tentar de novo</string>
+    <string name="lanc_undo">Desfazer</string>
+    <string name="lanc_undo_failed">Não foi possível desfazer.</string>
+    <string name="lanc_load_empty_title">Nada para mostrar agora</string>
     <string name="lanc_offline">Sem conexão: mostrando o que foi guardado (%1$s).</string>
     <string name="lanc_offline_no_copy">Sem conexão com o servidor.</string>
     <string name="lanc_offline_action">Sem conexão: nada foi alterado. Edições e exclusões precisam do servidor.</string>
@@ -252,7 +261,8 @@
     <string name="extrato_view_contas">Contas</string>
     <string name="extrato_view_investimentos">Investimentos</string>
     <string name="extrato_export">Exportar</string>
-    <string name="extrato_count">%1$d registro(s)</string>
+    <string name="extrato_count_one">%1$d registro</string>
+    <string name="extrato_count_other">%1$d registros</string>
     <string name="extrato_day_card_only">Só cartão</string>
     <string name="extrato_filtering">Filtrando…</string>
     <string name="extrato_invested">Investido %1$s</string>
@@ -326,6 +336,7 @@
     <string name="extrato_delete_confirm">Excluir</string>
     <string name="extrato_delete_failed">Não foi possível excluir a transação.</string>
     <string name="extrato_deleted">Lançamento excluído.</string>
+    <string name="extrato_restored">Lançamento de volta.</string>
     <string name="extrato_undo">Desfazer pagamento</string>
     <string name="extrato_undo_title">Desfazer “%1$s”?</string>
     <string name="extrato_undo_message">O pagamento sai do extrato, o valor volta para o saldo da conta e a fatura fica em aberto de novo em Cartões. O débito automático não a paga outra vez: pague pelo app do banco — o Open Finance registra o pagamento.</string>
@@ -408,10 +419,14 @@
     <string name="cartoes_delete_title">Excluir a compra “%1$s”?</string>
     <string name="cartoes_delete_confirm">Excluir compra</string>
     <string name="cartoes_delete_failed">Não foi possível excluir a compra.</string>
+    <string name="cartoes_deleted">Compra excluída.</string>
+    <string name="cartoes_restored">Compra de volta.</string>
     <string name="cartoes_delete_refund_title">Excluir o estorno “%1$s”?</string>
     <string name="cartoes_delete_refund_message">O crédito sai da fatura.</string>
     <string name="cartoes_delete_refund_confirm">Excluir estorno</string>
     <string name="cartoes_delete_refund_failed">Não foi possível excluir o estorno.</string>
+    <string name="cartoes_refund_deleted">Estorno excluído.</string>
+    <string name="cartoes_refund_restored">Estorno de volta.</string>
     <string name="cartoes_refund_title">Registrar estorno</string>
     <string name="cartoes_refund_description">Um crédito no cartão, que abate a fatura.</string>
     <string name="cartoes_refund_amount">Valor do estorno</string>
@@ -436,6 +451,7 @@
     <string name="plan_tab_metas">Metas</string>
     <string name="plan_how_it_works">Como funciona</string>
     <string name="plan_offline_action">Sem conexão com o servidor. Esta ação só funciona conectado.</string>
+    <string name="plan_load_failed_title">Não foi possível carregar.</string>
     <string name="lanc_tab_a_receber">A receber</string>
 
     <string name="orc_title">Orçamento</string>
@@ -503,10 +519,8 @@
     <string name="orc_over_many">%1$d categorias estouraram neste mês.</string>
     <string name="orc_lines_failed">Não foi possível carregar os lançamentos.</string>
     <string name="orc_no_lines">Nenhum lançamento neste mês.</string>
-    <plurals name="orc_lines_count">
-        <item quantity="one">%1$d lançamento</item>
-        <item quantity="other">%1$d lançamentos</item>
-    </plurals>
+    <string name="orc_lines_count_one">%1$d lançamento</string>
+    <string name="orc_lines_count_other">%1$d lançamentos</string>
     <string name="orc_lines_total">Total %1$s</string>
     <string name="orc_card">Cartão</string>
     <string name="orc_your_part_of">sua parte de %1$s</string>
@@ -536,14 +550,10 @@
     <string name="orc_copy_nothing">Nenhum orçamento em %1$s para copiar.</string>
     <string name="rec_title">Recorrentes</string>
     <string name="rec_description">Aluguel, salário, assinaturas: lançados quando vencem.</string>
-    <plurals name="rec_run_n">
-        <item quantity="one">Lançar %1$d pendente</item>
-        <item quantity="other">Lançar %1$d pendentes</item>
-    </plurals>
-    <plurals name="rec_run_done">
-        <item quantity="one">%1$d lançamento gerado até %2$s.</item>
-        <item quantity="other">%1$d lançamentos gerados até %2$s.</item>
-    </plurals>
+    <string name="rec_run_n_one">Lançar %1$d pendente</string>
+    <string name="rec_run_n_other">Lançar %1$d pendentes</string>
+    <string name="rec_run_done_one">%1$d lançamento gerado até %2$s.</string>
+    <string name="rec_run_done_other">%1$d lançamentos gerados até %2$s.</string>
     <string name="rec_run_nothing">Nada pendente: todos os lançamentos recorrentes já estão em dia.</string>
     <string name="rec_run_failed">Não foi possível gerar os lançamentos.</string>
     <string name="rec_load_failed">Não foi possível carregar os lançamentos recorrentes.</string>
@@ -563,10 +573,8 @@
     <string name="rec_status_active">Ativa</string>
     <string name="rec_status_paused">Pausada</string>
     <string name="rec_status_finished">Encerrada</string>
-    <plurals name="rec_pending_badge">
-        <item quantity="one">%1$d pendente</item>
-        <item quantity="other">%1$d pendentes</item>
-    </plurals>
+    <string name="rec_pending_badge_one">%1$d pendente</string>
+    <string name="rec_pending_badge_other">%1$d pendentes</string>
     <string name="rec_type_income">Receita</string>
     <string name="rec_type_expense">Despesa</string>
     <string name="rec_paused_since">pausada desde %1$s</string>
@@ -607,10 +615,8 @@
     <string name="rec_delete_message">Os lançamentos já gerados continuam no extrato.</string>
     <string name="rec_delete_confirm">Excluir</string>
     <string name="rec_deleted">Recorrência excluída.</string>
-    <plurals name="rec_deleted_kept">
-        <item quantity="one">Recorrência excluída. %1$d lançamento já gerado foi mantido.</item>
-        <item quantity="other">Recorrência excluída. %1$d lançamentos já gerados foram mantidos.</item>
-    </plurals>
+    <string name="rec_deleted_kept_one">Recorrência excluída. %1$d lançamento já gerado foi mantido.</string>
+    <string name="rec_deleted_kept_other">Recorrência excluída. %1$d lançamentos já gerados foram mantidos.</string>
     <string name="rec_delete_failed">Não foi possível excluir a recorrência.</string>
     <string name="rec_forecast_title">Próximos 90 dias</string>
     <string name="rec_forecast_description">Projeção; nada aqui está no extrato ainda.</string>

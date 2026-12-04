@@ -20,6 +20,7 @@ import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
 import { CARD_FUNCTION_ITEMS, cardFormPayload, cardFunctionLabel, cardFunctionOf, hasCredit, hasDebit } from '../../lib/cardFunctions'
 import { withoutGlobal } from '../../lib/globalAccount'
+import { countText } from '../../lib/plural'
 
 const emptyCardForm = () => ({ name: '', functions: 'CREDIT', due_day: '', closing_day: '', autopay_account_id: '', debit_account_id: '' })
 
@@ -171,7 +172,7 @@ export default function CartoesSection() {
       <PanelHeader
         title="Cartões"
         description="Crédito, débito ou os dois. Compras e faturas do crédito ficam em Lançamentos › Cartões."
-        actions={<Badge>{cards.length} cartão(ões)</Badge>}
+        actions={<Badge>{countText(cards.length, 'cartão', 'cartões')}</Badge>}
       />
 
       <div className="space-y-4 p-5">

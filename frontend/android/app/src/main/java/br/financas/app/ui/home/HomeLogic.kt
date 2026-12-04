@@ -54,6 +54,19 @@ object HomeLogic {
     /** O texto do modo privado (MASKED_CURRENCY de lib/privacy.js). */
     const val MASKED_CURRENCY = "R$ ••••••"
 
+    /** O aviso de sem conexao do Inicio, o mesmo do Extrato (ambar): com a hora da copia mostrada, ou sem copia. */
+    sealed interface OfflineBanner {
+        data class Stored(val at: Long) : OfflineBanner
+        data object NoCopy : OfflineBanner
+    }
+
+    /** null sem aviso: com rede, ou quando a caixa de erro ja diz "Sem conexão" (nada na tela). */
+    fun offlineBanner(offline: Boolean, loadError: String, cachedAt: Long?): OfflineBanner? = when {
+        !offline || loadError.isNotEmpty() -> null
+        cachedAt != null -> OfflineBanner.Stored(cachedAt)
+        else -> OfflineBanner.NoCopy
+    }
+
     private fun pendingAccount(account: AccountDto) = PendingAccount(
         id = account.id,
         type = account.type,

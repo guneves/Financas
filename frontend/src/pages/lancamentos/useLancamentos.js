@@ -84,6 +84,14 @@ export default function useLancamentos() {
   // espera a tela aberta buscar de novo.
   const fetchData = useCallback(() => invalidateServerData(), [])
 
+  // A leitura falhou e nao veio nada (nem do cache): o aviso oferece "Tentar de
+  // novo". Enquanto tenta, a query volta a `pending` (o esqueleto).
+  const loadFailed = query.isError && !query.data
+  const retry = useCallback(() => {
+    setDataError('')
+    return query.refetch()
+  }, [query])
+
   // O que foi lancado sem o servidor (lib/outbox.js) entra na leitura: as
   // linhas aparecem no extrato marcadas como pendentes, e os saldos passam a
   // ser uma estimativa — o servidor ainda nao sabe delas.
@@ -125,6 +133,8 @@ export default function useLancamentos() {
     loading: query.isPending || home.isPending,
     dataError,
     setDataError,
+    loadFailed,
+    retry,
     reloadCount,
     fetchData,
     transactions,

@@ -38,7 +38,8 @@ export function dismissToast(id) {
 }
 
 // tone: 'success' (padrao) ou 'info'. action: { label, to } vira um link
-// depois da mensagem ("Ver faturas").
+// depois da mensagem ("Ver faturas"); { label, onClick } vira um botao
+// ("Desfazer"), que fecha o aviso antes de agir.
 export function toast(message, { tone = 'success', duration = 4000, action = null } = {}) {
   if (!message) return null
   const id = nextId++

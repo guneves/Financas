@@ -60,6 +60,8 @@ import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -97,8 +99,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.operations.offline) AlertMessage(viewModel.operations.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.operations.error, AlertTone.WARNING, dismiss)
+                LoadAlerts(viewModel.operations, dismiss, AlertTone.WARNING)
                 AlertMessage(viewModel.dataError, AlertTone.WARNING, dismiss, onDismiss = viewModel::dismissError)
                 if (viewModel.queued > 0) AlertMessage(InvestCounts.operationsQueued(viewModel.queued), AlertTone.INFO, dismiss)
             }
@@ -131,7 +132,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
         }
         when {
             movements == null && !viewModel.operations.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 6, modifier = Modifier.padding(16.dp)) } }
-            movements == null -> Unit
+            movements == null -> if (viewModel.operations.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.operations, viewModel::refreshAll) }
             movements.isEmpty() -> item(key = "empty") { EmptyState(stringResource(R.string.inv_operations_empty_title), stringResource(R.string.inv_operations_empty_message)) }
             else -> movements.forEach { movement -> item(key = "mov-${movement.id}") { MovementCard(movement, viewModel) } }
         }

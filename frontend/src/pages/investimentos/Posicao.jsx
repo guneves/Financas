@@ -150,6 +150,8 @@ export default function Posicao() {
     totals,
     dataError,
     setDataError,
+    portfolioFailed,
+    retry,
     refreshAll,
     handleUpdateStockPrices,
     isUpdatingPrices,
@@ -205,7 +207,7 @@ export default function Posicao() {
       })
 
       setRedeemFor(null)
-      toast(`Resgate de ${formatCurrency(amount)} registrado nas operações.`)
+      toast(`Resgate de ${privateMoney(amount)} registrado nas operações.`)
       await refreshAll()
     } finally {
       setLoading(false)
@@ -312,7 +314,7 @@ export default function Posicao() {
         )}
       />
 
-      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} />
+      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} onRetry={portfolioFailed ? retry : undefined} />
 
       {quoteUpdateResult ? (
         <QuoteUpdateResult result={quoteUpdateResult} onClose={() => setQuoteUpdateResult(null)} />
@@ -333,13 +335,15 @@ export default function Posicao() {
       <Panel className="overflow-clip">
         {portfolioLoading ? (
           <ListSkeleton rows={6} />
+        ) : portfolioFailed ? (
+          <p className="p-5 text-sm text-zinc-500">A carteira não carregou. Use “Tentar de novo” no aviso acima.</p>
         ) : filteredAssets.length === 0 ? (
           <div className="p-5">
+            {/* Sem botao aqui: "Registrar operação" ja esta no topo da pagina. */}
             <EmptyState
               icon={Briefcase}
-              title="Nenhum ativo cadastrado nesta categoria."
-              message="Registre uma compra ou um aporte para acompanhar a posição aqui."
-              action={<Button type="button" icon={Plus} onClick={openBuyModal}>Registrar operação</Button>}
+              title={assets.length === 0 ? 'Nenhum ativo cadastrado.' : 'Nenhum ativo cadastrado nesta categoria.'}
+              message="Registre uma compra ou um aporte, pelo botão Registrar operação, para acompanhar a posição aqui."
             />
           </div>
         ) : (
@@ -554,7 +558,7 @@ function RedeemSheet({ asset, onClose, onSave }) {
     event.preventDefault()
     const amount = parseNumberInput(form.amount)
     if (!Number.isFinite(amount) || amount <= 0 || amount > asset.current_value) {
-      setError(`Informe um valor entre R$ 0,01 e ${formatCurrency(asset.current_value)}.`)
+      setError(`Informe um valor entre R$ 0,01 e ${money(asset.current_value)}.`)
       return
     }
     if (!form.date) {

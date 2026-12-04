@@ -267,7 +267,7 @@ class TestDelete:
         assert len(attachment_rows(app_module, first["id"])) == 1
         assert os.path.exists(path)
 
-    def test_deleting_the_transaction_takes_its_attachments(self, client, auth, user, app_module):
+    def test_deleting_the_transaction_takes_its_attachments(self, client, auth, user, app_module, monkeypatch):
         transaction = create_transaction(client, auth)
         attachment = upload(client, auth, transaction["id"]).get_json()
         path = stored_path(app_module, user["id"], attachment["id"])
@@ -275,6 +275,12 @@ class TestDelete:
         response = client.delete(f"/api/transactions/{transaction['id']}", headers=auth)
         assert response.status_code == 200
         assert attachment_rows(app_module, transaction["id"]) == []
+        # O Desfazer (060) guarda o arquivo ate a entrada vencer; depois ele sai.
+        assert os.path.exists(path)
+        trash = importlib.import_module("services.trash")
+        now = trash.clock()
+        monkeypatch.setattr(trash, "clock", lambda: now + trash.UNDO_SECONDS + 1)
+        trash.purge_all_expired()
         assert not os.path.exists(path)
 
     def test_a_refused_transaction_delete_keeps_the_receipt(self, client, auth, user, app_module):

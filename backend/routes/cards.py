@@ -15,7 +15,7 @@ from flask import Blueprint, jsonify, request
 from auth import token_required
 from db import get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
 from money import parse_money, rounded_money
-from services import entries, manual_entries
+from services import entries, manual_entries, trash
 from services.accounts import (
     category_id_for_name,
     resolve_category,
@@ -554,15 +554,28 @@ def delete_cc_purchase(current_user_id, item_id):
         ]
         if not open_ids:
             return validation_error("Nenhuma parcela em aberto foi encontrada para essa compra.", 409)
-        # Os comprovantes saem pelo CASCADE; os arquivos, depois do commit.
-        stored_names = cc_expense_attachment_names(conn, current_user_id, expense_ids=open_ids)
+        # Desfazer (060): as parcelas e os comprovantes vao para deleted_items;
+        # os arquivos ficam no disco ate a entrada expirar.
         open_placeholders = ",".join("?" for _ in open_ids)
+        undo_id = trash.stash(conn, current_user_id, "cc_purchase", {
+            "cc_expenses": conn.execute(
+                f"SELECT * FROM cc_expenses WHERE user_id = ? AND id IN ({open_placeholders})",
+                [current_user_id, *open_ids],
+            ).fetchall(),
+            "cc_expense_attachments": conn.execute(
+                f"SELECT * FROM cc_expense_attachments WHERE user_id = ? AND cc_expense_id IN ({open_placeholders})",
+                [current_user_id, *open_ids],
+            ).fetchall(),
+        })
         conn.execute(
             f"DELETE FROM cc_expenses WHERE user_id = ? AND status = 'OPEN' AND id IN ({open_placeholders})",
             [current_user_id, *open_ids],
         )
-    remove_attachment_files(current_user_id, stored_names)
-    return jsonify({"deleted": len(open_ids), "kept_paid": len(ids) - len(open_ids), "ids": open_ids}), 200
+        expired = trash.purge_expired(conn, current_user_id)
+    trash.remove_purged_files(expired)
+    return jsonify({
+        "deleted": len(open_ids), "kept_paid": len(ids) - len(open_ids), "ids": open_ids, "undo_id": undo_id,
+    }), 200
 
 
 @bp.route("/api/cc-expenses/purchases/<item_id>", methods=["PATCH"])

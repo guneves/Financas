@@ -20,8 +20,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -31,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,9 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
-import br.financas.app.core.formatSignedCurrency
 import br.financas.app.data.CardInvoiceDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.DebitPurchaseDto
@@ -66,6 +60,7 @@ import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.ConfirmDialog
 import br.financas.app.ui.components.DateField
 import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.EmptyStateAction
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
@@ -73,10 +68,13 @@ import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.lancamentos.AttachmentsSheet
 import br.financas.app.ui.lancamentos.LancamentosTab
+import br.financas.app.ui.lancamentos.LancSnackbarHost
 import br.financas.app.ui.lancamentos.LancamentosTopBar
+import br.financas.app.ui.lancamentos.NoticeEffect
 import br.financas.app.ui.lancamentos.PurchaseEditSheet
 import br.financas.app.ui.lancamentos.ShareFields
 import br.financas.app.ui.theme.LocalPalette
@@ -96,26 +94,17 @@ fun CartoesScreen(
 ) {
     val palette = LocalPalette.current
     val snackbar = remember { SnackbarHostState() }
-    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.refreshAll() }
     }
-    LaunchedEffect(Unit) {
-        viewModel.notices.collect { message ->
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            snackbar.showSnackbar(message)
-        }
-    }
+    // "Compra excluída." com "Desfazer" quando o servidor mandou o undo_id.
+    NoticeEffect(viewModel.notices, snackbar, viewModel::undoDelete)
 
     Scaffold(
         containerColor = palette.background,
-        snackbarHost = {
-            SnackbarHost(snackbar) { data ->
-                Snackbar(snackbarData = data, containerColor = palette["zinc-900"], contentColor = palette["zinc-50"])
-            }
-        },
+        snackbarHost = { LancSnackbarHost(snackbar) },
         topBar = {
             LancamentosTopBar(
                 title = stringResource(R.string.cartoes_title),
@@ -146,6 +135,13 @@ fun CartoesScreen(
             }
             when {
                 data == null || viewModel.cards == null -> item(key = "skeleton") { ListSkeleton(rows = 4) }
+                // A leitura falhou sem copia: nada a dizer sobre cartoes; "Tentar de novo" rele.
+                viewModel.failedEmpty -> item(key = "failed") {
+                    EmptyState(
+                        title = stringResource(R.string.lanc_load_empty_title),
+                        action = EmptyStateAction(stringResource(R.string.lanc_retry), viewModel::refreshAll),
+                    )
+                }
                 viewModel.creditCards.isEmpty() && cards.isEmpty() && debitOnly.isEmpty() -> item(key = "no-cards") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         EmptyState(
@@ -185,12 +181,15 @@ private fun Intro(viewModel: CartoesViewModel, onNewPurchase: () -> Unit) {
     val palette = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            CardRules.headerDescription(viewModel.invoiceCards, viewModel.data?.openTotal ?: java.math.BigDecimal.ZERO),
+            PrivacyText.maskAmounts(CardRules.headerDescription(viewModel.invoiceCards, viewModel.data?.openTotal ?: java.math.BigDecimal.ZERO), viewModel.hidden),
             color = palette.muted,
             fontSize = 14.sp,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppButton(text = stringResource(R.string.cartoes_new_purchase), onClick = onNewPurchase, variant = ButtonVariant.SECONDARY)
+            // Sem cartao nenhum, "Nova compra" nao tem onde lancar: fica so "Cadastrar cartão em Ajustes".
+            if (!viewModel.cards.isNullOrEmpty()) {
+                AppButton(text = stringResource(R.string.cartoes_new_purchase), onClick = onNewPurchase, variant = ButtonVariant.SECONDARY)
+            }
             if (viewModel.creditCards.isNotEmpty()) {
                 AppButton(text = stringResource(R.string.cartoes_refund), onClick = { viewModel.openRefund(null, null) }, variant = ButtonVariant.SECONDARY)
             }
@@ -212,7 +211,7 @@ private fun CardPanel(card: InvoiceCardDto, viewModel: CartoesViewModel) {
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(stringResource(R.string.cartoes_open), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(formatCurrency(card.total), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(PrivacyText.money(card.total, viewModel.hidden), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
             }
             current.forEach { invoice ->
@@ -240,7 +239,7 @@ private fun CardPanel(card: InvoiceCardDto, viewModel: CartoesViewModel) {
                         fontSize = 14.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(formatCurrency(CardRules.futureTotal(future)), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(PrivacyText.money(CardRules.futureTotal(future), viewModel.hidden), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
                 if (open) {
                     Column(Modifier.background(palette.background)) {
@@ -272,7 +271,7 @@ private fun DebitCardPanel(card: DebitCardDto, viewModel: CartoesViewModel) {
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(stringResource(R.string.cartoes_debit_month), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(formatCurrency(card.monthTotal), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(PrivacyText.money(card.monthTotal, viewModel.hidden), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
             }
             HorizontalDivider(color = palette["zinc-100"])
@@ -304,7 +303,7 @@ private fun DebitBlock(card: DebitCardDto, viewModel: CartoesViewModel, withoutI
                 fontSize = 14.sp,
                 modifier = Modifier.weight(1f),
             )
-            Text(formatCurrency(card.monthTotal), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(PrivacyText.money(card.monthTotal, viewModel.hidden), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
         if (open) {
             Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 10.dp)) {
@@ -346,9 +345,9 @@ private fun DebitRow(purchase: DebitPurchaseDto, card: DebitCardDto, viewModel: 
                 overflow = TextOverflow.Ellipsis,
             )
             val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(share, color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(formatCurrency(purchase.amount), color = palette.text, fontWeight = FontWeight.SemiBold)
+        Text(PrivacyText.money(purchase.amount, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
         OverflowMenu(
             actions = listOf(
                 MenuAction(stringResource(R.string.cartoes_menu_edit)) { viewModel.openDebitEdit(purchase, card.cardName) },
@@ -390,7 +389,7 @@ private fun InvoiceBlock(card: InvoiceCardDto, invoice: CardInvoiceDto, viewMode
                         StatusBadge(invoice, future)
                         if (invoice.nearest) Badge(stringResource(R.string.cartoes_badge_nearest))
                     }
-                    Text(formatCurrency(invoice.total), color = palette.text, fontWeight = FontWeight.SemiBold)
+                    Text(PrivacyText.money(invoice.total, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
                     if (hint != null) Text(hint, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -465,12 +464,14 @@ private fun PurchaseRow(purchase: InvoicePurchaseDto, card: InvoiceCardDto, view
             }
             Text(line, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(share, color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        val hidden = viewModel.hidden
         if (purchase.isRefund) {
-            Text(formatSignedCurrency(purchase.amount), color = palette["emerald-700"], fontWeight = FontWeight.SemiBold)
+            // O verde do estorno some no modo privado, junto com o valor.
+            Text(PrivacyText.signed(purchase.amount, hidden), color = if (hidden) palette.text else palette["emerald-700"], fontWeight = FontWeight.SemiBold)
         } else {
-            Text(formatCurrency(purchase.amount), color = palette.text, fontWeight = FontWeight.SemiBold)
+            Text(PrivacyText.money(purchase.amount, hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
         }
         OverflowMenu(actions = actions, label = stringResource(R.string.lanc_actions_of, purchase.description.orEmpty()))
     }
@@ -490,6 +491,8 @@ private fun RefundSheet(form: RefundForm, viewModel: CartoesViewModel) {
         title = stringResource(R.string.cartoes_refund_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeRefund,
+        error = viewModel.refundError,
+        onDismissError = viewModel::dismissRefundError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeRefund, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.refundBusy)
@@ -503,7 +506,6 @@ private fun RefundSheet(form: RefundForm, viewModel: CartoesViewModel) {
                 color = palette["zinc-600"],
                 fontSize = 14.sp,
             )
-            AlertMessage(message = viewModel.refundError, dismissLabel = stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.cartoes_refund_amount)) {
                 AmountInput(form.amount, { viewModel.changeRefund(form.copy(amount = it)) }, stringResource(R.string.cartoes_refund_amount))
             }
@@ -537,6 +539,8 @@ private fun ShareSheet(target: ShareTarget, viewModel: CartoesViewModel) {
         title = stringResource(R.string.cartoes_share_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeShare,
+        error = viewModel.shareError,
+        onDismissError = viewModel::dismissShareError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeShare, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.shareBusy)
@@ -552,7 +556,6 @@ private fun ShareSheet(target: ShareTarget, viewModel: CartoesViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(viewModel.shareDescription(target), color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = viewModel.shareError, dismissLabel = stringResource(R.string.lanc_dismiss))
             ShareFields(target.form, viewModel::changeShare, enabled = target.start != null && !viewModel.shareBusy)
             Text(stringResource(R.string.cartoes_share_note), color = palette.muted, fontSize = 12.sp)
         }

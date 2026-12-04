@@ -64,8 +64,9 @@ export function moneyInputValue(value) {
 
 const days = (count) => (count === 1 ? '1 dia' : `${count} dias`)
 
-export function flagText(flag) {
-  const amount = formatCurrency(flag.amount)
+// `money`: o formatador do modo privado (usePrivateFormatter) na tela.
+export function flagText(flag, money = formatCurrency) {
+  const amount = money(flag.amount)
   switch (flag.code) {
     case 'PLAN_OVER_INCOME':
       return `Investir e gastar passam da renda do mês em ${amount}. Reduza um dos dois para o plano caber.`
@@ -74,7 +75,7 @@ export function flagText(flag) {
     case 'SPEND_OVER':
       return `Os gastos passaram do plano em ${amount}.`
     case 'SPEND_PACE':
-      return `No ritmo atual, o mês fecha com ${amount} de gastos — ${formatCurrency(flag.over)} acima do plano.`
+      return `No ritmo atual, o mês fecha com ${amount} de gastos — ${money(flag.over)} acima do plano.`
     case 'SPEND_NEAR':
       return `Quase no limite: restam ${amount} para gastar no mês.`
     case 'SPEND_KEPT':
@@ -88,7 +89,7 @@ export function flagText(flag) {
     case 'INVEST_MISSED':
       return `Faltaram ${amount} para o aporte planejado.`
     case 'GOAL_SHORT':
-      return `Meta “${flag.goal_name}”: precisa de ${amount} por mês até ${monthLabel(flag.target_month)}. O plano aporta ${formatCurrency(flag.missing)} a menos que isso.`
+      return `Meta “${flag.goal_name}”: precisa de ${amount} por mês até ${monthLabel(flag.target_month)}. O plano aporta ${money(flag.missing)} a menos que isso.`
     case 'GOAL_COVERED':
       return `Meta “${flag.goal_name}”: o aporte planejado cobre os ${amount} por mês até ${monthLabel(flag.target_month)}.`
     default:
@@ -171,8 +172,8 @@ export function unallocatedText(percent) {
 }
 
 // "Recebido R$ 3.200,00 de R$ 5.000,00 esperados".
-export function incomeReceivedText(received, planned) {
-  return `Recebido ${formatCurrency(received)} de ${formatCurrency(planned)} esperados`
+export function incomeReceivedText(received, planned, money = formatCurrency) {
+  return `Recebido ${money(received)} de ${money(planned)} esperados`
 }
 
 // A previa do formulario "Plano do mes", a cada tecla. Recebe os valores ja
@@ -229,8 +230,8 @@ export function livePlanTotals({ income, invest, spend, legacy = null }) {
 
 // "Investir R$ 1.000,00 · Gastar R$ 3.500,00 · Sem destino 10%". Uma parte que
 // ainda nao da para calcular aparece como "—".
-export function livePlanText(totals) {
-  const money = (value) => (isNumber(value) ? formatCurrency(value) : '—')
+export function livePlanText(totals, format = formatCurrency) {
+  const money = (value) => (isNumber(value) ? format(value) : '—')
   const rest = isNumber(totals.unallocatedPercent) ? unallocatedText(totals.unallocatedPercent) : 'Sem destino —'
   return `Investir ${money(totals.investAmount)} · Gastar ${money(totals.spendAmount)} · ${rest}`
 }

@@ -36,6 +36,7 @@ import br.financas.app.rules.AssetSearch
 import br.financas.app.rules.FixedIncome
 import br.financas.app.rules.Operations
 import br.financas.app.rules.PortfolioAccount
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AlertTone
 import br.financas.app.ui.components.AppButton
@@ -364,23 +365,26 @@ class LaunchSheetState(
     }
 }
 
-/** O texto do aviso da isencao de uma venda de acoes (SaleExemptionNotice); null sem aviso. */
-fun exemptionNotice(app: Application, data: ExemptionDto, month: String): Pair<String, AlertTone> {
+/**
+ * O texto do aviso da isencao de uma venda de acoes (SaleExemptionNotice); null sem aviso. No modo
+ * privado ([hidden]) as vendas do mes e o que sobra saem mascarados; o limite da lei fica.
+ */
+fun exemptionNotice(app: Application, data: ExemptionDto, month: String, hidden: Boolean = false): Pair<String, AlertTone> {
     val label = monthLabel(month)
     return when {
         !data.eligible -> app.getString(if (data.kind == "ETF_RF") R.string.inv_exemption_etf_rf else R.string.inv_exemption_etf) to AlertTone.INFO
         data.wouldExceed -> app.getString(
             R.string.inv_exemption_would_exceed,
             label,
-            formatCurrency(data.salesAfter),
+            PrivacyText.money(data.salesAfter, hidden),
             formatCurrency(data.limit),
-            formatCurrency(data.remaining),
+            PrivacyText.money(data.remaining, hidden),
         ) to AlertTone.WARNING
         !data.exempt -> app.getString(R.string.inv_exemption_over, label, formatCurrency(data.limit)) to AlertTone.INFO
         else -> app.getString(
             R.string.inv_exemption_room,
             label,
-            formatCurrency(((data.limit ?: BigDecimal.ZERO) - (data.salesAfter ?: BigDecimal.ZERO)).max(BigDecimal.ZERO)),
+            PrivacyText.money(((data.limit ?: BigDecimal.ZERO) - (data.salesAfter ?: BigDecimal.ZERO)).max(BigDecimal.ZERO), hidden),
         ) to AlertTone.INFO
     }
 }
@@ -508,7 +512,7 @@ fun LaunchSheetView(state: LaunchSheetState, hidden: Boolean, app: Application) 
             }
             state.exemption?.let { data ->
                 if (!buy && state.selectedSaleAsset?.assetClass == "STOCKS") {
-                    val (text, tone) = exemptionNotice(app, data, form.date.take(7))
+                    val (text, tone) = exemptionNotice(app, data, form.date.take(7), hidden)
                     AlertMessage(text, tone, dismiss)
                 }
             }

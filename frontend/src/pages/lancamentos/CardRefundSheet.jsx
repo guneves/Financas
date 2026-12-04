@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ccExpensesApi } from '../../lib/dataApi'
 import { formatCurrency, getLocalDateString } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { newClientId } from '../../lib/outboxRules'
 import { refundPrefillAmount } from '../../lib/cardPurchase'
@@ -16,6 +17,7 @@ const emptyForm = { card_id: '', amount: '', purchase_date: '', description: '' 
 // dela) ou pelo botao "Estorno" do topo. O servidor escolhe a fatura: a da
 // data, ou a seguinte em aberto se essa ja foi paga.
 export default function CardRefundSheet({ target, cards = [], onClose, onSaved }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [form, setForm] = useState(emptyForm)
   const [clientId, setClientId] = useState('')
   const [error, setError] = useState('')
@@ -68,7 +70,7 @@ export default function CardRefundSheet({ target, cards = [], onClose, onSaved }
         client_id: clientId,
       })
       const invoice = created ? ` na fatura ${String(created.invoice_month).padStart(2, '0')}/${created.invoice_year}` : ''
-      toast(`Estorno de ${formatCurrency(amount)} lançado${invoice}.`)
+      toast(`Estorno de ${money(amount)} lançado${invoice}.`)
       onSaved?.()
       onClose()
     } catch (err) {

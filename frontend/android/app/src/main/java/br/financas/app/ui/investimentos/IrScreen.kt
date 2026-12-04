@@ -34,9 +34,12 @@ import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.ListSkeleton
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -56,7 +59,7 @@ fun IrScreen(viewModel: IrViewModel, onBack: () -> Unit, onTab: (InvestimentosTa
         notices = remember { MutableSharedFlow() },
         onRefresh = viewModel::refreshAll,
         topBar = {
-            InvestimentosTopBar(stringResource(R.string.inv_ir_title), InvestimentosTab.IR, false, onBack, null, onTab)
+            InvestimentosTopBar(stringResource(R.string.inv_ir_title), InvestimentosTab.IR, viewModel.hidden, onBack, viewModel::toggleHidden, onTab)
         },
     ) {
         item(key = "intro") {
@@ -65,7 +68,7 @@ fun IrScreen(viewModel: IrViewModel, onBack: () -> Unit, onTab: (InvestimentosTa
                 Text(stringResource(R.string.inv_ir_full_report), fontSize = 13.sp, color = palette.muted)
             }
         }
-        item(key = "meter") { ExemptionPanel(viewModel.month, viewModel.exemption.value, viewModel.exemption.error, dismiss) }
+        item(key = "meter") { ExemptionPanel(viewModel.month, viewModel.exemption.value, viewModel.exemption.error, dismiss, viewModel.hidden) }
         item(key = "year") {
             val report = viewModel.report.value
             SelectField(
@@ -77,22 +80,23 @@ fun IrScreen(viewModel: IrViewModel, onBack: () -> Unit, onTab: (InvestimentosTa
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.report.offline) AlertMessage(viewModel.report.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.report.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.report, dismiss)
             }
         }
         val report = viewModel.report.value
         when {
             report == null && !viewModel.report.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 6, modifier = Modifier.padding(16.dp)) } }
-            report == null -> Unit
-            else -> item(key = "months") { DarfPanel(report, viewModel.year) }
+            report == null -> if (viewModel.report.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.report, viewModel::refreshAll) }
+            else -> item(key = "months") { DarfPanel(report, viewModel.year, viewModel.hidden) }
         }
     }
 }
 
 @Composable
-private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, dismiss: String) {
+private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, dismiss: String, hidden: Boolean) {
     val palette = LocalPalette.current
+    // O limite (R$ 20 mil da lei) nao e do dono: fica a vista; o resto segue o modo privado.
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -106,11 +110,11 @@ private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, di
                 ListSkeleton(rows = 1)
                 return@Column
             }
-            Text(stringResource(R.string.inv_ir_sold_of, formatCurrency(data.stockSales), formatCurrency(data.limit)), color = palette["zinc-700"], fontSize = 14.sp)
+            Text(stringResource(R.string.inv_ir_sold_of, money(data.stockSales), formatCurrency(data.limit)), color = palette["zinc-700"], fontSize = 14.sp)
             if (data.exempt) {
-                Text(stringResource(R.string.inv_ir_room, formatCurrency(data.remaining)), color = palette["zinc-700"], fontSize = 14.sp)
+                Text(stringResource(R.string.inv_ir_room, money(data.remaining)), color = palette["zinc-700"], fontSize = 14.sp)
             } else {
-                Text(stringResource(R.string.inv_ir_stock_tax, formatCurrency(data.stockTax)), color = palette.loss, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.inv_ir_stock_tax, money(data.stockTax)), color = palette.loss, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             val percent = data.percent ?: BigDecimal.ZERO
             val fill = when {
@@ -124,11 +128,11 @@ private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, di
             }
             val notes = buildList {
                 add(stringResource(R.string.inv_ir_percent_of_limit, formatPercent(percent, 1)))
-                if (data.stockResult.nonZero()) add(stringResource(R.string.inv_ir_result, formatCurrency(data.stockResult)))
-                if (data.exempt && data.stockTax.nonZero()) add(stringResource(R.string.inv_ir_etf_tax, formatCurrency(data.stockTax)))
-                if (data.stockLossBalance.nonZero()) add(stringResource(R.string.inv_ir_loss, formatCurrency(data.stockLossBalance)))
-                if (data.reitSales.nonZero()) add(stringResource(R.string.inv_ir_reits, formatCurrency(data.reitSales), formatCurrency(data.reitTax)))
-                if (data.darf.nonZero()) add(stringResource(R.string.inv_ir_darf, formatCurrency(data.darf)))
+                if (data.stockResult.nonZero()) add(stringResource(R.string.inv_ir_result, money(data.stockResult)))
+                if (data.exempt && data.stockTax.nonZero()) add(stringResource(R.string.inv_ir_etf_tax, money(data.stockTax)))
+                if (data.stockLossBalance.nonZero()) add(stringResource(R.string.inv_ir_loss, money(data.stockLossBalance)))
+                if (data.reitSales.nonZero()) add(stringResource(R.string.inv_ir_reits, money(data.reitSales), money(data.reitTax)))
+                if (data.darf.nonZero()) add(stringResource(R.string.inv_ir_darf, money(data.darf)))
             }
             notes.forEach { Text(it, color = palette.muted, fontSize = 12.sp) }
         }
@@ -138,8 +142,9 @@ private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, di
 private fun BigDecimal?.nonZero(): Boolean = this != null && signum() != 0
 
 @Composable
-private fun DarfPanel(report: TaxReportDto, year: Int) {
+private fun DarfPanel(report: TaxReportDto, year: Int, hidden: Boolean) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     val months = report.rendaVariavel.months
     val active = AllocationRules.activeMonths(months) { it.view() }
     val hasEtfs = AllocationRules.hasEtfs(months) { it.view() }
@@ -148,7 +153,7 @@ private fun DarfPanel(report: TaxReportDto, year: Int) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_ir_variable), stringResource(R.string.inv_ir_variable_description)) }
-                Badge(stringResource(R.string.inv_ir_darf_year, formatCurrency(totals.taxDue)), if (totals.taxDue.nonZero()) BadgeTone.WARNING else BadgeTone.NEUTRAL)
+                Badge(stringResource(R.string.inv_ir_darf_year, money(totals.taxDue)), if (totals.taxDue.nonZero()) BadgeTone.WARNING else BadgeTone.NEUTRAL)
             }
             if (active.isEmpty()) {
                 EmptyState(stringResource(R.string.inv_ir_no_sales_title), stringResource(R.string.inv_ir_no_sales_message))
@@ -161,19 +166,19 @@ private fun DarfPanel(report: TaxReportDto, year: Int) {
                         if (item.stocks.exempt && item.stocks.sales.nonZero()) Badge(stringResource(R.string.inv_ir_exempt_tag))
                         Box(Modifier.weight(1f))
                         val darf = when {
-                            item.darf.nonZero() -> formatCurrency(item.darf)
-                            item.darfCarried.nonZero() -> stringResource(R.string.inv_ir_carried, formatCurrency(item.darfCarried))
+                            item.darf.nonZero() -> money(item.darf)
+                            item.darfCarried.nonZero() -> stringResource(R.string.inv_ir_carried, money(item.darfCarried))
                             else -> "—"
                         }
                         Text(darf, color = palette.text, fontWeight = if (item.darf.nonZero()) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
                     }
-                    DetailFigure(stringResource(R.string.inv_ir_stock_sales), formatCurrency(item.stocks.sales))
-                    DetailFigure(stringResource(R.string.inv_ir_stock_result), formatCurrency(item.stocks.result))
-                    if (hasEtfs) DetailFigure(stringResource(R.string.inv_ir_etfs), formatCurrency(item.etfs.result))
-                    DetailFigure(stringResource(R.string.inv_ir_reit_result), formatCurrency(item.reits.result))
+                    DetailFigure(stringResource(R.string.inv_ir_stock_sales), money(item.stocks.sales))
+                    DetailFigure(stringResource(R.string.inv_ir_stock_result), money(item.stocks.result))
+                    if (hasEtfs) DetailFigure(stringResource(R.string.inv_ir_etfs), money(item.etfs.result))
+                    DetailFigure(stringResource(R.string.inv_ir_reit_result), money(item.reits.result))
                     DetailFigure(
                         stringResource(R.string.inv_ir_loss_used),
-                        formatCurrency((item.stocks.lossUsed ?: BigDecimal.ZERO) + (item.reits.lossUsed ?: BigDecimal.ZERO)),
+                        money((item.stocks.lossUsed ?: BigDecimal.ZERO) + (item.reits.lossUsed ?: BigDecimal.ZERO)),
                     )
                 }
             }
@@ -183,8 +188,8 @@ private fun DarfPanel(report: TaxReportDto, year: Int) {
                     R.string.inv_ir_loss_balance,
                     year,
                     if (hasEtfs) stringResource(R.string.inv_ir_loss_etfs) else "",
-                    formatCurrency(totals.stockLossBalance),
-                    formatCurrency(totals.reitLossBalance),
+                    money(totals.stockLossBalance),
+                    money(totals.reitLossBalance),
                 ),
                 color = palette.muted,
                 fontSize = 12.sp,

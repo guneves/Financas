@@ -1,5 +1,6 @@
 import { apiBlob, apiDownload, apiFetch, notifyMutation } from './api'
 import { autoDecisionsPath } from './autoDecisions'
+import { restorePath } from './undo'
 
 const queryString = (params) => {
   const searchParams = new URLSearchParams()
@@ -427,4 +428,10 @@ export const goalsApi = {
   create: (payload) => apiFetch('/api/goals', { method: 'POST', body: JSON.stringify(payload) }),
   update: (id, payload) => apiFetch(`/api/goals/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   remove: (id) => apiFetch(`/api/goals/${id}`, { method: 'DELETE' })
+}
+
+// Desfazer uma exclusao (lancamento, compra no cartao): o DELETE devolve um
+// `undo_id` e isto traz de volta (404 venceu ou ja usado; 409 ja voltou).
+export const deletedApi = {
+  restore: (undoId) => apiFetch(restorePath(undoId), { method: 'POST' })
 }

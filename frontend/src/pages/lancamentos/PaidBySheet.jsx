@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { receivablesApi } from '../../lib/dataApi'
 import { formatCurrency, formatDateBR } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { paymentChoices, settlePayload, suggestedPayment } from '../../lib/sharing'
 import { toast } from '../../lib/toast'
 import { AlertMessage, Button, ListSkeleton, Sheet, cx } from '../../components/ui'
@@ -9,6 +10,7 @@ import { AlertMessage, Button, ListSkeleton, Sheet, cx } from '../../components/
 // diz qual receita pagou estes itens. A parte dos outros sai dessa receita, no mes
 // dela; "Nenhuma" abate a receita do mes em que marcou.
 export default function PaidBySheet({ items, onClose }) {
+  const money = usePrivateFormatter(formatCurrency)
   const open = Boolean(items?.length)
   const [candidates, setCandidates] = useState(null)
   const [choice, setChoice] = useState('')
@@ -72,7 +74,7 @@ export default function PaidBySheet({ items, onClose }) {
       open={open}
       onClose={saving ? () => {} : onClose}
       title={editing ? 'Trocar a entrada' : 'Com que entrada pagou?'}
-      description={open ? `${items[0].person} · ${formatCurrency(total)}. A entrada escolhida deixa de contar como receita nesse valor.` : ''}
+      description={open ? `${items[0].person} · ${money(total)}. A entrada escolhida deixa de contar como receita nesse valor.` : ''}
       footer={(
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button>
@@ -87,8 +89,8 @@ export default function PaidBySheet({ items, onClose }) {
             {choices.map((income) => option(
               income.id,
               income.description,
-              `${formatDateBR(income.date)}${income.room < income.amount ? ` · livre ${formatCurrency(income.room)}` : ''}`,
-              formatCurrency(income.amount),
+              `${formatDateBR(income.date)}${income.room < income.amount ? ` · livre ${money(income.room)}` : ''}`,
+              money(income.amount),
             ))}
             {option('', 'Nenhuma entrada', 'Abate da receita do mês em que você marcar')}
           </>

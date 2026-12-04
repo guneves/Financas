@@ -16,9 +16,11 @@ import {
 } from '../../components/ui'
 import { toast } from '../../lib/toast'
 import { formatCurrency, formatDateBR, formatSignedCurrency } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
 import { categoryLabel } from '../lancamentos/helpers'
+import { countText, pluralWord } from '../../lib/plural'
 
 const MATCH_LABELS = {
   CONTAINS: 'contém',
@@ -55,12 +57,12 @@ const formFromRule = (rule) => ({
 })
 
 // "de R$ 80,00 a R$ 200,00", "acima de R$ 80,00", "até R$ 79,99".
-function amountConditionLabel(rule) {
+function amountConditionLabel(rule, money) {
   const hasMin = rule.amount_min !== null && rule.amount_min !== undefined
   const hasMax = rule.amount_max !== null && rule.amount_max !== undefined
-  if (hasMin && hasMax) return `de ${formatCurrency(rule.amount_min)} a ${formatCurrency(rule.amount_max)}`
-  if (hasMin) return `a partir de ${formatCurrency(rule.amount_min)}`
-  if (hasMax) return `até ${formatCurrency(rule.amount_max)}`
+  if (hasMin && hasMax) return `de ${money(rule.amount_min)} a ${money(rule.amount_max)}`
+  if (hasMin) return `a partir de ${money(rule.amount_min)}`
+  if (hasMax) return `até ${money(rule.amount_max)}`
   return ''
 }
 
@@ -80,6 +82,8 @@ const NO_ITEMS = []
 // o passado existe "Aplicar": mostra o que mudaria e so grava as linhas que o
 // dono deixou marcadas.
 export default function RegrasSection() {
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formOpen, setFormOpen] = useState(false)
@@ -222,8 +226,8 @@ export default function RegrasSection() {
       const updated = result?.updated || 0
       const skipped = result?.skipped || 0
       toast(
-        `${updated} lançamento(s) recategorizado(s).`
-        + (skipped ? ` ${skipped} mudou(aram) desde a prévia e ficou(aram) como estava(m).` : '')
+        `${countText(updated, 'lançamento recategorizado', 'lançamentos recategorizados')}.`
+        + (skipped ? ` ${skipped} ${pluralWord(skipped, 'mudou desde a prévia e ficou como estava', 'mudaram desde a prévia e ficaram como estavam')}.` : '')
       )
       setApplying(null)
       await loadAll()
@@ -281,10 +285,10 @@ export default function RegrasSection() {
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span>{APPLIES_LABELS[rule.applies_to]}</span>
-                    {amountConditionLabel(rule) ? <span>{amountConditionLabel(rule)}</span> : null}
+                    {amountConditionLabel(rule, money) ? <span>{amountConditionLabel(rule, money)}</span> : null}
                     {rule.account_id ? <span>só em {accountName(rule.account_id)}</span> : null}
                     <span>prioridade {rule.priority}</span>
-                    {rule.hits ? <Badge>{rule.hits} lançamento(s)</Badge> : null}
+                    {rule.hits ? <Badge>{countText(rule.hits, 'lançamento', 'lançamentos')}</Badge> : null}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -450,7 +454,7 @@ export default function RegrasSection() {
                         <span className="flex items-baseline justify-between gap-3">
                           <span className="truncate text-sm font-medium text-zinc-900" title={item.description}>{item.description}</span>
                           <span className="num shrink-0 text-sm text-zinc-700">
-                            {formatSignedCurrency(item.amount, item.type === 'INCOME' ? 1 : -1)}
+                            {signedMoney(item.amount, item.type === 'INCOME' ? 1 : -1)}
                           </span>
                         </span>
                         <span className="mt-0.5 block truncate text-xs text-zinc-500">

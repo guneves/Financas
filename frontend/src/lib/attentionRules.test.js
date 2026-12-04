@@ -66,7 +66,7 @@ test('o texto de cada aviso, com os numeros do servidor', () => {
   }
   assert.deepEqual(attentionText(overdue), {
     title: `Fatura vencida: R$${NBSP}1.234,50`,
-    detail: 'Nubank · venceu em 10/10/2026 · 3 lançamento(s)',
+    detail: 'Nubank · venceu em 10/10/2026 · 3 lançamentos',
   })
   assert.deepEqual(attentionText({ kind: 'INVOICE_PAYABLE', total: 80 }), {
     title: `Fatura fechada: R$${NBSP}80,00`,
@@ -81,7 +81,7 @@ test('o texto de cada aviso, com os numeros do servidor', () => {
   assert.deepEqual(attentionText({ kind: 'OUTRO' }), { title: '', detail: '' })
 })
 
-test('debito automatico sem saldo: o saldo e o que falta somem no modo privado', () => {
+test('debito automatico sem saldo: todo valor some no modo privado', () => {
   const shortfall = { kind: 'AUTOPAY_SHORTFALL', account_name: 'Itaú', total: 900, balance: 300.1, missing: 599.9, first_due: '2026-11-05' }
   assert.deepEqual(attentionText(shortfall), {
     title: `Débito automático sem saldo: faltam R$${NBSP}599,90`,
@@ -89,8 +89,14 @@ test('debito automatico sem saldo: o saldo e o que falta somem no modo privado',
   })
   assert.deepEqual(attentionText(shortfall, masked), {
     title: 'Débito automático sem saldo: faltam R$ ••••••',
-    detail: `Itaú tem R$ •••••• para R$${NBSP}900,00 a debitar · o primeiro em 05/11/2026`,
+    detail: 'Itaú tem R$ •••••• para R$ •••••• a debitar · o primeiro em 05/11/2026',
   })
+})
+
+test('modo privado: fatura e orcamento sem valor', () => {
+  assert.equal(attentionText({ kind: 'INVOICE_OVERDUE', total: 10, item_count: 1, invoices: [] }, masked).title, 'Fatura vencida: R$ ••••••')
+  assert.equal(attentionText({ kind: 'INVOICE_PAYABLE', total: 80 }, masked).title, 'Fatura fechada: R$ ••••••')
+  assert.equal(attentionText({ kind: 'OVER_BUDGET', category_name: 'Mercado', spent: 650, available: 600 }, masked).detail, 'R$ •••••• de R$ ••••••')
 })
 
 test('para onde cada aviso leva', () => {

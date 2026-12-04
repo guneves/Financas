@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.monthLabel
 import br.financas.app.data.BudgetMonthDto
 import br.financas.app.rules.AttentionRules
@@ -50,6 +49,8 @@ import br.financas.app.ui.components.BadgeTone
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.countText
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -57,8 +58,9 @@ import java.math.BigDecimal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CashFlowPanel(view: HomeView, onOpenWeb: (String) -> Unit) {
+internal fun CashFlowPanel(view: HomeView, hidden: Boolean, onOpenWeb: (String) -> Unit) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal -> PrivacyText.money(value, hidden) }
     val points = remember(view.flow) { view.flow.map(HomeFlow::flowPoint) }
     val summary = remember(points) { HomeFlow.flowSummary(points) }
     val description = listOfNotNull(
@@ -78,8 +80,8 @@ internal fun CashFlowPanel(view: HomeView, onOpenWeb: (String) -> Unit) {
                 return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                InlineStat(stringResource(R.string.home_avg_income), formatCurrency(summary.avgIncome), Modifier.weight(1f))
-                InlineStat(stringResource(R.string.home_avg_expense), formatCurrency(summary.avgExpense), Modifier.weight(1f))
+                InlineStat(stringResource(R.string.home_avg_income), money(summary.avgIncome), Modifier.weight(1f))
+                InlineStat(stringResource(R.string.home_avg_expense), money(summary.avgExpense), Modifier.weight(1f))
             }
             val rate = summary.savingsRate
             val rateColor = if (rate != null && rate.signum() < 0) palette.loss else palette["emerald-700"]
@@ -89,7 +91,7 @@ internal fun CashFlowPanel(view: HomeView, onOpenWeb: (String) -> Unit) {
                         label = stringResource(
                             if (summary.avgInvestment.signum() < 0) R.string.home_avg_redeemed else R.string.home_avg_invested,
                         ),
-                        value = formatCurrency(summary.avgInvestment.abs()),
+                        value = money(summary.avgInvestment.abs()),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -120,32 +122,34 @@ internal fun CashFlowPanel(view: HomeView, onOpenWeb: (String) -> Unit) {
             StackedBarChart(
                 columns = columns,
                 lineColor = palette["zinc-900"],
-                tickLabel = { HomeFlow.compactAxis(BigDecimal.valueOf(it)) },
+                // Modo privado: o eixo sem rotulos (usePrivateAxisFormatter).
+                tickLabel = { if (hidden) "" else HomeFlow.compactAxis(BigDecimal.valueOf(it)) },
                 selected = selected,
                 onSelect = { selected = it },
             )
-            selected?.let { index -> points.getOrNull(index)?.let { FlowDetail(it, summary.hasInvestment, summary.hasOthers) } }
+            selected?.let { index -> points.getOrNull(index)?.let { FlowDetail(it, summary.hasInvestment, summary.hasOthers, hidden) } }
         }
     }
 }
 
 /** O que o tooltip do grafico da web mostra, para o mes tocado. */
 @Composable
-private fun FlowDetail(point: FlowPoint, hasInvestment: Boolean, hasOthers: Boolean) {
+private fun FlowDetail(point: FlowPoint, hasInvestment: Boolean, hasOthers: Boolean, hidden: Boolean) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal -> PrivacyText.money(value, hidden) }
     val lines = mutableListOf(
-        stringResource(R.string.home_tip_income) to formatCurrency(point.income),
-        stringResource(R.string.home_tip_expense) to formatCurrency(point.expense.abs()),
+        stringResource(R.string.home_tip_income) to money(point.income),
+        stringResource(R.string.home_tip_expense) to money(point.expense.abs()),
     )
     if (hasInvestment) {
         val redeemed = point.investment.signum() > 0
-        lines += stringResource(if (redeemed) R.string.home_tip_redeemed else R.string.home_tip_invested) to formatCurrency(point.investment.abs())
+        lines += stringResource(if (redeemed) R.string.home_tip_redeemed else R.string.home_tip_invested) to money(point.investment.abs())
     }
     if (hasOthers) {
         val back = point.others.signum() > 0
-        lines += stringResource(if (back) R.string.home_tip_others_received else R.string.home_tip_others_paid) to formatCurrency(point.others.abs())
+        lines += stringResource(if (back) R.string.home_tip_others_received else R.string.home_tip_others_paid) to money(point.others.abs())
     }
-    lines += stringResource(R.string.home_tip_net) to formatCurrency(point.net)
+    lines += stringResource(R.string.home_tip_net) to money(point.net)
     Surface(shape = RoundedCornerShape(12.dp), color = palette.background) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(monthLabel(point.key), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -199,8 +203,9 @@ internal fun InlineStat(label: String, value: String, modifier: Modifier = Modif
 // ---- Orcamento do mes ----
 
 @Composable
-internal fun BudgetStrip(budget: BudgetMonthDto, onOpenWeb: (String) -> Unit) {
+internal fun BudgetStrip(budget: BudgetMonthDto, hidden: Boolean, onOpenWeb: (String) -> Unit) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     val lines = budget.items.map { it.rule }
     val totals = budget.totals
     val spent = totals.spent ?: BigDecimal.ZERO
@@ -217,9 +222,9 @@ internal fun BudgetStrip(budget: BudgetMonthDto, onOpenWeb: (String) -> Unit) {
             }
             Text(stringResource(R.string.home_budget_description), color = palette.muted, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(formatCurrency(spent), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(money(spent), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(
-                    stringResource(R.string.home_budget_of, formatCurrency(available)),
+                    stringResource(R.string.home_budget_of, money(available)),
                     color = palette["zinc-600"],
                     fontSize = 14.sp,
                     modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
@@ -227,8 +232,8 @@ internal fun BudgetStrip(budget: BudgetMonthDto, onOpenWeb: (String) -> Unit) {
             }
             ProgressBar(HomeRules.barFraction(HomeRules.budgetPercent(spent, available)), statusColor(status), height = 10)
             Text(
-                HomeRules.budgetRemainingText(remaining),
-                color = if (remaining.signum() < 0) palette.loss else palette["zinc-700"],
+                PrivacyText.maskAmounts(HomeRules.budgetRemainingText(remaining), hidden),
+                color = if (remaining.signum() < 0 && !hidden) palette.loss else palette["zinc-700"],
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
             )
@@ -247,19 +252,19 @@ internal fun BudgetStrip(budget: BudgetMonthDto, onOpenWeb: (String) -> Unit) {
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                formatCurrency(line.spent),
+                                money(line.spent),
                                 color = if (line.status == HomeRules.OVER) palette.loss else palette.text,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                             )
-                            Text(" / ${formatCurrency(line.available)}", color = palette["zinc-600"], fontSize = 14.sp)
+                            Text(" / ${money(line.available)}", color = palette["zinc-600"], fontSize = 14.sp)
                         }
                         ProgressBar(HomeRules.barFraction(line.percent), statusColor(line.status), height = 6)
                     }
                 }
                 if (flagged.size > shown.size) {
                     Text(
-                        HomeRules.budgetMoreFlagged(flagged.size - shown.size),
+                        countText(flagged.size - shown.size, R.string.home_budget_more_one, R.string.home_budget_more_other),
                         color = palette.muted,
                         fontSize = 14.sp,
                         modifier = Modifier.clickable { onOpenWeb("/planejamento/orcamento") }.padding(vertical = 8.dp),
@@ -332,7 +337,7 @@ internal fun BalancePanel(view: HomeView, hidden: Boolean) {
                     )
                 }
                 Badge(
-                    if (hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(balance),
+                    PrivacyText.money(balance, hidden),
                     // No modo privado sem a cor do negativo: ela revelaria o sinal.
                     if (!hidden && balance.signum() < 0) BadgeTone.DANGER else BadgeTone.NEUTRAL,
                 )
@@ -360,7 +365,7 @@ internal fun BalancePanel(view: HomeView, hidden: Boolean) {
                         Text(monthLabel(point.key), color = palette["zinc-600"], fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(
                             stringResource(R.string.home_tip_balance) + ": " +
-                                if (hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(point.balance),
+                                PrivacyText.money(point.balance, hidden),
                             color = palette.text,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -409,7 +414,7 @@ internal fun AttentionBellSheet(viewModel: HomeViewModel, onOpenWeb: (String) ->
             items.forEachIndexed { index, item ->
                 if (index == at) waitingRow()
                 val text = AttentionRules.attentionText(item.rule) { value ->
-                    if (viewModel.hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(value)
+                    PrivacyText.money(value, viewModel.hidden)
                 }
                 val link = AttentionRules.attentionLink(item.kind)
                 BellRow(item.kind, item.tone, text.title, text.detail, link?.label) {

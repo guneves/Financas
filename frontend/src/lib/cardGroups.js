@@ -1,6 +1,6 @@
 // Os cartoes da tela Cartoes: as faturas em aberto (credito) e as compras no
 // debito (049) de cada cartao, juntas. Puro: testado em cardGroups.test.js.
-import { shareSummary } from './sharing.js'
+import { isShared } from './sharing.js'
 
 // Uma compra no debito de GET /api/cc-invoices (`debit_cards`): uma despesa da
 // conta do cartao, sem fatura.
@@ -14,7 +14,9 @@ export function debitRow(purchase) {
     purchase_date: purchase.date,
     amount: purchase.amount,
     attachmentCount: Number(purchase.attachment_count || 0),
-    shareText: shareSummary(purchase),
+    // "Dividida com Ana · sua parte": o texto sai na tela (shareSummary), pelo
+    // formatador do modo privado.
+    shareSource: isShared(purchase) ? purchase : null,
   }
 }
 

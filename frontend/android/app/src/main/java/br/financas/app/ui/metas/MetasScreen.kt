@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatPercent
 import br.financas.app.core.monthLabel
 import br.financas.app.data.GoalDto
@@ -46,12 +45,14 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.AmountInput
-import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.planejar.BudgetProgressBar
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
@@ -80,15 +81,14 @@ fun MetasScreen(viewModel: MetasViewModel, onBack: () -> Unit, onTab: (PlanejarT
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Os valores sao os da ultima leitura: sem conexao, o aviso diz de quando.
-                if (viewModel.goals.offline) AlertMessage(viewModel.goals.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.goals.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.goals, dismiss)
                 AlertMessage(viewModel.actionError, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissActionError)
             }
         }
         val goals = viewModel.goals.value
         when {
             goals == null && !viewModel.goals.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 3, modifier = Modifier.padding(16.dp)) } }
-            goals == null -> Unit
+            goals == null -> if (viewModel.goals.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.goals, viewModel::refreshAll) }
             goals.isEmpty() -> item(key = "empty") { EmptyState(stringResource(R.string.metas_empty_title), stringResource(R.string.metas_empty_message)) }
             else -> goals.forEach { goal -> item(key = goal.id) { GoalCard(goal, viewModel) } }
         }
@@ -135,13 +135,13 @@ private fun GoalCard(goal: GoalDto, viewModel: MetasViewModel) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figure(stringResource(R.string.metas_current), moneyOrMasked(goal.current, hidden), null, Modifier.weight(1f))
-                    Figure(stringResource(R.string.metas_remaining), moneyOrMasked(goal.remaining, hidden), null, Modifier.weight(1f))
+                    Figure(stringResource(R.string.metas_current), PrivacyText.money(goal.current, hidden), null, Modifier.weight(1f))
+                    Figure(stringResource(R.string.metas_remaining), PrivacyText.money(goal.remaining, hidden), null, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figure(stringResource(R.string.metas_target), moneyOrMasked(goal.targetAmount, hidden), null, Modifier.weight(1f))
+                    Figure(stringResource(R.string.metas_target), PrivacyText.money(goal.targetAmount, hidden), null, Modifier.weight(1f))
                     if (income) {
-                        Figure(stringResource(R.string.metas_income_12), formatCurrency(goal.incomeLast12Months), null, Modifier.weight(1f))
+                        Figure(stringResource(R.string.metas_income_12), PrivacyText.money(goal.incomeLast12Months, hidden), null, Modifier.weight(1f))
                     } else {
                         Figure(
                             stringResource(R.string.metas_forecast),
@@ -156,12 +156,12 @@ private fun GoalCard(goal: GoalDto, viewModel: MetasViewModel) {
             if (!income) {
                 val rate = goal.annualReturnPercent?.let { stringResource(R.string.metas_rate, formatPercent(it, 1)) } ?: stringResource(R.string.metas_no_rate)
                 val needed = if (!goal.targetMonth.isNullOrEmpty() && !goal.reached && goal.requiredContribution != null) {
-                    stringResource(R.string.metas_needed, monthLabel(goal.targetMonth), formatCurrency(goal.requiredContribution))
+                    stringResource(R.string.metas_needed, monthLabel(goal.targetMonth), PrivacyText.money(goal.requiredContribution, hidden))
                 } else {
                     "."
                 }
                 Text(
-                    stringResource(R.string.metas_contribution, formatCurrency(goal.monthlyContribution)) + rate + needed,
+                    stringResource(R.string.metas_contribution, PrivacyText.money(goal.monthlyContribution, hidden)) + rate + needed,
                     fontSize = 14.sp,
                     color = palette["zinc-600"],
                     modifier = Modifier.padding(end = 8.dp),

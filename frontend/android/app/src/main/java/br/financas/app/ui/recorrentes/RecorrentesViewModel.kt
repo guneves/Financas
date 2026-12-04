@@ -24,6 +24,7 @@ import br.financas.app.data.RecurringListDto
 import br.financas.app.rules.HomeRules
 import br.financas.app.rules.Recurring
 import br.financas.app.ui.components.ConfirmRequest
+import br.financas.app.ui.components.TextLogic
 import br.financas.app.ui.nav.ShellEvents
 import br.financas.app.ui.planejar.ScreenLoad
 import br.financas.app.ui.planejar.planWriteError
@@ -155,7 +156,7 @@ class RecorrentesViewModel(application: Application) : AndroidViewModel(applicat
 
     fun run() {
         write(R.string.rec_run_failed, { repo.runRecurring() }) { result ->
-            val message = if (result.created > 0) app.resources.getQuantityString(R.plurals.rec_run_done, result.created, result.created, formatDateBR(result.through))
+            val message = if (result.created > 0) app.getString(TextLogic.pickPlural(result.created, R.string.rec_run_done_one, R.string.rec_run_done_other), result.created, formatDateBR(result.through))
             else app.getString(R.string.rec_run_nothing)
             // Uma recorrencia numa conta arquivada nao lanca (o servidor a devolve em blocked).
             val blocked = HomeRules.blockedRecurringMessage(result.blocked.map { it.rule })
@@ -239,7 +240,7 @@ class RecorrentesViewModel(application: Application) : AndroidViewModel(applicat
         ) {
             write(R.string.rec_delete_failed, { repo.deleteRecurring(item.id) }) { result ->
                 changed(
-                    if (result.keptTransactions > 0) app.resources.getQuantityString(R.plurals.rec_deleted_kept, result.keptTransactions, result.keptTransactions)
+                    if (result.keptTransactions > 0) app.getString(TextLogic.pickPlural(result.keptTransactions, R.string.rec_deleted_kept_one, R.string.rec_deleted_kept_other), result.keptTransactions)
                     else app.getString(R.string.rec_deleted),
                 )
             }

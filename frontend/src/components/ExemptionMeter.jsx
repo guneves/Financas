@@ -1,5 +1,6 @@
 import { taxReportApi } from '../lib/dataApi'
 import { formatCurrency, formatPercent, monthLabel } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { keepPreviousData, useQuery } from '../lib/queries'
 import useDebouncedValue from '../lib/useDebouncedValue'
 import { AlertMessage, Badge, Panel, PanelHeader, Skeleton, cx } from './ui'
@@ -14,6 +15,7 @@ function meterTone(data) {
 }
 
 export function ExemptionMeter({ month, className = '' }) {
+  const money = usePrivateFormatter(formatCurrency)
   const query = useQuery({
     queryKey: ['investimentos', 'isencao', month],
     queryFn: () => taxReportApi.exemption({ month }),
@@ -37,12 +39,12 @@ export function ExemptionMeter({ month, className = '' }) {
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <span className="text-zinc-700">
-                <span className="num font-semibold text-zinc-950">{formatCurrency(data.stock_sales)}</span> vendidos de {formatCurrency(data.limit)}
+                <span className="num font-semibold text-zinc-950">{money(data.stock_sales)}</span> vendidos de {formatCurrency(data.limit)}
               </span>
               <span className="text-zinc-600">
                 {data.exempt
-                  ? <>Ainda cabem <span className="num font-semibold text-zinc-900">{formatCurrency(data.remaining)}</span></>
-                  : <>IR estimado de ações: <span className="num font-semibold text-rose-600">{formatCurrency(data.stock_tax)}</span></>}
+                  ? <>Ainda cabem <span className="num font-semibold text-zinc-900">{money(data.remaining)}</span></>
+                  : <>IR estimado de ações: <span className="num font-semibold text-rose-600">{money(data.stock_tax)}</span></>}
               </span>
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-100">
@@ -50,11 +52,11 @@ export function ExemptionMeter({ month, className = '' }) {
             </div>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-500">
               <span>{formatPercent(data.percent, 1)} do limite</span>
-              {data.stock_result ? <span>Resultado das vendas: {formatCurrency(data.stock_result)}</span> : null}
-              {data.exempt && data.stock_tax ? <span>IR de ETFs e BDRs: {formatCurrency(data.stock_tax)}</span> : null}
-              {data.stock_loss_balance ? <span>Prejuízo a compensar: {formatCurrency(data.stock_loss_balance)}</span> : null}
-              {data.reit_sales ? <span>FII vendidos: {formatCurrency(data.reit_sales)} (IR {formatCurrency(data.reit_tax)})</span> : null}
-              {data.darf ? <span>DARF do mês: {formatCurrency(data.darf)}</span> : null}
+              {data.stock_result ? <span>Resultado das vendas: {money(data.stock_result)}</span> : null}
+              {data.exempt && data.stock_tax ? <span>IR de ETFs e BDRs: {money(data.stock_tax)}</span> : null}
+              {data.stock_loss_balance ? <span>Prejuízo a compensar: {money(data.stock_loss_balance)}</span> : null}
+              {data.reit_sales ? <span>FII vendidos: {money(data.reit_sales)} (IR {money(data.reit_tax)})</span> : null}
+              {data.darf ? <span>DARF do mês: {money(data.darf)}</span> : null}
             </div>
           </>
         )}
@@ -67,6 +69,7 @@ export function ExemptionMeter({ month, className = '' }) {
 // R$ 20 mil? So acoes em reais (FII nao tem isencao; exterior e anual). Com o
 // ticker, o servidor diz se o papel e ETF ou BDR (`eligible` false).
 export function SaleExemptionNotice({ date, amount, ticker }) {
+  const money = usePrivateFormatter(formatCurrency)
   const month = String(date || '').slice(0, 7)
   const planned = useDebouncedValue(Math.round(Number(amount || 0) * 100) / 100, 400)
   const enabled = /^\d{4}-\d{2}$/.test(month) && planned > 0
@@ -94,7 +97,7 @@ export function SaleExemptionNotice({ date, amount, ticker }) {
   if (data.would_exceed) {
     return (
       <AlertMessage tone="warning">
-        Com esta venda, as vendas de ações de {monthLabel(month)} somam {formatCurrency(data.sales_after)} e passam de {formatCurrency(data.limit)}: o ganho do mês inteiro deixa de ser isento (15%). Cabem {formatCurrency(data.remaining)} sem perder a isenção.
+        Com esta venda, as vendas de ações de {monthLabel(month)} somam {money(data.sales_after)} e passam de {formatCurrency(data.limit)}: o ganho do mês inteiro deixa de ser isento (15%). Cabem {money(data.remaining)} sem perder a isenção.
       </AlertMessage>
     )
   }
@@ -107,7 +110,7 @@ export function SaleExemptionNotice({ date, amount, ticker }) {
   }
   return (
     <p className="text-sm text-zinc-600">
-      Isenção de {monthLabel(month)}: depois desta venda, ainda cabem {formatCurrency(Math.max(data.limit - data.sales_after, 0))} em vendas de ações.
+      Isenção de {monthLabel(month)}: depois desta venda, ainda cabem {money(Math.max(data.limit - data.sales_after, 0))} em vendas de ações.
     </p>
   )
 }

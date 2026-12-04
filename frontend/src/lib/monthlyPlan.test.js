@@ -221,3 +221,10 @@ test('stepPercent anda de ponto inteiro em ponto inteiro, sem passar do limite',
   assert.equal(stepPercent(66, 1, 66.666667), 66.666667)
   assert.equal(stepPercent(100, 1), 100)
 })
+
+test('modo privado: flagText e incomeReceivedText usam o formatador dado', () => {
+  const masked = () => 'R$ ••••••'
+  assert.equal(incomeReceivedText(3200, 5000, masked), 'Recebido R$ •••••• de R$ •••••• esperados')
+  assert.equal(livePlanText({ investAmount: 1000, spendAmount: null, unallocatedPercent: 10 }, masked), 'Investir R$ •••••• · Gastar — · Sem destino 10%')
+  assert.equal(flagText({ code: 'SPEND_PACE', amount: 100, over: 10 }, masked), 'No ritmo atual, o mês fecha com R$ •••••• de gastos — R$ •••••• acima do plano.')
+})

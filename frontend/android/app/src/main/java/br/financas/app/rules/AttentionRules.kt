@@ -80,11 +80,11 @@ object AttentionRules {
         privateMoney: (BigDecimal?) -> String = ::formatCurrency,
     ): AttentionText = when (item.kind) {
         INVOICE_OVERDUE -> AttentionText(
-            title = "Fatura vencida: ${formatCurrency(item.total)}",
-            detail = "${overdueDetail(item.invoices)} · ${item.itemCount} lançamento(s)",
+            title = "Fatura vencida: ${privateMoney(item.total)}",
+            detail = "${overdueDetail(item.invoices)} · ${item.itemCount} ${if (item.itemCount == 1) "lançamento" else "lançamentos"}",
         )
         INVOICE_PAYABLE -> AttentionText(
-            title = "Fatura fechada: ${formatCurrency(item.total)}",
+            title = "Fatura fechada: ${privateMoney(item.total)}",
             // Paga-se no app do banco (dono 2026-12-03); o Open Finance da a baixa.
             detail = "Pague pelo app do banco — o Open Finance registra o pagamento.",
         )

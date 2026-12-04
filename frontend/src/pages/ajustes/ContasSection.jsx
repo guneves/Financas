@@ -25,6 +25,7 @@ import {
 import { toast } from '../../lib/toast'
 import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
+import { countText } from '../../lib/plural'
 
 export const ACCOUNT_TYPE_LABELS = {
   CHECKING: 'Conta corrente',
@@ -211,7 +212,7 @@ export default function ContasSection() {
       <PanelHeader
         title="Contas"
         description="Saldo de cada conta. Transferências entre elas não contam como receita nem despesa. As operações de investimento saem da conta da carteira (tipo Corretora)."
-        actions={<Badge>{accounts.length} conta(s)</Badge>}
+        actions={<Badge>{countText(accounts.length, 'conta', 'contas')}</Badge>}
       />
 
       <div className="space-y-4 p-5">

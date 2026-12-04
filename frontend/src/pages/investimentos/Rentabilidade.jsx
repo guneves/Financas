@@ -20,6 +20,7 @@ import { formatCurrency, formatPercent, shortMonthLabel } from '../../lib/format
 import { usePrivateFormatter } from '../../lib/privacy'
 import { keepPreviousData, queryErrorMessage, useQuery } from '../../lib/queries'
 import { ASSET_CLASSES, getClassLabel } from './helpers'
+import { countText } from '../../lib/plural'
 
 // O backend limita a janela a 60 meses (GET /api/investments/returns);
 // 'all' e desde a primeira operacao, a "Rentabilidade total" do Investidor10.
@@ -423,7 +424,7 @@ export default function Rentabilidade() {
         )}
       />
 
-      <AlertMessage tone="warning" message={error} />
+      <AlertMessage tone="warning" message={error} onRetry={returnsQuery.isError && !returnsQuery.data ? () => returnsQuery.refetch() : undefined} />
 
       {returnsQuery.isPending ? (
         <Panel><ListSkeleton rows={5} /></Panel>
@@ -493,7 +494,7 @@ export default function Rentabilidade() {
             <PanelHeader
               title="Por ativo"
               description="TWR de cada ativo desde a primeira compra, limitado à janela escolhida."
-              actions={<Badge>{(data.assets || []).length} ativo(s)</Badge>}
+              actions={<Badge>{countText((data.assets || []).length, 'ativo', 'ativos')}</Badge>}
             />
             {(data.assets || []).length ? (
               <AssetsTable assets={data.assets} privateMoney={privateMoney} />

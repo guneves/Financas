@@ -24,8 +24,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +74,8 @@ import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.ConfirmDialog
 import br.financas.app.ui.components.DateField
 import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.EmptyStateAction
+import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.ListSkeleton
@@ -87,10 +85,13 @@ import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.AttachmentsSheet
 import br.financas.app.ui.lancamentos.LancamentosTab
+import br.financas.app.ui.lancamentos.LancSnackbarHost
 import br.financas.app.ui.lancamentos.LancamentosTopBar
+import br.financas.app.ui.lancamentos.NoticeEffect
 import br.financas.app.ui.lancamentos.ProjectionHeader
 import br.financas.app.ui.lancamentos.PurchaseEditSheet
 import br.financas.app.ui.lancamentos.moneyOrMasked
@@ -113,19 +114,14 @@ fun ExtratoScreen(
 ) {
     val palette = LocalPalette.current
     val snackbar = remember { SnackbarHostState() }
-    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.refreshAll() }
     }
-    LaunchedEffect(Unit) {
-        viewModel.notices.collect { message ->
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            snackbar.showSnackbar(message)
-        }
-    }
+    // "Lançamento excluído." com "Desfazer" quando o servidor mandou o undo_id.
+    NoticeEffect(viewModel.notices, snackbar, viewModel::undoDelete)
     // Rolou ate perto do fim: a pagina seguinte (no lugar do "Mostrar mais").
     val nearEnd by remember {
         derivedStateOf {
@@ -140,11 +136,7 @@ fun ExtratoScreen(
 
     Scaffold(
         containerColor = palette.background,
-        snackbarHost = {
-            SnackbarHost(snackbar) { data ->
-                Snackbar(snackbarData = data, containerColor = palette["zinc-900"], contentColor = palette["zinc-50"])
-            }
-        },
+        snackbarHost = { LancSnackbarHost(snackbar) },
         topBar = {
             LancamentosTopBar(
                 title = stringResource(R.string.extrato_title),
@@ -210,6 +202,13 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
     when {
         rows == null || (viewModel.filtering && viewModel.filtersActive && shown.isEmpty()) ->
             item(key = "skeleton") { ListSkeleton(rows = 8) }
+        // Nada na tela porque a leitura falhou (sem copia): "Tentar de novo" rele tudo.
+        shown.isEmpty() && viewModel.loadError.isNotEmpty() -> item(key = "failed") {
+            EmptyState(
+                title = stringResource(R.string.lanc_load_empty_title),
+                action = EmptyStateAction(stringResource(R.string.lanc_retry), viewModel::refreshAll),
+            )
+        }
         shown.isEmpty() -> item(key = "empty") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EmptyState(
@@ -230,7 +229,7 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
                     // diz isso, em vez de ficar sem nada a direita como se faltasse o valor.
                     DayHeader(
                         ExtratoRules.dayLabel(day.date, today),
-                        if (day.hasTotal) formatSignedCurrency(day.total) else stringResource(R.string.extrato_day_card_only),
+                        if (day.hasTotal) moneyOrSigned(day.total, viewModel.hidden) else stringResource(R.string.extrato_day_card_only),
                     )
                 }
                 day.items.forEach { row ->
@@ -246,7 +245,8 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
 private fun ContasAlerts(viewModel: ExtratoViewModel) {
     val dismiss = stringResource(R.string.lanc_dismiss)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (viewModel.offline) {
+        // Sem nada e sem copia, a caixa de erro ja diz "Sem conexão": um aviso so.
+        if (viewModel.offline && viewModel.loadError.isEmpty()) {
             val stored = viewModel.cachedAt
             AlertMessage(
                 message = if (stored != null) stringResource(R.string.lanc_offline, storedTimeLabel(stored)) else stringResource(R.string.lanc_offline_no_copy),
@@ -283,7 +283,7 @@ private fun StatementPanelHeader(viewModel: ExtratoViewModel) {
                     )
                 }
             }
-            Badge(if (viewModel.filtering && viewModel.filtersActive) stringResource(R.string.extrato_filtering) else stringResource(R.string.extrato_count, viewModel.count + pendingShown(viewModel)))
+            Badge(if (viewModel.filtering && viewModel.filtersActive) stringResource(R.string.extrato_filtering) else countText(viewModel.count + pendingShown(viewModel), R.string.extrato_count_one, R.string.extrato_count_other))
         }
         AppButton(
             text = stringResource(R.string.extrato_export),
@@ -484,15 +484,16 @@ private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onO
                     }
                 }
                 val share = Sharing.shareSummary(SharedRow(row.amount, row.shareMode, row.sharePerson, row.shareOthersAmount))
-                if (share.isNotEmpty()) Text(share, color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // No modo privado o verde da entrada sai junto com o valor (o tipo fica no selo).
                 val color = when {
                     !card && row.type == ExtratoRules.TRANSFER -> palette.muted
-                    ExtratoRules.isGain(row) -> palette["emerald-700"]
+                    ExtratoRules.isGain(row) && !viewModel.hidden -> palette["emerald-700"]
                     else -> palette.text
                 }
-                Text(formatSignedCurrency(row.amount, ExtratoRules.amountSign(row)), color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(PrivacyText.signed(row.amount, viewModel.hidden, ExtratoRules.amountSign(row)), color = color, fontWeight = FontWeight.Bold, maxLines = 1)
                 ExtratoRules.typeBadge(row)?.let { Badge(it) }
             }
             if (actions.isNotEmpty()) {
@@ -588,7 +589,7 @@ private fun LazyListScope.investmentsView(viewModel: ExtratoViewModel, onOpenWeb
                     Text(stringResource(R.string.extrato_inv_panel_title), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(stringResource(R.string.extrato_inv_panel_description), color = palette.muted, fontSize = 13.sp)
                 }
-                Badge(stringResource(R.string.extrato_count, entries.size))
+                Badge(countText(entries.size, R.string.extrato_count_one, R.string.extrato_count_other))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(AppIcons.Search, contentDescription = null, tint = palette.muted, modifier = Modifier.size(20.dp))
@@ -614,6 +615,12 @@ private fun LazyListScope.investmentsView(viewModel: ExtratoViewModel, onOpenWeb
     }
     when {
         viewModel.movements == null || viewModel.proceeds == null -> item(key = "inv-skeleton") { ListSkeleton(rows = 8) }
+        entries.isEmpty() && viewModel.invFailed -> item(key = "inv-failed") {
+            EmptyState(
+                title = stringResource(R.string.lanc_load_empty_title),
+                action = EmptyStateAction(stringResource(R.string.lanc_retry), viewModel::refreshAll),
+            )
+        }
         entries.isEmpty() -> item(key = "inv-empty") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EmptyState(title = stringResource(R.string.extrato_inv_empty_title))
@@ -637,8 +644,7 @@ private fun LazyListScope.investmentsView(viewModel: ExtratoViewModel, onOpenWeb
     }
 }
 
-private fun moneyOrSigned(value: java.math.BigDecimal, hidden: Boolean): String =
-    if (hidden) HomeLogic.MASKED_CURRENCY else formatSignedCurrency(value)
+private fun moneyOrSigned(value: java.math.BigDecimal, hidden: Boolean): String = PrivacyText.signed(value, hidden)
 
 @Composable
 private fun InvestmentSummary(totals: br.financas.app.rules.StatementTotals, hidden: Boolean) {
@@ -685,7 +691,7 @@ private fun EntryRow(entry: StatementEntry, viewModel: ExtratoViewModel) {
                     Badge(entry.kind)
                     if (entry.scheduled) Badge(stringResource(R.string.extrato_inv_scheduled_badge), BadgeTone.INFO)
                 }
-                val detail = listOf(InvestmentStatement.detailText(entry), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
+                val detail = listOf(PrivacyText.maskAmounts(InvestmentStatement.detailText(entry), viewModel.hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
                     .filter { it.isNotEmpty() }
                     .joinToString(" · ")
                 if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

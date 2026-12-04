@@ -27,8 +27,8 @@ const ICONS = {
   WAITING: Smartphone,
 }
 
-// Titulo e detalhe de um aviso (lib/attentionRules.js). O saldo da conta (e o
-// que falta, que o revela) somem no modo privado.
+// Titulo e detalhe de um aviso (lib/attentionRules.js). Os valores somem no
+// modo privado.
 function useAttentionText() {
   const privateMoney = usePrivateFormatter(formatCurrency)
   return (item) => attentionText(item, privateMoney)

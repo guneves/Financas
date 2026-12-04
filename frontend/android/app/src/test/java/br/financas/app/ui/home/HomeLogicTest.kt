@@ -196,4 +196,15 @@ class HomeLogicTest {
         // Sem media nao ha base para o alarme.
         assertEquals(PaceTone.ABOVE, HomeLogic.paceTone(money("50"), money("0")))
     }
+
+    @Test
+    fun theOfflineBannerIsTheExtratoOne() {
+        // Com a copia mostrada: o aviso com a hora dela.
+        assertEquals(HomeLogic.OfflineBanner.Stored(123L), HomeLogic.offlineBanner(offline = true, loadError = "", cachedAt = 123L))
+        // Sem copia (a tela tinha a leitura de antes): "Sem conexão com o servidor."
+        assertEquals(HomeLogic.OfflineBanner.NoCopy, HomeLogic.offlineBanner(offline = true, loadError = "", cachedAt = null))
+        // Com rede, ou com a caixa de erro ja dizendo, nenhum.
+        assertNull(HomeLogic.offlineBanner(offline = false, loadError = "", cachedAt = 123L))
+        assertNull(HomeLogic.offlineBanner(offline = true, loadError = "Sem conexão com o servidor.", cachedAt = null))
+    }
 }

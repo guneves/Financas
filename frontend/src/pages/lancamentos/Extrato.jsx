@@ -19,7 +19,8 @@ import {
   cx,
   useArrivals,
 } from '../../components/ui'
-import { formatSignedCurrency } from '../../lib/format'
+import { formatCurrency, formatSignedCurrency } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { INVESTMENT_SOURCE_TYPES, isInvestmentInflow, isInvestmentOutflow } from '../../lib/transactions'
 import { shareFormError, shareFormFrom, shareSummary } from '../../lib/sharing'
@@ -31,6 +32,7 @@ import ProjectionHeader from './ProjectionHeader'
 import useLancamentos from './useLancamentos'
 import { confirmAction } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
+import { toastDeleted } from '../../lib/undoToast'
 import ExportSheet from '../../components/ExportSheet'
 import { dropStatementRow, keepPreviousData, queryErrorMessage, updateStatementRow, useInfiniteQuery, useQuery } from '../../lib/queries'
 import { mergeTransactionPages, nextPageCursor, STATEMENT_PAGE_LIMIT } from '../../lib/transactionPages'
@@ -40,6 +42,7 @@ import { cardAmountSign, isCardRow, mergeStatement, oldestDate, statementKey } f
 import WaitingItems from './WaitingItems'
 import { useReviewQueue } from '../../lib/reviewQueue'
 import CardPurchaseEditSheet from './CardPurchaseEditSheet'
+import { countText } from '../../lib/plural'
 
 const EMPTY_FILTERS = { q: '', from: '', to: '', type: '', account_id: '', category_id: '', min_amount: '', max_amount: '' }
 
@@ -96,10 +99,11 @@ function amountClass(transaction) {
   return transaction.type === 'INCOME' ? 'text-emerald-700' : 'text-zinc-950'
 }
 
-function amountText(transaction) {
-  if (isCardRow(transaction)) return formatSignedCurrency(transaction.amount, cardAmountSign(transaction))
+// `signed`: o formatador do modo privado (usePrivateFormatter).
+function amountText(transaction, signed = formatSignedCurrency) {
+  if (isCardRow(transaction)) return signed(transaction.amount, cardAmountSign(transaction))
   const sign = transaction.type === 'TRANSFER' ? 0 : transaction.type === 'INCOME' ? 1 : -1
-  return formatSignedCurrency(transaction.amount, sign)
+  return signed(transaction.amount, sign)
 }
 
 // Extrato agrupado por dia (a lista ja vem do mais novo para o mais antigo).
@@ -180,7 +184,8 @@ const canShare = (transaction) => transaction.type !== 'TRANSFER'
 
 // "Dividida com Ana · sua parte R$ 40,00", embaixo da descricao.
 function ShareMark({ transaction }) {
-  const text = shareSummary(transaction)
+  const money = usePrivateFormatter(formatCurrency)
+  const text = shareSummary(transaction, money)
   if (!text) return null
   return <span className="block truncate text-xs font-medium text-zinc-500" title={text}>{text}</span>
 }
@@ -271,6 +276,8 @@ function ExtratoContas({ viewSwitch }) {
     loading,
     dataError,
     setDataError,
+    loadFailed,
+    retry,
     fetchData,
     transactions,
     balance,
@@ -286,6 +293,7 @@ function ExtratoContas({ viewSwitch }) {
   // Gravar sozinho (045): a confirmacao e automatica (dono 2026-11-22: sem
   // "É meu" nem "É repasse"); so o que nao gravou sozinho espera (WaitingItems).
   const review = useReviewQueue()
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
 
   const [saving, setSaving] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
@@ -433,7 +441,8 @@ function ExtratoContas({ viewSwitch }) {
     dropStatementRow(id)
     setEditingId('')
     try {
-      await transactionsApi.remove(id)
+      const response = await transactionsApi.remove(id)
+      toastDeleted(response, 'Lançamento excluído.', { restoredMessage: 'Lançamento de volta.', onError: setDataError })
     } catch (error) {
       fetchData()
       setDataError(error.message || 'Não foi possível excluir a transação.')
@@ -633,7 +642,7 @@ function ExtratoContas({ viewSwitch }) {
 
       {viewSwitch}
 
-      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} />
+      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} onRetry={loadFailed ? retry : undefined} />
       {review.waiting ? <WaitingItems /> : null}
 
       <ProjectionHeader
@@ -651,16 +660,16 @@ function ExtratoContas({ viewSwitch }) {
             <div className="flex flex-wrap items-center gap-2">
               {filtersActive ? (
                 <>
-                  <Badge tone="success">{formatSignedCurrency(statementTotals.income, 1)}</Badge>
-                  <Badge>{formatSignedCurrency(statementTotals.expense, -1)}</Badge>
+                  <Badge tone="success">{signedMoney(statementTotals.income, 1)}</Badge>
+                  <Badge>{signedMoney(statementTotals.expense, -1)}</Badge>
                   {Math.abs(statementTotals.investment) >= 0.005 ? (
                     <Badge>
-                      {statementTotals.investment > 0 ? 'Investido' : 'Resgatado'} {formatSignedCurrency(statementTotals.investment, 0)}
+                      {statementTotals.investment > 0 ? 'Investido' : 'Resgatado'} {signedMoney(statementTotals.investment, 0)}
                     </Badge>
                   ) : null}
                 </>
               ) : null}
-              <Badge>{filtering ? 'Filtrando…' : `${statementCount} registro(s)`}</Badge>
+              <Badge>{filtering ? 'Filtrando…' : countText(statementCount, 'registro', 'registros')}</Badge>
             </div>
           }
         />
@@ -781,7 +790,7 @@ function ExtratoContas({ viewSwitch }) {
                         <div className="flex items-baseline justify-between gap-4">
                           <span className="text-sm font-bold text-zinc-700 first-letter:uppercase">{dayLabel(group.date)}</span>
                           <span className="flex items-baseline">
-                            <span className="whitespace-nowrap text-sm font-semibold text-zinc-500 tabular">{group.hasTotal ? formatSignedCurrency(group.total) : ''}</span>
+                            <span className="whitespace-nowrap text-sm font-semibold text-zinc-500 tabular">{group.hasTotal ? signedMoney(group.total) : ''}</span>
                             {/* Largura da coluna de acoes: o total cai embaixo da coluna Valor. */}
                             <span className="w-44 shrink-0 lg:w-36" aria-hidden="true" />
                           </span>
@@ -824,7 +833,7 @@ function ExtratoContas({ viewSwitch }) {
                             </div>
                             <ShareMark transaction={transaction} />
                           </td>
-                          <td className={cx('num font-semibold', amountClass(transaction))}>{amountText(transaction)}</td>
+                          <td className={cx('num font-semibold', amountClass(transaction))}>{amountText(transaction, signedMoney)}</td>
                           <td className="py-1.5 text-right">
                             <div className="flex min-w-0 justify-end gap-1.5">{rowActions(transaction)}</div>
                           </td>
@@ -842,7 +851,7 @@ function ExtratoContas({ viewSwitch }) {
                 <section key={group.date} aria-label={dayLabel(group.date)}>
                   <h3 className="flex items-baseline justify-between gap-3 bg-zinc-50/70 px-4 py-2 text-sm">
                     <span className="font-bold text-zinc-700 first-letter:uppercase">{dayLabel(group.date)}</span>
-                    <span className="whitespace-nowrap font-semibold text-zinc-500 tabular">{group.hasTotal ? formatSignedCurrency(group.total) : ''}</span>
+                    <span className="whitespace-nowrap font-semibold text-zinc-500 tabular">{group.hasTotal ? signedMoney(group.total) : ''}</span>
                   </h3>
                   <ul className="divide-y divide-zinc-100">
               {group.items.map((transaction) => {
@@ -890,7 +899,7 @@ function ExtratoContas({ viewSwitch }) {
                       {transaction.share_mode ? <p className="flex min-w-0"><ShareMark transaction={transaction} /></p> : null}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-0.5">
-                      <p className={cx('whitespace-nowrap font-semibold', amountClass(transaction))}>{amountText(transaction)}</p>
+                      <p className={cx('whitespace-nowrap font-semibold', amountClass(transaction))}>{amountText(transaction, signedMoney)}</p>
                       <TypeBadge transaction={transaction} />
                     </div>
                   </>
@@ -962,6 +971,8 @@ function ExtratoContas({ viewSwitch }) {
               </div>
             ) : null}
           </>
+        ) : loadFailed ? (
+          <p className="p-5 text-sm text-zinc-500">O extrato não carregou. Use “Tentar de novo” no aviso acima.</p>
         ) : (
           <div className="p-5">
             <EmptyState

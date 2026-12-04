@@ -36,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.monthLabel
 import br.financas.app.core.shortMonthLabel
@@ -57,6 +56,7 @@ import br.financas.app.ui.components.AppIcons
 import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -101,8 +101,9 @@ internal fun DeltaBadge(value: Double?, colors: Pair<Color, Color>? = null) {
 // ---- Despesas por categoria ----
 
 @Composable
-internal fun CategoriesPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit) {
+internal fun CategoriesPanel(panels: HomePanelsDto, hidden: Boolean, onOpenLink: (String) -> Unit) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     val items = panels.categories
     Panel {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -130,7 +131,7 @@ internal fun CategoriesPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(120.dp),
                     )
-                    Text(formatCurrency(shown?.value ?: panels.spendingTotal), color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(money(shown?.value ?: panels.spendingTotal), color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,7 +155,7 @@ internal fun CategoriesPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit
                             )
                             DeltaBadge(item.delta)
                             Text(
-                                formatCurrency(item.value),
+                                money(item.value),
                                 color = palette.text,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -166,7 +167,7 @@ internal fun CategoriesPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit
                                 ProgressBar(HomePanelsRules.share(item.value, panels.spendingTotal), colors[index], height = 4)
                             }
                             Text(
-                                HomePanelsRules.channelLabel(item.cash, item.credit, item.value),
+                                PrivacyText.maskAmounts(HomePanelsRules.channelLabel(item.cash, item.credit, item.value), hidden),
                                 color = palette.muted,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(start = 8.dp),
@@ -183,13 +184,14 @@ internal fun CategoriesPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun InstallmentsPanel(panels: HomePanelsDto, onOpenLink: (String) -> Unit) {
+internal fun InstallmentsPanel(panels: HomePanelsDto, hidden: Boolean, onOpenLink: (String) -> Unit) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     Panel {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PanelTitleLink(stringResource(R.string.home_installments_title), Modifier.weight(1f)) { onOpenLink("/lancamentos/cartoes") }
-                Badge(formatCurrency(panels.installmentsTotal))
+                Badge(money(panels.installmentsTotal))
             }
             Text(stringResource(R.string.home_installments_description), color = palette.muted, fontSize = 13.sp)
             if (panels.installments.isEmpty()) {
@@ -199,15 +201,16 @@ internal fun InstallmentsPanel(panels: HomePanelsDto, onOpenLink: (String) -> Un
                 )
                 return@Column
             }
-            panels.installments.forEach { item -> InstallmentCard(item) }
+            panels.installments.forEach { item -> InstallmentCard(item, hidden) }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InstallmentCard(item: InstallmentGroupDto) {
+private fun InstallmentCard(item: InstallmentGroupDto, hidden: Boolean) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     Surface(shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.border), color = palette.surface) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -215,11 +218,11 @@ private fun InstallmentCard(item: InstallmentGroupDto) {
                     Text(item.description.orEmpty(), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Badge(item.cardName ?: stringResource(R.string.home_card_fallback))
-                        Badge(stringResource(R.string.home_installments_each, item.remaining, formatCurrency(item.installmentAmount)))
+                        Badge(stringResource(R.string.home_installments_each, item.remaining, money(item.installmentAmount)))
                     }
                 }
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 12.dp)) {
-                    Text(formatCurrency(item.remainingAmount), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(money(item.remainingAmount), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(stringResource(R.string.home_installments_remaining), color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
@@ -243,8 +246,9 @@ private fun InstallmentCard(item: InstallmentGroupDto) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PacePanel(panels: HomePanelsDto) {
+internal fun PacePanel(panels: HomePanelsDto, hidden: Boolean) {
     val palette = LocalPalette.current
+    val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     val pace = panels.pace
     val monthKeys = pace.months.map { it.month }
     val averageLabel = HomePanelsRules.paceAverageLabel(monthKeys)
@@ -264,7 +268,7 @@ internal fun PacePanel(panels: HomePanelsDto) {
                     Text(stringResource(R.string.home_pace_to_date), color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DeltaBadge(pace.vsAverage, badgeColors.takeIf { pace.months.isNotEmpty() })
-                        Text(formatCurrency(pace.currentToDate), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(money(pace.currentToDate), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
                 }
             }
@@ -280,8 +284,8 @@ internal fun PacePanel(panels: HomePanelsDto) {
                 val difference = (pace.currentToDate - pace.averageToDate).abs()
                 val lead = when (tone) {
                     PaceTone.ON_AVERAGE -> stringResource(R.string.home_pace_on_average)
-                    PaceTone.BELOW -> stringResource(R.string.home_pace_below, formatCurrency(difference))
-                    PaceTone.ABOVE, PaceTone.ALARM -> stringResource(R.string.home_pace_above, formatCurrency(difference))
+                    PaceTone.BELOW -> stringResource(R.string.home_pace_below, money(difference))
+                    PaceTone.ABOVE, PaceTone.ALARM -> stringResource(R.string.home_pace_above, money(difference))
                 }
                 // Uma linha curta com a cor do tom; a media do mes inteiro, neutra, embaixo.
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -297,15 +301,15 @@ internal fun PacePanel(panels: HomePanelsDto) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        stringResource(R.string.home_pace_month_average, formatCurrency(pace.averageMonth)),
+                        stringResource(R.string.home_pace_month_average, money(pace.averageMonth)),
                         color = palette.muted,
                         fontSize = 13.sp,
                     )
                 }
-                val average = stringResource(R.string.home_pace_average_until, averageLabel, pace.todayDay) to formatCurrency(pace.averageToDate)
+                val average = stringResource(R.string.home_pace_average_until, averageLabel, pace.todayDay) to money(pace.averageToDate)
                 val perMonth = if (pace.months.size > 1) {
                     pace.months.map { month ->
-                        stringResource(R.string.home_pace_month_until, shortMonthLabel(month.month), pace.todayDay) to formatCurrency(month.toDate)
+                        stringResource(R.string.home_pace_month_until, shortMonthLabel(month.month), pace.todayDay) to money(month.toDate)
                     }
                 } else {
                     emptyList()
@@ -334,7 +338,8 @@ internal fun PacePanel(panels: HomePanelsDto) {
                     LineSeries(rows.map { it.average?.toDouble() }, averageColor),
                     LineSeries(rows.map { it.current?.toDouble() }, currentColor, width = 2.5.dp),
                 ),
-                tickLabel = axisLabel,
+                // Modo privado: o eixo sem rotulos (usePrivateAxisFormatter).
+                tickLabel = if (hidden) ({ _: Double -> "" }) else axisLabel,
                 selected = selected,
                 onSelect = { selected = it },
             )
@@ -345,13 +350,13 @@ internal fun PacePanel(panels: HomePanelsDto) {
                         row.current?.let { value ->
                             Row {
                                 Text(stringResource(R.string.home_pace_this_month_short), color = palette["zinc-600"], fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                Text(formatCurrency(value), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(money(value), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
                         row.average?.let { value ->
                             Row {
                                 Text(averageLabel, color = palette["zinc-600"], fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                Text(formatCurrency(value), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(money(value), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
                     }

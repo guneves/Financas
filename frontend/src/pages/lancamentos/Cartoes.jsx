@@ -21,11 +21,14 @@ import AttachmentsSheet from '../../components/AttachmentsSheet'
 import CardShareSheet from './CardShareSheet'
 import CardRefundSheet from './CardRefundSheet'
 import CardPurchaseEditSheet from './CardPurchaseEditSheet'
-import { shareSummary } from '../../lib/sharing'
+import { isShared, shareSummary } from '../../lib/sharing'
 import { mergeCardGroups } from '../../lib/cardGroups'
 import useLancamentos from './useLancamentos'
 import { confirmAction } from '../../lib/confirm'
-import { useQuery } from '../../lib/queries'
+import { queryErrorMessage, useQuery } from '../../lib/queries'
+import { toastDeleted } from '../../lib/undoToast'
+import { countText } from '../../lib/plural'
+import { usePrivateFormatter } from '../../lib/privacy'
 
 // Uma compra de GET /api/cc-invoices como a tela e os sheets a leem.
 function purchaseRow(purchase, cardId) {
@@ -47,7 +50,7 @@ function purchaseRow(purchase, cardId) {
     installmentsOpen: purchase.installments_open,
     installmentsPaid: purchase.installments_paid,
     // A parcela desta fatura: "Dividida com Ana · sua parte" e da parcela.
-    shareText: shareSummary(purchase),
+    shareSource: isShared(purchase) ? purchase : null,
   }
 }
 
@@ -78,12 +81,23 @@ function cardGroupOf(card) {
 
 const NO_CARDS = []
 
+// "Dividida com Ana · sua parte R$ 40,00" sob a compra; a parte some no modo privado.
+function ShareLine({ source }) {
+  const money = usePrivateFormatter(formatCurrency)
+  const text = shareSummary(source, money)
+  return text ? <p className="truncate text-xs font-medium text-zinc-500">{text}</p> : null
+}
+
 export default function Cartoes() {
   const { openNewEntry } = useNewEntry()
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const {
     loading,
     dataError,
     setDataError,
+    loadFailed,
+    retry,
     fetchData,
     cards,
     accountName,
@@ -110,6 +124,8 @@ export default function Cartoes() {
   // a mesma regra da proxima fatura do Inicio e do sino.
   const invoicesQuery = useQuery({ queryKey: ['cartoes', 'faturas'], queryFn: () => ccInvoicesApi.list() })
   const invoiceData = invoicesQuery.data
+  // Sem as faturas nem do cache: o aviso com "Tentar de novo" no lugar da lista.
+  const invoicesFailed = invoicesQuery.isError && !invoiceData
   const openInvoicesByCard = useMemo(() => (invoiceData?.cards || NO_CARDS).map(cardGroupOf), [invoiceData])
   const cardGroups = useMemo(
     () => mergeCardGroups(openInvoicesByCard, invoiceData?.debit_cards),
@@ -136,8 +152,9 @@ export default function Cartoes() {
   const handleDeleteRefund = async (purchase) => {
     if (!(await confirmAction({ title: `Excluir o estorno "${purchase.description}"?`, message: 'O crédito sai da fatura.', confirmLabel: 'Excluir estorno' }))) return
     try {
-      await ccExpensesApi.removePurchase(purchase.id)
+      const response = await ccExpensesApi.removePurchase(purchase.id)
       await fetchData()
+      toastDeleted(response, 'Estorno excluído.', { restoredMessage: 'Estorno de volta.', onError: setDataError })
     } catch (error) {
       setDataError(error.message || 'Não foi possível excluir o estorno.')
     }
@@ -159,8 +176,9 @@ export default function Cartoes() {
     if (!(await confirmAction({ title: `Excluir a compra "${purchase.description}"?`, message, confirmLabel: 'Excluir compra' }))) return
 
     try {
-      await ccExpensesApi.removePurchase(purchase.id)
+      const response = await ccExpensesApi.removePurchase(purchase.id)
       await fetchData()
+      toastDeleted(response, 'Compra excluída.', { restoredMessage: 'Compra de volta.', onError: setDataError })
     } catch (error) {
       setDataError(error.message || 'Não foi possível excluir a compra.')
     }
@@ -187,14 +205,14 @@ export default function Cartoes() {
 
   const openCreditTotal = invoiceData?.open_total || 0
 
-  const headerActions = (
+  // Sem cartao nao ha onde lancar compra nem estorno: fica so o link para
+  // cadastrar (o estado vazio abaixo).
+  const headerActions = cards.length > 0 ? (
     <>
       <Button type="button" variant="secondary" icon={Plus} onClick={() => openNewEntry('CARD')}>Nova compra</Button>
-      {cards.length > 0 ? (
-        <Button type="button" variant="secondary" icon={Undo2} onClick={() => setRefundFor({})}>Estorno</Button>
-      ) : null}
+      <Button type="button" variant="secondary" icon={Undo2} onClick={() => setRefundFor({})}>Estorno</Button>
     </>
-  )
+  ) : null
 
   const renderInvoice = (invoice, cardGroup, { future = false } = {}) => {
     const key = `${cardGroup.cardId}|${invoice.invoiceKey}`
@@ -220,11 +238,11 @@ export default function Cartoes() {
               </div>
               {/* No celular o valor desce para baixo do rotulo, para os selos
                   nao passarem por cima dele. */}
-              <p className="num mt-0.5 whitespace-nowrap font-semibold text-zinc-950 sm:hidden">{formatCurrency(invoice.total)}</p>
+              <p className="num mt-0.5 whitespace-nowrap font-semibold text-zinc-950 sm:hidden">{money(invoice.total)}</p>
               {hint ? <p className="mt-0.5 text-xs text-zinc-500">{hint}</p> : null}
             </div>
           </button>
-          <p className="num hidden whitespace-nowrap font-semibold text-zinc-950 sm:block">{formatCurrency(invoice.total)}</p>
+          <p className="num hidden whitespace-nowrap font-semibold text-zinc-950 sm:block">{money(invoice.total)}</p>
         </div>
 
         <Expand open={expanded} innerClassName="px-3 pb-4 sm:px-5">
@@ -240,19 +258,19 @@ export default function Cartoes() {
                   <p className="flex min-w-0 items-center gap-1.5 font-medium text-zinc-900" title={purchase.description}>
                     <span className="truncate">{purchase.description}</span>
                     {purchase.attachmentCount > 0 ? (
-                      <Paperclip className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label={`${purchase.attachmentCount} comprovante(s)`} />
+                      <Paperclip className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label={countText(purchase.attachmentCount, 'comprovante', 'comprovantes')} />
                     ) : null}
                   </p>
                   <p className="truncate text-xs text-zinc-500">
                     {purchase.refund ? 'Estorno · ' : ''}{purchase.category} · {formatDateBR(purchase.purchase_date)}
                     {purchase.installmentTotal > 1 ? ` · parcela ${purchase.installmentCurrent}/${purchase.installmentTotal}` : ''}
                   </p>
-                  {purchase.shareText ? <p className="truncate text-xs font-medium text-zinc-500">{purchase.shareText}</p> : null}
+                  <ShareLine source={purchase.shareSource} />
                 </button>
                 {purchase.refund ? (
-                  <p className="num whitespace-nowrap font-semibold text-emerald-700">{formatSignedCurrency(purchase.amount)}</p>
+                  <p className="num whitespace-nowrap font-semibold text-emerald-700">{signedMoney(purchase.amount)}</p>
                 ) : (
-                  <p className="num whitespace-nowrap font-semibold text-zinc-950">{formatCurrency(purchase.amount)}</p>
+                  <p className="num whitespace-nowrap font-semibold text-zinc-950">{money(purchase.amount)}</p>
                 )}
                 <Menu
                   label={`Ações de ${purchase.description}`}
@@ -329,7 +347,7 @@ export default function Cartoes() {
             No débito
             <span className="font-normal text-zinc-500"> · sai de {debit.account_name} · {rows.length === 1 ? '1 compra' : `${rows.length} compras`}</span>
           </span>
-          <span className="num whitespace-nowrap">{formatCurrency(debit.month_total)}</span>
+          <span className="num whitespace-nowrap">{money(debit.month_total)}</span>
         </button>
         <Expand open={open} innerClassName="px-3 pb-4 sm:px-5">
           {rows.length === 0 ? (
@@ -347,13 +365,13 @@ export default function Cartoes() {
                     <p className="flex min-w-0 items-center gap-1.5 font-medium text-zinc-900" title={purchase.description}>
                       <span className="truncate">{purchase.description}</span>
                       {purchase.attachmentCount > 0 ? (
-                        <Paperclip className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label={`${purchase.attachmentCount} comprovante(s)`} />
+                        <Paperclip className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label={countText(purchase.attachmentCount, 'comprovante', 'comprovantes')} />
                       ) : null}
                     </p>
                     <p className="truncate text-xs text-zinc-500">{purchase.category} · {formatDateBR(purchase.purchase_date)}</p>
-                    {purchase.shareText ? <p className="truncate text-xs font-medium text-zinc-500">{purchase.shareText}</p> : null}
+                    <ShareLine source={purchase.shareSource} />
                   </button>
-                  <p className="num whitespace-nowrap font-semibold text-zinc-950">{formatCurrency(purchase.amount)}</p>
+                  <p className="num whitespace-nowrap font-semibold text-zinc-950">{money(purchase.amount)}</p>
                   <Menu
                     label={`Ações de ${purchase.description}`}
                     items={[
@@ -383,12 +401,19 @@ export default function Cartoes() {
       <PageHeader
         title="Cartões"
         description={nearestInvoice
-          ? `Próxima fatura: ${nearestInvoice.cardGroup.cardName} ${formatInvoiceLabel(nearestInvoice.invoice.invoiceMonth, nearestInvoice.invoice.invoiceYear)} · ${formatCurrency(nearestInvoice.invoice.total)} · ${formatCurrency(openCreditTotal)} em aberto nos cartões`
+          ? `Próxima fatura: ${nearestInvoice.cardGroup.cardName} ${formatInvoiceLabel(nearestInvoice.invoice.invoiceMonth, nearestInvoice.invoice.invoiceYear)} · ${money(nearestInvoice.invoice.total)} · ${money(openCreditTotal)} em aberto nos cartões`
           : 'Faturas em aberto por cartão.'}
         actions={headerActions}
       />
 
-      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} />
+      <AlertMessage tone="warning" message={dataError} onDismiss={() => setDataError('')} onRetry={loadFailed ? retry : undefined} />
+      {invoicesFailed ? (
+        <AlertMessage
+          tone="warning"
+          message={queryErrorMessage(invoicesQuery, 'Não foi possível carregar as faturas.')}
+          onRetry={() => invoicesQuery.refetch()}
+        />
+      ) : null}
 
       <CardRefundSheet
         target={refundFor}
@@ -419,7 +444,7 @@ export default function Cartoes() {
       />
 
       {/* Sem "Saldo em contas" e projecoes aqui: e o topo do Extrato (como no APK). */}
-      {loading || invoicesQuery.isPending ? (
+      {loadFailed || invoicesFailed ? null : loading || invoicesQuery.isPending ? (
         <Panel className="overflow-clip">
           <ListSkeleton rows={4} />
         </Panel>
@@ -461,12 +486,12 @@ export default function Cartoes() {
                   {cardGroup.withoutInvoices ? (
                     <div className="shrink-0 text-right">
                       <p className="text-xs font-semibold text-zinc-500">No débito este mês</p>
-                      <p className="num text-lg font-bold text-zinc-950">{formatCurrency(cardGroup.debit.month_total)}</p>
+                      <p className="num text-lg font-bold text-zinc-950">{money(cardGroup.debit.month_total)}</p>
                     </div>
                   ) : (
                     <div className="shrink-0 text-right">
                       <p className="text-xs font-semibold text-zinc-500">Em aberto</p>
-                      <p className="num text-lg font-bold text-zinc-950">{formatCurrency(cardTotal)}</p>
+                      <p className="num text-lg font-bold text-zinc-950">{money(cardTotal)}</p>
                     </div>
                   )}
                 </div>
@@ -488,7 +513,7 @@ export default function Cartoes() {
                         {future.length === 1 ? 'Fatura seguinte' : `Próximas ${future.length} faturas`}
                         <span className="font-normal text-zinc-500"> · até {formatInvoiceLabel(lastFuture.invoiceMonth, lastFuture.invoiceYear)}</span>
                       </span>
-                      <span className="num whitespace-nowrap">{formatCurrency(futureTotal)}</span>
+                      <span className="num whitespace-nowrap">{money(futureTotal)}</span>
                     </button>
                     <Expand open={futureOpen}>
                       <div className="divide-y divide-zinc-100 border-t border-zinc-100 bg-zinc-50/60">

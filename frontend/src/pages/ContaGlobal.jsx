@@ -65,6 +65,7 @@ export default function ContaGlobal() {
   const foreign = useMemo(() => (value) => formatForeignCurrency(value, currency), [currency])
   const signedForeign = useMemo(() => (value, sign) => formatSignedForeignCurrency(value, sign, currency), [currency])
   const privateForeign = usePrivateFormatter(foreign, MASKED_FOREIGN)
+  const privateSignedForeign = usePrivateFormatter(signedForeign, MASKED_FOREIGN)
   const privateReais = usePrivateFormatter(formatCurrency)
 
   const statementQuery = useQuery({
@@ -132,7 +133,15 @@ export default function ContaGlobal() {
         )}
       />
 
-      <AlertMessage tone="danger" message={error || loadError} onDismiss={() => setError('')} />
+      <AlertMessage
+        tone="danger"
+        message={error || loadError}
+        onDismiss={() => setError('')}
+        onRetry={!error && ((accountsQuery.isError && !accountsQuery.data) || (statementQuery.isError && !statementQuery.data)) ? () => {
+          if (accountsQuery.isError) accountsQuery.refetch()
+          if (statementQuery.isError) statementQuery.refetch()
+        } : undefined}
+      />
 
       {accountsQuery.isPending ? (
         <Panel><ListSkeleton rows={3} /></Panel>
@@ -187,7 +196,7 @@ export default function ContaGlobal() {
                         <p className="truncate text-xs text-zinc-500">
                           {formatDateBR(row.date)}
                           {row.type === 'TRANSFER' && row.counterpart ? ` · ${row.direction > 0 ? 'de' : 'para'} ${row.counterpart}` : ''}
-                          {row.source_amount ? ` · saiu ${formatCurrency(row.source_amount)}` : ''}
+                          {row.source_amount ? ` · saiu ${privateReais(row.source_amount)}` : ''}
                           {rate ? ` · ${formatCurrency(rate)} por ${currency}` : ''}
                         </p>
                       </div>
@@ -195,7 +204,7 @@ export default function ContaGlobal() {
                         <p className="whitespace-nowrap text-sm font-medium text-amber-700">valor em {currency} a conferir</p>
                       ) : (
                         <p className={cx('num whitespace-nowrap font-semibold', row.direction > 0 ? 'text-emerald-700' : 'text-zinc-950')}>
-                          {signedForeign(row.native, row.direction)}
+                          {privateSignedForeign(row.native, row.direction)}
                         </p>
                       )}
                     </li>
