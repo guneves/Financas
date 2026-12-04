@@ -10,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.financas.app.R
 import br.financas.app.core.MoneyInput
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.getLocalDateString
 import br.financas.app.core.parseMoneyInput
 import br.financas.app.data.AccountDto
@@ -42,9 +41,12 @@ import br.financas.app.rules.Sharing
 import br.financas.app.rules.StatementEntry
 import br.financas.app.rules.TransactionEditForm
 import br.financas.app.ui.components.ConfirmRequest
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.AttachmentsState
 import br.financas.app.ui.lancamentos.EditTarget
+import br.financas.app.ui.lancamentos.LancNotice
+import br.financas.app.ui.lancamentos.UndoLogic
 import br.financas.app.ui.lancamentos.PurchaseEditState
 import br.financas.app.ui.lancamentos.NativeFiles
 import br.financas.app.ui.lancamentos.normalizedShare
@@ -224,8 +226,12 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
     var invError by mutableStateOf("")
         private set
 
-    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val notices: SharedFlow<String> = _notices.asSharedFlow()
+    private val _notices = MutableSharedFlow<LancNotice>(extraBufferCapacity = 8)
+    val notices: SharedFlow<LancNotice> = _notices.asSharedFlow()
+
+    /** A leitura dos investimentos falhou sem copia nenhuma: a lista vazia oferece "Tentar de novo". */
+    var invFailed by mutableStateOf(false)
+        private set
 
     private var listJob: Job? = null
     private var cardJob: Job? = null
@@ -506,9 +512,13 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
                     is Load.Fresh -> {
                         movements = load.value
                         invError = ""
+                        invFailed = false
                     }
                     is Load.Failed -> {
-                        if (movements == null) movements = load.cached?.value ?: emptyList()
+                        if (movements == null) {
+                            movements = load.cached?.value ?: emptyList()
+                            invFailed = load.cached == null
+                        }
                         if (load.error !is ApiException.Network) invError = app.getString(R.string.extrato_inv_load_failed)
                     }
                 }
@@ -687,7 +697,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
     /** A compra no cartao (045): uma linha com o total; a edicao vale para todas as parcelas. */
     fun editCardPurchase(row: TransactionDto) {
         val installments = row.installments ?: 1
-        val total = formatCurrency(row.amount)
+        val total = PrivacyText.money(row.amount, hidden)
         val amount = if (installments > 1) "$total em $installments parcelas" else total
         cardEdit.open(
             EditTarget(
@@ -773,9 +783,28 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
             rows = rows?.filter { it.id != row.id }
             editing = null
             editForm = null
-            write(R.string.extrato_delete_failed, app.getString(R.string.extrato_deleted)) {
-                repo.deleteTransaction(row.id).also { if (it !is InboxWrite.Done) refreshAll() }
+            actionError = ""
+            graph.appScope.launch {
+                val result = repo.deleteTransactionUndoable(row.id)
+                val error = writeErrorOf(app, result, R.string.extrato_delete_failed)
+                if (error == null) {
+                    // Com o undo_id do servidor, o toast leva "Desfazer" (UndoLogic).
+                    changedWith(UndoLogic.deletedNotice(result, app.getString(R.string.extrato_deleted), app.getString(R.string.extrato_restored)))
+                } else {
+                    if (!cleared) refreshAll()
+                    failed(error)
+                }
             }
+        }
+    }
+
+    /** "Desfazer" no toast: o servidor devolve o lancamento e a lista se rele. 404/409: a mensagem dele. */
+    fun undoDelete(notice: LancNotice) {
+        val undoId = notice.undoId ?: return
+        actionError = ""
+        graph.appScope.launch {
+            val error = writeErrorOf(app, repo.restoreDeleted(undoId), R.string.lanc_undo_failed)
+            if (error == null) changed(notice.restoredMessage.ifEmpty { null }) else failed(error)
         }
     }
 
@@ -813,21 +842,21 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
         actionError = ""
         graph.appScope.launch {
             val error = writeErrorOf(app, action(), failure)
-            if (error == null) {
-                changed(success)
-            } else if (cleared) {
-                Toast.makeText(app, error, Toast.LENGTH_LONG).show()
-            } else {
-                actionError = error
-            }
+            if (error == null) changed(success) else failed(error)
         }
     }
 
-    private fun changed(message: String?) {
-        // A casca rele a fila; o toast fica aqui se a tela esta aberta.
+    private fun failed(error: String) {
+        if (cleared) Toast.makeText(app, error, Toast.LENGTH_LONG).show() else actionError = error
+    }
+
+    private fun changed(message: String?) = changedWith(message?.let { LancNotice(it) })
+
+    private fun changedWith(notice: LancNotice?) {
+        // A casca rele a fila; o toast fica aqui se a tela esta aberta (fechada, sem o "Desfazer").
         ShellEvents.emitDataChanged()
-        if (message != null) {
-            if (cleared) Toast.makeText(app, message, Toast.LENGTH_SHORT).show() else _notices.tryEmit(message)
+        if (notice != null) {
+            if (cleared) Toast.makeText(app, notice.message, Toast.LENGTH_SHORT).show() else _notices.tryEmit(notice)
         }
         if (!cleared) refreshAll()
     }
@@ -836,7 +865,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAttachments(row: TransactionDto) {
         if (row.pending) return
-        attachments.open(AttachmentOwner.transaction(row.id), ExtratoRules.attachmentDescription(row))
+        attachments.open(AttachmentOwner.transaction(row.id), PrivacyText.maskAmounts(ExtratoRules.attachmentDescription(row), hidden))
     }
 
     // ---- Exportar ----

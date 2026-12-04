@@ -3,6 +3,7 @@ import { CheckCheck, Coins, CreditCard } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { receivablesApi } from '../../lib/dataApi'
 import { formatCurrency, formatDateBR, localDateOfTimestamp } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { queryErrorMessage, useQuery } from '../../lib/queries'
 import { groupReceivables, settlePayload } from '../../lib/sharing'
 import { toast } from '../../lib/toast'
@@ -32,6 +33,7 @@ const VIEWS = [
 // (PaidBySheet), e a parte dos outros deixa de ser receita. Depois de pago, o
 // menu troca a entrada ou volta para pendente.
 export default function AReceber() {
+  const money = usePrivateFormatter(formatCurrency)
   const [view, setView] = useState('pending')
   const [savingKey, setSavingKey] = useState('')
   const [error, setError] = useState('')
@@ -67,15 +69,20 @@ export default function AReceber() {
         actions={<SegmentedControl items={VIEWS} value={view} onChange={setView} />}
       />
 
-      <AlertMessage tone="danger" message={error || loadError} onDismiss={() => setError('')} />
+      <AlertMessage
+        tone="danger"
+        message={error || loadError}
+        onDismiss={() => setError('')}
+        onRetry={!error && query.isError && !query.data ? () => query.refetch() : undefined}
+      />
 
       {query.isPending ? (
         <Panel><ListSkeleton rows={4} /></Panel>
-      ) : (
+      ) : query.isError && !query.data ? null : (
         <>
           {pending.length > 0 ? (
             <SummaryPanel
-              lead={{ label: 'Pendente', value: formatCurrency(pendingTotal) }}
+              lead={{ label: 'Pendente', value: money(pendingTotal) }}
               figures={[
                 { label: 'Pessoas', value: String(groupReceivables(pending).length) },
                 { label: 'Itens', value: String(pending.length) },
@@ -99,7 +106,7 @@ export default function AReceber() {
               return (
                 <Panel key={group.person} className="overflow-clip">
                   <PanelHeader
-                    title={open.length > 0 ? `${group.person} · ${formatCurrency(openTotal)}` : group.person}
+                    title={open.length > 0 ? `${group.person} · ${money(openTotal)}` : group.person}
                     description={open.length > 1 ? `${open.length} itens pendentes` : open.length === 0 ? 'Tudo pago' : ''}
                     actions={open.length > 1 ? (
                       <Button
@@ -125,13 +132,13 @@ export default function AReceber() {
                           <p className="truncate text-xs text-zinc-500">
                             {formatDateBR(item.date)}
                             {item.card_name ? ` · ${item.card_name}` : ''}
-                            {item.share_mode === 'SPLIT' ? ` · dividida, total ${formatCurrency(item.amount)}` : ''}
+                            {item.share_mode === 'SPLIT' ? ` · dividida, total ${money(item.amount)}` : ''}
                             {item.settled_at ? ` · pago em ${formatDateBR(localDateOfTimestamp(item.settled_at))}` : ''}
-                            {item.paid_by ? ` com ${item.paid_by.description} (${formatCurrency(item.paid_by.amount)})` : ''}
+                            {item.paid_by ? ` com ${item.paid_by.description} (${money(item.paid_by.amount)})` : ''}
                           </p>
                         </div>
                         <p className={item.settled_at ? 'num whitespace-nowrap font-semibold text-zinc-400 line-through' : 'num whitespace-nowrap font-semibold text-zinc-950'}>
-                          {formatCurrency(item.others_amount)}
+                          {money(item.others_amount)}
                         </p>
                         {item.settled_at ? (
                           <Menu

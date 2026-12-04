@@ -199,11 +199,15 @@ export default function Metas() {
         actions={<Button type="button" icon={Plus} onClick={() => setSheet({ open: true, goal: null })}>Nova meta</Button>}
       />
 
-      <AlertMessage message={error || queryErrorMessage(query, 'Não foi possível carregar as metas.')} onDismiss={error ? () => setError('') : undefined} />
+      <AlertMessage
+        message={error || queryErrorMessage(query, 'Não foi possível carregar as metas.')}
+        onDismiss={error ? () => setError('') : undefined}
+        onRetry={!error && query.isError && !query.data ? () => query.refetch() : undefined}
+      />
 
       {query.isPending ? (
         <Panel><ListSkeleton rows={3} /></Panel>
-      ) : !goals.length ? (
+      ) : query.isError && !query.data ? null : !goals.length ? (
         <Panel className="p-5">
           <EmptyState
             icon={Flag}

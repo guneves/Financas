@@ -3,6 +3,7 @@ import { ArrowLeft, Download, ExternalLink, FileText, Image as ImageIcon, Paperc
 import { attachmentsApi, ccExpenseAttachmentsApi } from '../lib/dataApi'
 import { saveBlob } from '../lib/api'
 import { formatCurrency, formatDateBR, formatSignedCurrency, getLocalDateString } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { AlertMessage, Button, EmptyState, IconButton, Sheet } from './ui'
 import { confirmAction } from '../lib/confirm'
 
@@ -42,6 +43,8 @@ function signOf(transaction) {
 // baixar e excluir. `onChanged` roda ao fechar se algo mudou, para a tela
 // recontar o clipe da linha.
 export default function AttachmentsSheet({ transaction, purchase, onClose, onChanged }) {
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -205,14 +208,14 @@ export default function AttachmentsSheet({ transaction, purchase, onClose, onCha
         purchase.description,
         formatDateBR(purchase.purchase_date),
         purchase.installmentTotal > 1
-          ? `${purchase.installmentTotal}x de ${formatCurrency(purchase.amount)}`
-          : formatCurrency(purchase.amount),
+          ? `${purchase.installmentTotal}x de ${money(purchase.amount)}`
+          : money(purchase.amount),
       ].join(' · ')
     : transaction
     ? [
         transaction.description || transaction.category,
         formatDateBR(transaction.date),
-        formatSignedCurrency(transaction.amount, signOf(transaction)),
+        signedMoney(transaction.amount, signOf(transaction)),
       ].join(' · ')
     : ''
 

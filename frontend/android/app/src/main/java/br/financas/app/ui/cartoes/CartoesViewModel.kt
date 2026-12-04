@@ -9,7 +9,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.financas.app.R
 import br.financas.app.core.MoneyInput
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.getLocalDateString
 import br.financas.app.core.moneyInputValue
@@ -36,8 +35,11 @@ import br.financas.app.rules.PurchaseRef
 import br.financas.app.rules.ShareForm
 import br.financas.app.rules.Sharing
 import br.financas.app.ui.components.ConfirmRequest
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.lancamentos.AttachmentsState
 import br.financas.app.ui.lancamentos.EditTarget
+import br.financas.app.ui.lancamentos.LancNotice
+import br.financas.app.ui.lancamentos.UndoLogic
 import br.financas.app.ui.lancamentos.PurchaseEditState
 import br.financas.app.ui.lancamentos.normalizedShare
 import br.financas.app.ui.lancamentos.writeErrorOf
@@ -97,6 +99,10 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
     var actionError by mutableStateOf("")
         private set
 
+    /** A leitura das faturas falhou sem copia nenhuma: a tela oferece "Tentar de novo", nao "sem cartão". */
+    var failedEmpty by mutableStateOf(false)
+        private set
+
     /** Sobrescritas do dono (abrir/fechar); sem entrada, so a fatura "Próxima" fica aberta. */
     var toggled by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
@@ -127,8 +133,8 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
     val attachments = AttachmentsState(app, repo, viewModelScope, confirm = { confirm = it }, onChanged = ::refreshAll)
     val edit = PurchaseEditState(app, repo, graph.appScope, isCleared = { cleared }, onSaved = { changed(it) })
 
-    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val notices: SharedFlow<String> = _notices.asSharedFlow()
+    private val _notices = MutableSharedFlow<LancNotice>(extraBufferCapacity = 8)
+    val notices: SharedFlow<LancNotice> = _notices.asSharedFlow()
 
     private var cleared = false
 
@@ -205,15 +211,20 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
                 when (load) {
                     is Load.Cached -> if (data == null) {
                         data = load.value
+                        failedEmpty = false
                         offlineText = app.getString(R.string.lanc_offline, storedTimeLabel(load.storedAt))
                     }
                     is Load.Fresh -> {
                         data = load.value
                         offline = false
                         loadError = ""
+                        failedEmpty = false
                     }
                     is Load.Failed -> {
-                        if (data == null) data = load.cached?.value
+                        if (data == null) {
+                            data = load.cached?.value
+                            failedEmpty = load.cached == null
+                        }
                         when (val error = load.error) {
                             is ApiException.Network, is ApiException.BadResponse -> {
                                 offline = true
@@ -295,6 +306,14 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun dismissRefundError() {
+        refundError = ""
+    }
+
+    fun dismissShareError() {
+        shareError = ""
+    }
+
     fun changeRefund(form: RefundForm) {
         refund = form
     }
@@ -328,7 +347,7 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
             if (error == null) {
                 val created = (result as InboxWrite.Done).value
                 refund = null
-                changed(CardRules.refundNotice(amount, created.invoiceMonth, created.invoiceYear))
+                changed(PrivacyText.maskAmounts(CardRules.refundNotice(amount, created.invoiceMonth, created.invoiceYear), hidden))
             } else if (cleared) {
                 Toast.makeText(app, error, Toast.LENGTH_LONG).show()
             } else {
@@ -389,7 +408,7 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
 
     fun shareDescription(target: ShareTarget): String {
         val start = target.start ?: return target.purchase.description.orEmpty()
-        val total = formatCurrency(start.total)
+        val total = PrivacyText.money(start.total, hidden)
         val amount = if (start.installments > 1) "$total em ${start.installments} parcelas" else total
         return "${target.purchase.description.orEmpty()} · $amount"
     }
@@ -403,7 +422,7 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
                 id = purchase.id,
                 debit = false,
                 refund = purchase.isRefund,
-                subtitle = "$cardName · ${formatCurrency(purchase.amount)}$installment",
+                subtitle = "$cardName · ${PrivacyText.money(purchase.amount, hidden)}$installment",
                 currentDescription = purchase.description,
                 currentCategoryId = purchase.categoryId,
                 currentCategory = purchase.category,
@@ -420,7 +439,7 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
                 id = purchase.id,
                 debit = true,
                 refund = false,
-                subtitle = "$cardName · ${formatCurrency(purchase.amount)} · ${formatDateBR(purchase.date)}",
+                subtitle = "$cardName · ${PrivacyText.money(purchase.amount, hidden)} · ${formatDateBR(purchase.date)}",
                 currentDescription = purchase.description,
                 currentCategoryId = purchase.categoryId,
                 currentCategory = purchase.category,
@@ -440,32 +459,47 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
                 title = app.getString(R.string.cartoes_delete_refund_title, name),
                 message = app.getString(R.string.cartoes_delete_refund_message),
                 confirmLabel = app.getString(R.string.cartoes_delete_refund_confirm),
-            ) { delete(purchase, R.string.cartoes_delete_refund_failed) }
+            ) { delete(purchase, R.string.cartoes_delete_refund_failed, R.string.cartoes_refund_deleted, R.string.cartoes_refund_restored) }
         } else {
             ConfirmRequest(
                 title = app.getString(R.string.cartoes_delete_title, name),
                 message = CardRules.deletePurchaseMessage(purchase.installmentsOpen, purchase.installmentsPaid),
                 confirmLabel = app.getString(R.string.cartoes_delete_confirm),
-            ) { delete(purchase, R.string.cartoes_delete_failed) }
+            ) { delete(purchase, R.string.cartoes_delete_failed, R.string.cartoes_deleted, R.string.cartoes_restored) }
         }
     }
 
-    private fun delete(purchase: InvoicePurchaseDto, failure: Int) {
+    private fun delete(purchase: InvoicePurchaseDto, failure: Int, deleted: Int, restored: Int) {
         actionError = ""
         graph.appScope.launch {
-            val error = writeErrorOf(app, repo.deletePurchase(purchase.id), failure)
+            val result = repo.deletePurchaseUndoable(purchase.id)
+            val error = writeErrorOf(app, result, failure)
             if (error == null) {
-                changed(null)
-            } else if (cleared) {
-                Toast.makeText(app, error, Toast.LENGTH_LONG).show()
+                // Com o undo_id do servidor, o toast leva "Desfazer" (UndoLogic).
+                changedWith(UndoLogic.deletedNotice(result, app.getString(deleted), app.getString(restored)))
             } else {
-                actionError = error
+                failed(error)
             }
         }
     }
 
+    /** "Desfazer" no toast: o servidor devolve a compra (as parcelas) e as faturas se releem. */
+    fun undoDelete(notice: LancNotice) {
+        val undoId = notice.undoId ?: return
+        actionError = ""
+        graph.appScope.launch {
+            val error = writeErrorOf(app, repo.restoreDeleted(undoId), R.string.lanc_undo_failed)
+            if (error == null) changed(notice.restoredMessage.ifEmpty { null }) else failed(error)
+        }
+    }
+
+    private fun failed(error: String) {
+        if (cleared) Toast.makeText(app, error, Toast.LENGTH_LONG).show() else actionError = error
+    }
+
     fun openAttachments(purchase: InvoicePurchaseDto) {
-        val amount = if (purchase.installmentTotal > 1) "${purchase.installmentTotal}x de ${formatCurrency(purchase.amount)}" else formatCurrency(purchase.amount)
+        val money = PrivacyText.money(purchase.amount, hidden)
+        val amount = if (purchase.installmentTotal > 1) "${purchase.installmentTotal}x de $money" else money
         attachments.open(
             AttachmentOwner.purchase(purchase.id),
             listOf(purchase.description.orEmpty(), formatDateBR(purchase.purchaseDate), amount).joinToString(" · "),
@@ -475,14 +509,16 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
     fun openDebitAttachments(purchase: DebitPurchaseDto) {
         attachments.open(
             AttachmentOwner.transaction(purchase.id),
-            listOf(purchase.description.orEmpty(), formatDateBR(purchase.date), formatCurrency(purchase.amount)).joinToString(" · "),
+            listOf(purchase.description.orEmpty(), formatDateBR(purchase.date), PrivacyText.money(purchase.amount, hidden)).joinToString(" · "),
         )
     }
 
-    private fun changed(message: String?) {
+    private fun changed(message: String?) = changedWith(message?.let { LancNotice(it) })
+
+    private fun changedWith(notice: LancNotice?) {
         ShellEvents.emitDataChanged()
-        if (message != null) {
-            if (cleared) Toast.makeText(app, message, Toast.LENGTH_SHORT).show() else _notices.tryEmit(message)
+        if (notice != null) {
+            if (cleared) Toast.makeText(app, notice.message, Toast.LENGTH_SHORT).show() else _notices.tryEmit(notice)
         }
         if (!cleared) refreshAll()
     }

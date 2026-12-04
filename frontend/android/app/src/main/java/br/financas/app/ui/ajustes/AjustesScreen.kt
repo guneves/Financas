@@ -90,6 +90,8 @@ import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.theme.LocalPalette
 
@@ -244,8 +246,10 @@ private fun LazyListScope.contas(viewModel: AjustesViewModel, onOpenLink: (Strin
                     countText(active.size, R.string.ajustes_accounts_badge_one, R.string.ajustes_accounts_badge),
                 )
                 HorizontalDivider(color = palette["zinc-100"])
+                LoadAlerts(viewModel.accounts, stringResource(R.string.lanc_dismiss), modifier = Modifier.padding(16.dp))
                 when {
                     viewModel.accounts.value == null && !viewModel.accounts.loaded -> ListSkeleton(rows = 3, modifier = Modifier.padding(16.dp))
+                    viewModel.accounts.failedEmpty -> LoadFailedState(viewModel.accounts, viewModel::refreshAll, Modifier.padding(16.dp))
                     active.isEmpty() -> EmptyState(stringResource(R.string.ajustes_no_accounts_title), stringResource(R.string.ajustes_no_accounts_message), Modifier.padding(16.dp))
                     else -> active.forEachIndexed { index, account ->
                         if (index > 0) HorizontalDivider(color = palette["zinc-100"])
@@ -400,8 +404,10 @@ private fun LazyListScope.cartoes(viewModel: AjustesViewModel, onOpenLink: (Stri
                     countText(cards.size, R.string.ajustes_cards_badge_one, R.string.ajustes_cards_badge),
                 )
                 HorizontalDivider(color = palette["zinc-100"])
+                LoadAlerts(viewModel.cards, stringResource(R.string.lanc_dismiss), modifier = Modifier.padding(16.dp))
                 when {
                     viewModel.cards.value == null && !viewModel.cards.loaded -> ListSkeleton(rows = 3, modifier = Modifier.padding(16.dp))
+                    viewModel.cards.failedEmpty -> LoadFailedState(viewModel.cards, viewModel::refreshAll, Modifier.padding(16.dp))
                     cards.isEmpty() -> EmptyState(stringResource(R.string.ajustes_no_cards_title), stringResource(R.string.ajustes_no_cards_message), Modifier.padding(16.dp))
                     else -> cards.forEachIndexed { index, card ->
                         if (index > 0) HorizontalDivider(color = palette["zinc-100"])
@@ -557,8 +563,10 @@ private fun LazyListScope.categorias(viewModel: AjustesViewModel) {
                     AppButton(stringResource(R.string.orc_save), viewModel::createCategory, Modifier.fillMaxWidth(), loading = viewModel.busy, enabled = form.name.isNotBlank())
                 }
                 HorizontalDivider(color = palette["zinc-100"])
+                LoadAlerts(viewModel.categories, stringResource(R.string.lanc_dismiss), modifier = Modifier.padding(16.dp))
                 when {
                     viewModel.categories.value == null && !viewModel.categories.loaded -> ListSkeleton(rows = 5, modifier = Modifier.padding(16.dp))
+                    viewModel.categories.failedEmpty -> LoadFailedState(viewModel.categories, viewModel::refreshAll, Modifier.padding(16.dp))
                     all.isEmpty() -> EmptyState(stringResource(R.string.ajustes_no_categories_title), stringResource(R.string.ajustes_no_categories_message), Modifier.padding(16.dp))
                     // Despesas e Receitas separadas, cada uma em ordem alfabetica (o tipo deixa de
                     // ser o subtitulo de cada linha).
@@ -651,10 +659,10 @@ private fun OpenFinanceSection(viewModel: AjustesViewModel) {
             SectionHeader(stringResource(R.string.ajustes_open_finance), stringResource(R.string.ajustes_open_finance_description))
             HorizontalDivider(color = palette["zinc-100"])
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AlertMessage(load.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
-                if (load.offline) Text(load.offlineText, fontSize = 13.sp, color = palette.muted)
+                LoadAlerts(load, stringResource(R.string.lanc_dismiss))
                 when {
                     data == null && !load.loaded -> ListSkeleton(rows = 2)
+                    load.failedEmpty -> LoadFailedState(load, viewModel::refreshAll)
                     data != null && !data.configured -> AlertMessage(stringResource(R.string.ajustes_open_finance_off), AlertTone.INFO, stringResource(R.string.lanc_dismiss))
                     data != null && data.items.isEmpty() -> EmptyState(stringResource(R.string.ajustes_open_finance_empty))
                 }
@@ -680,10 +688,10 @@ private fun AutomaticoSection(viewModel: AjustesViewModel) {
             SectionHeader(stringResource(R.string.ajustes_automatico), stringResource(R.string.ajustes_automatico_description))
             HorizontalDivider(color = palette["zinc-100"])
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AlertMessage(load.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
-                if (load.offline) Text(load.offlineText, fontSize = 13.sp, color = palette.muted)
+                LoadAlerts(load, stringResource(R.string.lanc_dismiss))
                 when {
                     load.value == null && !load.loaded -> ListSkeleton(rows = 3)
+                    load.failedEmpty -> LoadFailedState(load, viewModel::refreshAll)
                     items.isEmpty() -> EmptyState(
                         stringResource(R.string.ajustes_automatico_empty_title),
                         stringResource(R.string.ajustes_automatico_empty),

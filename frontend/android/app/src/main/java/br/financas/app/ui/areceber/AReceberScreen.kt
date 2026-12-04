@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.localDateOfTimestamp
 import br.financas.app.data.IncomeChoiceDto
@@ -47,10 +46,13 @@ import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.LancamentosTab
 import br.financas.app.ui.lancamentos.LancamentosTopBar
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -91,21 +93,22 @@ fun AReceberScreen(
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.list.offline) AlertMessage(viewModel.list.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.list.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.list, dismiss)
                 AlertMessage(viewModel.actionError, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissActionError)
             }
         }
         val items = viewModel.list.value
         if (items == null || !viewModel.list.loaded && items.isEmpty()) {
             if (!viewModel.list.loaded) item(key = "loading") { Panel { ListSkeleton(rows = 4, modifier = Modifier.padding(16.dp)) } }
+            else if (viewModel.list.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.list, viewModel::refreshAll) }
             return@PlanejarScaffold
         }
         val view = viewModel.view
+        val hidden = viewModel.hidden
         view.summary?.let { summary ->
             item(key = "summary") {
                 SummaryPanel(
-                    lead = SummaryValue(stringResource(R.string.areceber_pending_total), formatCurrency(summary.total)),
+                    lead = SummaryValue(stringResource(R.string.areceber_pending_total), PrivacyText.money(summary.total, hidden)),
                     figures = listOf(
                         SummaryValue(stringResource(R.string.areceber_people), summary.people.toString()),
                         SummaryValue(stringResource(R.string.areceber_items), summary.items.toString()),
@@ -130,6 +133,7 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
     val busy = viewModel.savingKey.isNotEmpty()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !busy })
     val editing = items.any { !it.settledAt.isNullOrEmpty() }
+    val hidden = viewModel.hidden
     AppSheet(
         title = stringResource(if (editing) R.string.areceber_change_title else R.string.areceber_pay_title),
         sheetState = sheetState,
@@ -151,7 +155,7 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(R.string.areceber_pay_description, items.first().person.orEmpty(), formatCurrency(Receivables.payingTotal(items))),
+                stringResource(R.string.areceber_pay_description, items.first().person.orEmpty(), PrivacyText.money(Receivables.payingTotal(items), hidden)),
                 fontSize = 14.sp,
                 color = palette["zinc-600"],
             )
@@ -159,7 +163,7 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
             if (choices == null) {
                 ListSkeleton(rows = 3)
             } else {
-                choices.forEach { income -> IncomeOption(income, viewModel.choice == income.id) { viewModel.choose(income.id) } }
+                choices.forEach { income -> IncomeOption(income, viewModel.choice == income.id, hidden) { viewModel.choose(income.id) } }
                 ChoiceRow(
                     title = stringResource(R.string.areceber_pay_none),
                     detail = stringResource(R.string.areceber_pay_none_detail),
@@ -172,14 +176,14 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
 }
 
 @Composable
-private fun IncomeOption(income: IncomeChoiceDto, selected: Boolean, onClick: () -> Unit) {
+private fun IncomeOption(income: IncomeChoiceDto, selected: Boolean, hidden: Boolean, onClick: () -> Unit) {
     val amount = income.amount
     val room = income.room
     val detail = buildString {
         append(formatDateBR(income.date))
-        if (amount != null && room != null && room < amount) append(stringResource(R.string.areceber_pay_free, formatCurrency(room)))
+        if (amount != null && room != null && room < amount) append(stringResource(R.string.areceber_pay_free, PrivacyText.money(room, hidden)))
     }
-    ChoiceRow(income.description.orEmpty(), detail, formatCurrency(amount), selected, onClick)
+    ChoiceRow(income.description.orEmpty(), detail, PrivacyText.money(amount, hidden), selected, onClick)
 }
 
 @Composable
@@ -208,12 +212,13 @@ private fun ChoiceRow(title: String, detail: String, amount: String?, selected: 
 @Composable
 private fun PersonPanel(group: Receivables.PersonGroup, viewModel: AReceberViewModel) {
     val palette = LocalPalette.current
+    val hidden = viewModel.hidden
     Panel {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (group.open.isNotEmpty()) "${group.person} · ${formatCurrency(group.openTotal)}" else group.person,
+                        if (group.open.isNotEmpty()) "${group.person} · ${PrivacyText.money(group.openTotal, hidden)}" else group.person,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = palette.text,
@@ -248,6 +253,7 @@ private fun ItemRow(item: ReceivableDto, viewModel: AReceberViewModel) {
     val palette = LocalPalette.current
     val settled = !item.settledAt.isNullOrEmpty()
     val key = "item:${item.id}"
+    val hidden = viewModel.hidden
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -269,9 +275,9 @@ private fun ItemRow(item: ReceivableDto, viewModel: AReceberViewModel) {
             val detail = buildString {
                 append(formatDateBR(item.date))
                 if (!item.cardName.isNullOrEmpty()) append(" · ${item.cardName}")
-                if (item.shareMode == "SPLIT") append(stringResource(R.string.areceber_split_total, formatCurrency(item.amount)))
+                if (item.shareMode == "SPLIT") append(stringResource(R.string.areceber_split_total, PrivacyText.money(item.amount, hidden)))
                 if (settled) append(stringResource(R.string.areceber_paid_on, formatDateBR(localDateOfTimestamp(item.settledAt))))
-                item.paidBy?.let { append(stringResource(R.string.areceber_paid_with, it.description.orEmpty(), formatCurrency(it.amount))) }
+                item.paidBy?.let { append(stringResource(R.string.areceber_paid_with, it.description.orEmpty(), PrivacyText.money(it.amount, hidden))) }
             }
             Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (settled) Text(stringResource(R.string.areceber_change), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette["emerald-700"])
@@ -280,7 +286,7 @@ private fun ItemRow(item: ReceivableDto, viewModel: AReceberViewModel) {
         // lado deixavam a descricao e o detalhe (data, cartao, "dividida, total") com poucas letras.
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                formatCurrency(item.othersAmount),
+                PrivacyText.money(item.othersAmount, hidden),
                 fontWeight = FontWeight.SemiBold,
                 color = if (settled) palette["zinc-400"] else palette.text,
                 textDecoration = if (settled) TextDecoration.LineThrough else null,

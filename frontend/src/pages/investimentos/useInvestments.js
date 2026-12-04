@@ -61,6 +61,16 @@ export default function useInvestments() {
   // Depois de gravar: tudo que estava em cache busca de novo.
   const refreshAll = () => invalidateServerData()
 
+  // Uma leitura falhou e nao veio nada: o aviso oferece "Tentar de novo", que
+  // busca de novo so o que falhou (a query volta a `pending`, o esqueleto).
+  const portfolioFailed = portfolioQuery.isError && !portfolioQuery.data
+  const movementsFailed = movementsQuery.isError && !movementsQuery.data
+  const retry = () => {
+    setDataError('')
+    if (portfolioFailed) portfolioQuery.refetch()
+    if (movementsFailed) movementsQuery.refetch()
+  }
+
   const handleUpdateStockPrices = async (silent = false, investmentId = null, asset = null) => {
     setIsUpdatingPrices(true)
     const scopedAssetId = asset ? String(asset.asset_id || asset.id) : ''
@@ -97,6 +107,9 @@ export default function useInvestments() {
     movements,
     dataError,
     setDataError,
+    portfolioFailed,
+    movementsFailed,
+    retry,
     refreshAll,
     handleUpdateStockPrices,
     isUpdatingPrices,

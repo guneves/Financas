@@ -45,6 +45,8 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -93,14 +95,13 @@ fun RentabilidadeScreen(viewModel: RentabilidadeViewModel, onBack: () -> Unit, o
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.returns.offline) AlertMessage(viewModel.returns.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.returns.error, AlertTone.WARNING, dismiss)
+                LoadAlerts(viewModel.returns, dismiss, AlertTone.WARNING)
             }
         }
         val empty = data != null && data.twrPercent == null && data.assets.isEmpty()
         when {
             data == null && !viewModel.returns.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 5, modifier = Modifier.padding(16.dp)) } }
-            data == null -> Unit
+            data == null -> if (viewModel.returns.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.returns, viewModel::refreshAll) }
             empty -> item(key = "empty") {
                 EmptyState(
                     if (classLabel != null) stringResource(R.string.inv_rent_empty_class_title, classLabel) else stringResource(R.string.inv_rent_empty_title),

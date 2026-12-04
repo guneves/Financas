@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Check, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { monthlyPlanApi } from '../lib/dataApi'
 import { formatCurrency, monthLabel } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import {
   FLAG_TONES,
   flagText,
@@ -27,13 +28,14 @@ import { BudgetProgressBar } from './BudgetProgress'
 // Uma linha da renda: Investir, Gastar ou Sem destino. % e R$ a esquerda, o
 // realizado a direita; a barra e o rodape so quando ha o que medir.
 function PlanLevel({ label, percent, amount, realized, progress, status, children }) {
+  const money = usePrivateFormatter(formatCurrency)
   return (
     <div className="px-5 py-4 sm:px-6">
       <div className="flex items-baseline justify-between gap-3">
         <p className="min-w-0 font-semibold text-zinc-900">
           {label} <span className="tabular font-normal text-zinc-600">· {formatPlanPercent(percent)}</span>
         </p>
-        <p className="tabular whitespace-nowrap text-base font-bold text-zinc-950">{formatCurrency(amount)}</p>
+        <p className="tabular whitespace-nowrap text-base font-bold text-zinc-950">{money(amount)}</p>
       </div>
       {realized ? <p className="mt-0.5 text-sm text-zinc-600">{realized}</p> : null}
       {progress !== undefined ? <BudgetProgressBar percent={progress} status={status} className="mt-2.5 h-2.5" /> : null}
@@ -46,6 +48,7 @@ function PlanLevel({ label, percent, amount, realized, progress, status, childre
 // Investir, Gastar e Sem destino, com o realizado de cada um e os alertas do
 // plano. Todo numero vem de GET /api/monthly-plan (services/monthly_plan.py).
 export default function MonthlyPlanPanel({ data, onEdit }) {
+  const money = usePrivateFormatter(formatCurrency)
   const plan = data.plan
   const actual = data.actual || {}
   const progress = data.progress || {}
@@ -66,7 +69,7 @@ export default function MonthlyPlanPanel({ data, onEdit }) {
       {/* Fora do PanelHeader: a descricao dele some no celular, e esta linha e o ponto do painel. */}
       <div className="border-b border-zinc-100 px-5 py-3 sm:px-6">
         <p className="tabular text-sm font-semibold text-zinc-900">
-          {incomeReceivedText(data.income?.received, data.income?.planned)}
+          {incomeReceivedText(data.income?.received, data.income?.planned, money)}
         </p>
         {plan.inherited ? (
           <p className="mt-0.5 text-sm text-zinc-500">
@@ -80,13 +83,13 @@ export default function MonthlyPlanPanel({ data, onEdit }) {
           label="Investir"
           percent={data.invest.percent}
           amount={data.invest.amount}
-          realized={`${formatCurrency(actual.invested)} investidos até agora`}
+          realized={`${money(actual.invested)} investidos até agora`}
           progress={progress.invest_percent ?? 0}
           status="OK"
         >
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
             <p className="text-sm text-zinc-600">
-              {investRemaining > 0 ? `Falta investir ${formatCurrency(investRemaining)}` : 'Aporte do mês feito'}
+              {investRemaining > 0 ? `Falta investir ${money(investRemaining)}` : 'Aporte do mês feito'}
             </p>
             {Number(data.invest.amount) > 0 ? (
               <Link
@@ -104,7 +107,7 @@ export default function MonthlyPlanPanel({ data, onEdit }) {
           label="Gastar"
           percent={data.spend.percent}
           amount={data.spend.amount}
-          realized={`${formatCurrency(actual.spent)} gastos até agora`}
+          realized={`${money(actual.spent)} gastos até agora`}
           progress={progress.spend_percent ?? (actual.spent > 0 ? 100 : 0)}
           status={spendStatus(flags)}
         />
@@ -120,7 +123,7 @@ export default function MonthlyPlanPanel({ data, onEdit }) {
             <li key={`${flag.code}-${flag.goal_id || ''}`}>
               <AlertMessage
                 tone={FLAG_TONES[flag.tone]}
-                message={flagText(flag)}
+                message={flagText(flag, money)}
                 onDismiss={() => dismissPlanFlag(planFlagKey(flag, data.month))}
                 dismissLabel="Dispensar"
                 className="animate-none"
@@ -159,6 +162,7 @@ const formFromPlan = (plan) => {
 // O mesmo sheet cria o plano, edita e, num plano antigo sem renda, pede a renda
 // para converte-lo. Abre com o foco na renda.
 export function MonthlyPlanSheet({ open, onClose, month, plan }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [form, setForm] = useState(() => formFromPlan(plan))
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -226,7 +230,7 @@ export function MonthlyPlanSheet({ open, onClose, month, plan }) {
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value })
   const setPercent = (key) => (value) => setForm((current) => ({ ...current, [key]: value }))
   const amountOf = (amount) => (
-    <span className="text-sm font-semibold text-zinc-600">{amount === null ? 'R$ —' : formatCurrency(amount)}</span>
+    <span className="text-sm font-semibold text-zinc-600">{amount === null ? 'R$ —' : money(amount)}</span>
   )
 
   return (
@@ -251,7 +255,7 @@ export function MonthlyPlanSheet({ open, onClose, month, plan }) {
           <AlertMessage tone="warning" className="animate-none">
             <p className="font-semibold">Informe a renda para converter o plano em porcentagens.</p>
             <p className="mt-0.5 font-normal">
-              O plano antigo era investir {formatCurrency(plan.legacy?.invest_amount)} e gastar {formatCurrency(plan.legacy?.spend_amount)}.
+              O plano antigo era investir {money(plan.legacy?.invest_amount)} e gastar {money(plan.legacy?.spend_amount)}.
               Com os % em branco, eles viram a parte da renda que esses valores representam.
             </p>
           </AlertMessage>
@@ -294,7 +298,7 @@ export function MonthlyPlanSheet({ open, onClose, month, plan }) {
           className={cx('tabular rounded-2xl bg-zinc-50 px-4 py-3 text-sm', totals.over ? 'font-semibold text-rose-600' : 'text-zinc-700')}
           aria-live="polite"
         >
-          {livePlanText(totals)}
+          {livePlanText(totals, money)}
         </p>
         {totals.blocked && totals.blocked !== formError ? (
           <p className="text-sm text-zinc-600">{totals.blocked}</p>

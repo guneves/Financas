@@ -22,6 +22,7 @@ import br.financas.app.rules.AttentionRules
 import br.financas.app.rules.HomeRules
 import br.financas.app.rules.OutboxItems
 import br.financas.app.rules.PendingItem
+import br.financas.app.ui.components.TextLogic
 import br.financas.app.ui.nav.ShellEvents
 import br.financas.app.ui.theme.ShellPrefs
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +103,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     var refreshing by mutableStateOf(false)
+        private set
+
+    /** /api/home falhou sem nada na tela nem no disco: o Inicio oferece "Tentar de novo" no lugar dos R$ 0,00. */
+    var failedEmpty by mutableStateOf(false)
         private set
 
     var sessionExpired by mutableStateOf(false)
@@ -185,12 +190,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         homeJob = viewModelScope.launch {
             repo.home().collect { load ->
                 when (load) {
-                    is Load.Cached -> if (home == null) {
+                    is Load.Cached -> if (home == null || failedEmpty) {
                         home = load.value
                         cachedAt = load.storedAt
+                        failedEmpty = false
                     }
                     is Load.Fresh -> {
                         home = load.value
+                        failedEmpty = false
                         cachedAt = null
                         offline = false
                         sessionExpired = false
@@ -205,7 +212,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun homeFailed(load: Load.Failed<HomeDto>) {
         val hadData = home != null
         // Sem nada na tela nem no disco: o Inicio vazio (R$ 0,00) com a caixa de erro, como a web.
-        if (!hadData && load.cached == null) home = HomeDto()
+        if (!hadData && load.cached == null) {
+            home = HomeDto()
+            failedEmpty = true
+        }
         when (val cause = load.error) {
             is ApiException.Network, is ApiException.BadResponse -> {
                 offline = true
@@ -322,7 +332,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = repo.runRecurring()) {
                 is InboxWrite.Done -> {
                     val created = result.value.created
-                    notice(HomeNotice(HomeRules.recurringNotice(created), info = created <= 0))
+                    val text = if (created > 0) {
+                        app.getString(TextLogic.pickPlural(created, R.string.home_recurring_created_one, R.string.home_recurring_created_other), created)
+                    } else {
+                        app.getString(R.string.home_recurring_none)
+                    }
+                    notice(HomeNotice(text, info = created <= 0))
                     val blocked = HomeRules.blockedRecurringMessage(result.value.blocked.map { it.rule })
                     if (blocked.isNotEmpty()) fail(blocked)
                     ShellEvents.emitDataChanged()

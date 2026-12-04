@@ -6,6 +6,7 @@ enviado e so exibido, nunca vira caminho. Fora do zip de backup; o backup
 mantem um espelho da pasta (db.mirror_attachments).
 """
 
+import json
 import os
 import time
 
@@ -144,6 +145,16 @@ def serialize_attachment(row):
     return item
 
 
+def trashed_attachment_names(conn, current_user_id):
+    """stored_name dos comprovantes guardados em deleted_items (060)."""
+    names = set()
+    for row in conn.execute("SELECT payload FROM deleted_items WHERE user_id = ?", (current_user_id,)).fetchall():
+        payload = json.loads(row["payload"])
+        for table in ("transaction_attachments", "cc_expense_attachments"):
+            names.update(item.get("stored_name") for item in payload.get(table) or [] if item.get("stored_name"))
+    return names
+
+
 def prune_orphan_attachment_files(min_age_seconds=600):
     """Remove do disco o comprovante cuja linha ja nao existe.
 
@@ -172,6 +183,8 @@ def prune_orphan_attachment_files(min_age_seconds=600):
                     (user_dir, user_dir),
                 ).fetchall()
             }
+            # Os da lixeira do Desfazer (060) ainda podem voltar: trash.purge_expired os apaga.
+            known.update(trashed_attachment_names(conn, user_dir))
             for filename in os.listdir(full_dir):
                 path = os.path.join(full_dir, filename)
                 if filename in known or not os.path.isfile(path):

@@ -23,6 +23,7 @@ import {
 } from '../../components/ui'
 import { getClassLabel } from './helpers'
 import SectorAllocation from './SectorAllocation'
+import { countText } from '../../lib/plural'
 
 const CLASS_ORDER = ['STOCKS', 'REIT', 'FIXED_INCOME', 'OTHER']
 // Desvio que pede atencao (pontos percentuais). Abaixo disso, "no plano".
@@ -254,7 +255,10 @@ export default function Alocacao() {
         actions={<Button type="button" icon={Target} onClick={() => setEditing(true)} disabled={!data}>Definir metas</Button>}
       />
 
-      <AlertMessage message={queryErrorMessage(query, 'Não foi possível calcular a alocação.')} />
+      <AlertMessage
+        message={queryErrorMessage(query, 'Não foi possível calcular a alocação.')}
+        onRetry={query.isError && !query.data ? () => query.refetch() : undefined}
+      />
 
       {query.isPending ? (
         <Panel><ListSkeleton rows={4} /></Panel>
@@ -288,7 +292,7 @@ export default function Alocacao() {
                 {hasContribution ? (
                   <div className="flex flex-wrap gap-2 pb-6">
                     {data.classes.filter((item) => item.suggested > 0).map((item) => (
-                      <Badge key={item.asset_class} tone="info">{getClassLabel(item.asset_class)}: {formatCurrency(item.suggested)}</Badge>
+                      <Badge key={item.asset_class} tone="info">{getClassLabel(item.asset_class)}: {privateMoney(item.suggested)}</Badge>
                     ))}
                   </div>
                 ) : null}
@@ -301,7 +305,7 @@ export default function Alocacao() {
               <PanelHeader
                 title="Oportunidades de compra"
                 description="Abaixo da meta dentro da classe e cotados abaixo do seu preço médio: comprar agora aproxima da meta e baixa o médio."
-                actions={<Badge tone="info">{data.opportunities.length} ativo(s)</Badge>}
+                actions={<Badge tone="info">{countText(data.opportunities.length, 'ativo', 'ativos')}</Badge>}
               />
               <ul className="divide-y divide-zinc-100">
                 {data.opportunities.map((item) => (
@@ -356,7 +360,7 @@ export default function Alocacao() {
                         <AllocationBar percent={item.percent} target={item.target_percent} />
                         <span className="text-right text-sm text-zinc-600 sm:w-44 sm:shrink-0">
                           {hasContribution && item.suggested > 0
-                            ? <span className="font-semibold text-sky-700">Aportar {formatCurrency(item.suggested)}</span>
+                            ? <span className="font-semibold text-sky-700">Aportar {privateMoney(item.suggested)}</span>
                             : gapText(item.gap_value, privateMoney)}
                         </span>
                       </div>
@@ -388,7 +392,7 @@ export default function Alocacao() {
                                 <td className="num hidden py-2 pl-3 text-zinc-500 sm:table-cell">{asset.target_percent !== null ? formatPercent(asset.target_percent, 1) : '—'}</td>
                                 <td className="num py-2 pl-3 text-zinc-700">
                                   {hasContribution
-                                    ? (asset.suggested > 0 ? <span className="font-semibold text-sky-700">{formatCurrency(asset.suggested)}</span> : '—')
+                                    ? (asset.suggested > 0 ? <span className="font-semibold text-sky-700">{privateMoney(asset.suggested)}</span> : '—')
                                     : (gapText(asset.gap_value, privateMoney) || '—')}
                                 </td>
                               </tr>

@@ -56,10 +56,11 @@ const NO_CATEGORIES = []
 
 // O R$ do % escolhido, ao lado do controle: "R$ 350,00".
 function AmountPreview({ spendAmount, value, className = '' }) {
+  const money = usePrivateFormatter(formatCurrency)
   const amount = categoryAmountPreview(spendAmount, value)
   return (
     <span className={cx('tabular whitespace-nowrap text-sm font-semibold text-zinc-600', className)} aria-live="polite">
-      {amount === null ? 'R$ —' : formatCurrency(amount)}
+      {amount === null ? 'R$ —' : money(amount)}
     </span>
   )
 }
@@ -111,6 +112,13 @@ export default function Orcamento() {
   const spendAmount = data?.spend?.amount ?? null
   const categories = categoriesQuery.data || NO_CATEGORIES
   const loading = planQuery.isPending || (!data && planQuery.isFetching)
+  // A leitura falhou e nao veio nada: "Tentar de novo" no aviso.
+  const loadFailed = !loading && !data && planQuery.isError
+  const retry = () => {
+    setError('')
+    planQuery.refetch()
+    if (categoriesQuery.isError) categoriesQuery.refetch()
+  }
 
   const loadAll = () => invalidateServerData()
 
@@ -226,9 +234,9 @@ export default function Orcamento() {
         }
       />
 
-      <AlertMessage message={error} onDismiss={() => setError('')} />
+      <AlertMessage message={error} onDismiss={() => setError('')} onRetry={loadFailed ? retry : undefined} />
 
-      {loading ? (
+      {loadFailed ? null : loading ? (
         <div className="space-y-4">
           <Skeleton className="h-32 rounded-[1.75rem]" />
           <Skeleton className="h-64 rounded-[1.75rem]" />
@@ -281,7 +289,7 @@ export default function Orcamento() {
         <Panel>
           <PanelHeader
             title="Categorias do mês"
-            description={`Cada categoria leva um % do Gastar (${formatCurrency(spendAmount)}). O realizado soma os lançamentos em conta, sem transferências, e as compras no cartão, inteiras, no mês da compra; o pagamento da fatura não conta de novo.`}
+            description={`Cada categoria leva um % do Gastar (${privateMoney(spendAmount)}). O realizado soma os lançamentos em conta, sem transferências, e as compras no cartão, inteiras, no mês da compra; o pagamento da fatura não conta de novo.`}
           />
 
           <div className="flex flex-col gap-3 border-b border-zinc-100 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
@@ -377,8 +385,8 @@ export default function Orcamento() {
                       </p>
                       <p className="tabular mt-0.5 text-sm text-zinc-600">
                         {item.needs_income
-                          ? `${item.planned_percent === null ? `antes ${formatCurrency(item.legacy_amount)}` : `${formatPlanPercent(item.planned_percent)} do Gastar`} · falta a renda do plano`
-                          : <>{formatPlanPercent(item.planned_percent)} · <span className="font-semibold text-zinc-900">{formatCurrency(item.planned_amount)}</span></>}
+                          ? `${item.planned_percent === null ? `antes ${privateMoney(item.legacy_amount)}` : `${formatPlanPercent(item.planned_percent)} do Gastar`} · falta a renda do plano`
+                          : <>{formatPlanPercent(item.planned_percent)} · <span className="font-semibold text-zinc-900">{privateMoney(item.planned_amount)}</span></>}
                       </p>
                     </div>
                     <Badge tone={STATUS_TONES[item.status]} className="shrink-0">{STATUS_LABELS[item.status]}</Badge>
@@ -410,13 +418,13 @@ export default function Orcamento() {
                         item.remaining < 0 ? 'text-rose-600' : 'text-zinc-700'
                       )}
                     >
-                      {item.remaining === null ? '—' : formatCurrency(item.remaining)}
+                      {item.remaining === null ? '—' : privateMoney(item.remaining)}
                     </span>
                   </div>
                   <p className="tabular mt-1.5 text-sm text-zinc-600">
-                    {formatCurrency(item.spent)} gastos
-                    {item.available !== null ? ` de ${formatCurrency(item.available)}` : ''}
-                    {item.carryover ? ` (inclui ${formatCurrency(item.carryover)} acumulado)` : ''}
+                    {privateMoney(item.spent)} gastos
+                    {item.available !== null ? ` de ${privateMoney(item.available)}` : ''}
+                    {item.carryover ? ` (inclui ${privateMoney(item.carryover)} acumulado)` : ''}
                   </p>
                   {item.note ? <p className="mt-1 text-sm text-zinc-600">{item.note}</p> : null}
 
@@ -484,7 +492,7 @@ export default function Orcamento() {
             <p className={cx('tabular whitespace-nowrap text-right text-sm', Number(unassigned.percent) < 0 ? 'font-semibold text-rose-600' : 'text-zinc-600')}>
               {formatPlanPercent(unassigned.percent)} ·{' '}
               <span className={cx('font-semibold', Number(unassigned.amount) < 0 ? 'text-rose-600' : 'text-zinc-900')}>
-                {formatCurrency(unassigned.amount)}
+                {privateMoney(unassigned.amount)}
               </span>
             </p>
           </div>

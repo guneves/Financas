@@ -76,6 +76,8 @@ import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -117,8 +119,7 @@ fun PosicaoScreen(viewModel: PosicaoViewModel, onBack: () -> Unit, onTab: (Inves
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.portfolio.offline) AlertMessage(viewModel.portfolio.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.portfolio.error, AlertTone.WARNING, dismiss)
+                LoadAlerts(viewModel.portfolio, dismiss, AlertTone.WARNING)
                 AlertMessage(viewModel.dataError, AlertTone.WARNING, dismiss, onDismiss = viewModel::dismissError)
                 viewModel.quoteResult?.let { QuoteResultPanel(it, viewModel::closeQuoteResult) }
             }
@@ -149,12 +150,10 @@ fun PosicaoScreen(viewModel: PosicaoViewModel, onBack: () -> Unit, onTab: (Inves
         val inTab = assets.filter { PortfolioView.inTab(PosicaoViewModel.positionOf(it), tab) }
         when {
             data == null && !viewModel.portfolio.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 6, modifier = Modifier.padding(16.dp)) } }
-            data == null -> Unit
+            data == null -> if (viewModel.portfolio.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.portfolio, viewModel::refreshAll) }
+            // "Registrar operação" ja esta no topo: o vazio so explica.
             inTab.isEmpty() -> item(key = "empty-$tab") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EmptyState(stringResource(R.string.inv_posicao_empty_title), stringResource(R.string.inv_posicao_empty_message))
-                    AppButton(stringResource(R.string.inv_register_operation), viewModel.launchSheet::openBuy, Modifier.fillMaxWidth())
-                }
+                EmptyState(stringResource(R.string.inv_posicao_empty_title), stringResource(R.string.inv_posicao_empty_message))
             }
             else -> {
                 val groups = PortfolioView.groupAssets(inTab, tab, PosicaoViewModel::positionOf)

@@ -1,0 +1,133 @@
+"""Desfazer a exclusao (060, dono 2026-12-04).
+
+O DELETE de um lancamento (`transactions`) ou de uma compra no cartao
+(`cc_expenses`) guarda antes as linhas que saem, e as dos comprovantes, em
+`deleted_items`. Por `UNDO_SECONDS` o "Desfazer" as devolve com os mesmos ids:
+o que apontava para elas (aviso do celular, decisao automatica, Pluggy) volta a
+valer sem remendo. Depois disso a entrada expira e os arquivos dos comprovantes
+saem do disco.
+
+Os arquivos ficam no disco enquanto a entrada vive; `prune_orphan_attachment_files`
+(services/attachments.py) os conta como conhecidos lendo `deleted_items`.
+"""
+
+import json
+import sqlite3
+import time
+import uuid
+
+from db import get_db
+from services.attachments import remove_attachment_files
+
+# Quanto tempo o "Desfazer" vale (o aviso some antes; a folga cobre a rede lenta).
+UNDO_SECONDS = 600
+
+# Pai antes do filho: o comprovante referencia a linha (ON DELETE CASCADE).
+RESTORE_ORDER = ("transactions", "transaction_attachments", "cc_expenses", "cc_expense_attachments")
+ATTACHMENT_TABLES = ("transaction_attachments", "cc_expense_attachments")
+
+# O relogio do Desfazer; os testes trocam.
+clock = time.time
+
+
+class UndoExpired(LookupError):
+    """Nao ha o que desfazer: a entrada nao existe, e de outro usuario ou expirou."""
+
+
+class UndoConflict(Exception):
+    """A linha ja existe de novo (outra fonte a trouxe de volta)."""
+
+
+def stash(conn, current_user_id, kind, tables):
+    """Guarda as linhas que vao sair: `tables` = {tabela: [linhas sqlite3.Row]}.
+    Chame antes do DELETE, na mesma transacao. Devolve o id do Desfazer."""
+    payload = {}
+    for table, rows in tables.items():
+        if table not in RESTORE_ORDER:
+            raise ValueError(f"Tabela fora do Desfazer: {table}")
+        if rows:
+            payload[table] = [dict(row) for row in rows]
+    undo_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO deleted_items (id, user_id, kind, payload, deleted_at) VALUES (?, ?, ?, ?, ?)",
+        (undo_id, current_user_id, kind, json.dumps(payload, ensure_ascii=False), clock()),
+    )
+    return undo_id
+
+
+def _columns(conn, table):
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def restore(conn, current_user_id, undo_id):
+    """Devolve as linhas guardadas, com os mesmos ids, e apaga a entrada.
+    Levanta UndoExpired (nada a desfazer) ou UndoConflict (a linha ja voltou)."""
+    row = conn.execute(
+        "SELECT kind, payload, deleted_at FROM deleted_items WHERE id = ? AND user_id = ?",
+        (undo_id, current_user_id),
+    ).fetchone()
+    if not row or clock() - row["deleted_at"] > UNDO_SECONDS:
+        raise UndoExpired("Não dá mais para desfazer.")
+    payload = json.loads(row["payload"])
+    restored = {}
+    for table in RESTORE_ORDER:
+        rows = payload.get(table) or []
+        if not rows:
+            continue
+        known = _columns(conn, table)
+        for item in rows:
+            if item.get("user_id") != current_user_id:
+                raise UndoExpired("Não dá mais para desfazer.")
+            exists = conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (item["id"],)).fetchone()
+            if exists:
+                raise UndoConflict("Esse lançamento já voltou por outro caminho.")
+            columns = [name for name in item if name in known]
+            placeholders = ",".join("?" for _ in columns)
+            try:
+                conn.execute(
+                    f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})",
+                    [item[name] for name in columns],
+                )
+            except sqlite3.IntegrityError as exc:  # a chave de origem (source_type/source_id) ja voltou
+                raise UndoConflict("Esse lançamento já voltou por outro caminho.") from exc
+        restored[table] = [item["id"] for item in rows]
+    conn.execute("DELETE FROM deleted_items WHERE id = ? AND user_id = ?", (undo_id, current_user_id))
+    return {"kind": row["kind"], "restored": restored}
+
+
+def _stored_names(payload):
+    names = []
+    for table in ATTACHMENT_TABLES:
+        names.extend(item["stored_name"] for item in payload.get(table) or [] if item.get("stored_name"))
+    return names
+
+
+def purge_expired(conn, current_user_id=None):
+    """Tira as entradas vencidas (de um usuario ou de todos) e devolve
+    {user_id: [stored_name]}: os arquivos a apagar DEPOIS do commit."""
+    cutoff = clock() - UNDO_SECONDS
+    params = [cutoff]
+    sql = "SELECT id, user_id, payload FROM deleted_items WHERE deleted_at < ?"
+    if current_user_id is not None:
+        sql += " AND user_id = ?"
+        params.append(current_user_id)
+    files = {}
+    for row in conn.execute(sql, params).fetchall():
+        names = _stored_names(json.loads(row["payload"]))
+        if names:
+            files.setdefault(row["user_id"], []).extend(names)
+        conn.execute("DELETE FROM deleted_items WHERE id = ?", (row["id"],))
+    return files
+
+
+def purge_all_expired():
+    """No boot: tira as entradas vencidas de todos e apaga os arquivos delas."""
+    with get_db() as conn:
+        files = purge_expired(conn)
+    remove_purged_files(files)
+
+
+def remove_purged_files(files):
+    """Apaga do disco os arquivos que `purge_expired` devolveu (depois do commit)."""
+    for user_id, names in files.items():
+        remove_attachment_files(user_id, names)

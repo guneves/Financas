@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,9 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
-import br.financas.app.core.formatSignedCurrency
 import br.financas.app.core.monthLabel
 import br.financas.app.data.PlanBudgetDto
 import br.financas.app.data.BudgetLineDto
@@ -65,12 +62,15 @@ import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.PercentSlider
+import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.AmountInput
-import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.planejar.BudgetProgressBar
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
@@ -102,19 +102,22 @@ fun OrcamentoScreen(
         item(key = "month") { MonthSwitcher(viewModel) }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.plan.offline) AlertMessage(viewModel.plan.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.plan.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.plan, dismiss)
                 AlertMessage(viewModel.actionError, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissActionError)
             }
         }
         val data = viewModel.data
         val row = viewModel.row
         when {
-            data == null -> if (!viewModel.plan.loaded) item(key = "loading") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Panel { ListSkeleton(rows = 2, modifier = Modifier.padding(16.dp)) }
-                    Panel { ListSkeleton(rows = 4, modifier = Modifier.padding(16.dp)) }
+            data == null -> if (!viewModel.plan.loaded) {
+                item(key = "loading") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Panel { ListSkeleton(rows = 2, modifier = Modifier.padding(16.dp)) }
+                        Panel { ListSkeleton(rows = 4, modifier = Modifier.padding(16.dp)) }
+                    }
                 }
+            } else if (viewModel.plan.failedEmpty) {
+                item(key = "failed") { LoadFailedState(viewModel.plan, viewModel::refreshAll) }
             }
             row == null -> item(key = "empty") {
                 EmptyWithAction(
@@ -188,7 +191,7 @@ private fun EmptyWithAction(title: String, message: String, action: String, onAc
 private fun Summary(data: MonthlyPlanDto, hidden: Boolean) {
     val balance = data.planBalance
     val daily = data.dailyAvailable
-    fun money(value: BigDecimal?) = if (value == null) "—" else moneyOrMasked(value, hidden)
+    fun money(value: BigDecimal?) = if (value == null) "—" else PrivacyText.money(value, hidden)
     SummaryPanel(
         lead = SummaryValue(
             stringResource(R.string.orc_plan_balance),
@@ -213,6 +216,7 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
     val row = data.plan ?: return
     val actual = data.actual
     val progress = data.progress
+    val hidden = viewModel.hidden
     Panel {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
@@ -220,7 +224,7 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
                 AppButton(stringResource(R.string.orc_edit_plan), viewModel::openSheet, variant = ButtonVariant.SECONDARY)
             }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(MonthlyPlan.incomeReceivedText(data.income?.received, data.income?.planned), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = palette.text)
+                Text(PrivacyText.maskAmounts(MonthlyPlan.incomeReceivedText(data.income?.received, data.income?.planned), hidden), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = palette.text)
                 if (row.inherited) {
                     Text(
                         stringResource(R.string.orc_plan_from, monthLabel(row.sourceMonth).replaceFirstChar { it.uppercase() }),
@@ -235,13 +239,14 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
                 label = stringResource(R.string.orc_invest),
                 percent = data.invest?.percent,
                 amount = data.invest?.amount,
-                realized = stringResource(R.string.orc_invested_so_far, formatCurrency(actual?.invested)),
+                hidden = hidden,
+                realized = stringResource(R.string.orc_invested_so_far, PrivacyText.money(actual?.invested, hidden)),
                 progress = progress?.investPercent ?: BigDecimal.ZERO,
                 status = BudgetStatus.OK,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (investRemaining.signum() > 0) stringResource(R.string.orc_invest_remaining, formatCurrency(investRemaining)) else stringResource(R.string.orc_invest_done),
+                        if (investRemaining.signum() > 0) stringResource(R.string.orc_invest_remaining, PrivacyText.money(investRemaining, hidden)) else stringResource(R.string.orc_invest_done),
                         fontSize = 14.sp,
                         color = palette["zinc-600"],
                         modifier = Modifier.weight(1f),
@@ -263,13 +268,14 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
                 label = stringResource(R.string.orc_spend),
                 percent = data.spend?.percent,
                 amount = data.spend?.amount,
-                realized = stringResource(R.string.orc_spent_so_far, formatCurrency(actual?.spent)),
+                hidden = hidden,
+                realized = stringResource(R.string.orc_spent_so_far, PrivacyText.money(actual?.spent, hidden)),
                 progress = progress?.spendPercent ?: if (spent.signum() > 0) BigDecimal(100) else BigDecimal.ZERO,
                 status = MonthlyPlan.spendStatus(viewModel.sortedFlags),
             )
             if ((data.unallocated?.percent?.signum() ?: 0) > 0) {
                 HorizontalDivider(color = palette["zinc-100"])
-                PlanLevel(stringResource(R.string.orc_unallocated), data.unallocated?.percent, data.unallocated?.amount, null, null, BudgetStatus.OK)
+                PlanLevel(stringResource(R.string.orc_unallocated), data.unallocated?.percent, data.unallocated?.amount, hidden, null, null, BudgetStatus.OK)
             }
             val flags = viewModel.shownFlags
             if (flags.isNotEmpty()) {
@@ -283,7 +289,7 @@ private fun PlanPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpe
                             FlagTone.SUCCESS -> AlertTone.SUCCESS
                             FlagTone.INFO -> AlertTone.INFO
                         }
-                        AlertMessage(MonthlyPlan.flagText(flag), tone, dismissLabel, onDismiss = { viewModel.dismissFlag(flag) })
+                        AlertMessage(PrivacyText.maskAmounts(MonthlyPlan.flagText(flag), hidden), tone, dismissLabel, onDismiss = { viewModel.dismissFlag(flag) })
                     }
                 }
             }
@@ -298,6 +304,7 @@ private fun PlanLevel(
     label: String,
     percent: BigDecimal?,
     amount: BigDecimal?,
+    hidden: Boolean,
     realized: String?,
     progress: BigDecimal?,
     status: BudgetStatus,
@@ -312,7 +319,7 @@ private fun PlanLevel(
                 color = palette.text,
                 modifier = Modifier.weight(1f),
             )
-            Text(formatCurrency(amount), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.text)
+            Text(PrivacyText.money(amount, hidden), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.text)
         }
         if (realized != null) Text(realized, fontSize = 14.sp, color = palette["zinc-600"])
         if (progress != null) BudgetProgressBar(progress, status, Modifier.padding(top = 6.dp), height = 10)
@@ -324,11 +331,12 @@ private fun PlanLevel(
 private fun CategoriesPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel, onOpenLink: (String) -> Unit) {
     val palette = LocalPalette.current
     val items = viewModel.items
+    val hidden = viewModel.hidden
     Panel {
         Column {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.orc_categories_title), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.text)
-                Text(stringResource(R.string.orc_categories_description, formatCurrency(viewModel.spendAmount)), fontSize = 13.sp, color = palette.muted)
+                Text(stringResource(R.string.orc_categories_description, PrivacyText.money(viewModel.spendAmount, hidden)), fontSize = 13.sp, color = palette.muted)
             }
             HorizontalDivider(color = palette["zinc-100"])
             AddCategory(viewModel)
@@ -354,7 +362,7 @@ private fun CategoriesPanel(data: MonthlyPlanDto, viewModel: OrcamentoViewModel,
                 }
                 val negative = (unassigned?.percent?.signum() ?: 0) < 0 || (unassigned?.amount?.signum() ?: 0) < 0
                 Text(
-                    "${MonthlyPlan.formatPlanPercent(unassigned?.percent)} · ${formatCurrency(unassigned?.amount)}",
+                    "${MonthlyPlan.formatPlanPercent(unassigned?.percent)} · ${PrivacyText.money(unassigned?.amount, hidden)}",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (negative) palette.loss else palette.text,
@@ -404,7 +412,7 @@ private fun AddCategory(viewModel: OrcamentoViewModel) {
                     value = form.percent,
                     onChange = { viewModel.changeAdd(form.copy(percent = it)) },
                     room = room,
-                    aside = amountPreview(viewModel.spendAmount, form.percent),
+                    aside = amountPreview(viewModel.spendAmount, form.percent, viewModel.hidden),
                     hint = stringResource(R.string.orc_free_room, MonthlyPlan.formatPlanPercent(room)),
                 )
                 Field(stringResource(R.string.orc_note), hint = stringResource(R.string.orc_optional)) {
@@ -435,8 +443,8 @@ private fun AddCategory(viewModel: OrcamentoViewModel) {
     }
 }
 
-private fun amountPreview(spendAmount: BigDecimal?, percent: BigDecimal?): String =
-    MonthlyPlan.categoryAmountPreview(spendAmount, percent)?.let { formatCurrency(it) } ?: "R$ —"
+private fun amountPreview(spendAmount: BigDecimal?, percent: BigDecimal?, hidden: Boolean): String =
+    MonthlyPlan.categoryAmountPreview(spendAmount, percent)?.let { PrivacyText.money(it, hidden) } ?: "R$ —"
 
 @Composable
 private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
@@ -444,16 +452,17 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
     val status = BudgetStatus.of(item.status)
     val editing = viewModel.editingId == item.id
     val open = item.id in viewModel.openLines
+    val hidden = viewModel.hidden
     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(viewModel.itemLabel(item), fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val detail = if (item.needsIncome) {
-                    val first = if (item.plannedPercent == null) stringResource(R.string.orc_before_amount, formatCurrency(item.legacyAmount))
+                    val first = if (item.plannedPercent == null) stringResource(R.string.orc_before_amount, PrivacyText.money(item.legacyAmount, hidden))
                     else stringResource(R.string.orc_percent_of_spend_value, MonthlyPlan.formatPlanPercent(item.plannedPercent))
                     stringResource(R.string.orc_needs_income_line, first)
                 } else {
-                    "${MonthlyPlan.formatPlanPercent(item.plannedPercent)} · ${formatCurrency(item.plannedAmount)}"
+                    "${MonthlyPlan.formatPlanPercent(item.plannedPercent)} · ${PrivacyText.money(item.plannedAmount, hidden)}"
                 }
                 Text(detail, fontSize = 14.sp, color = palette["zinc-600"])
             }
@@ -472,7 +481,7 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
                 value = viewModel.editValue,
                 onChange = viewModel::changeEdit,
                 room = viewModel.editRoom(item),
-                aside = amountPreview(viewModel.spendAmount, viewModel.editValue),
+                aside = amountPreview(viewModel.spendAmount, viewModel.editValue, hidden),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::cancelEdit, Modifier.weight(1f), ButtonVariant.SECONDARY)
@@ -483,8 +492,8 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
         // So rearruma o que o servidor devolve: gasto de disponivel a esquerda, "Restam" na cor do estado.
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(end = 8.dp)) {
             Text(
-                if (item.available != null) stringResource(R.string.orc_spent_of, formatCurrency(item.spent), formatCurrency(item.available))
-                else stringResource(R.string.orc_spent_value, formatCurrency(item.spent)),
+                if (item.available != null) stringResource(R.string.orc_spent_of, PrivacyText.money(item.spent, hidden), PrivacyText.money(item.available, hidden))
+                else stringResource(R.string.orc_spent_value, PrivacyText.money(item.spent, hidden)),
                 fontSize = 14.sp,
                 color = palette["zinc-600"],
                 modifier = Modifier.weight(1f),
@@ -493,8 +502,8 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
             if (remaining != null) {
                 val over = remaining.signum() < 0 || status == BudgetStatus.OVER
                 Text(
-                    if (remaining.signum() < 0) stringResource(R.string.orc_over_by, formatCurrency(remaining.negate()))
-                    else stringResource(R.string.orc_remaining, formatCurrency(remaining)),
+                    if (remaining.signum() < 0) stringResource(R.string.orc_over_by, PrivacyText.money(remaining.negate(), hidden))
+                    else stringResource(R.string.orc_remaining, PrivacyText.money(remaining, hidden)),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = when {
@@ -506,7 +515,7 @@ private fun BudgetRow(item: PlanBudgetDto, viewModel: OrcamentoViewModel) {
             }
         }
         val carry = item.carryover?.takeIf { it.signum() != 0 }
-        if (carry != null) Text(stringResource(R.string.orc_carryover, formatCurrency(carry)), fontSize = 13.sp, color = palette.muted)
+        if (carry != null) Text(stringResource(R.string.orc_carryover, PrivacyText.money(carry, hidden)), fontSize = 13.sp, color = palette.muted)
         if (!item.note.isNullOrEmpty()) Text(item.note, fontSize = 14.sp, color = palette["zinc-600"])
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -578,6 +587,7 @@ private fun BudgetLinesBlock(item: PlanBudgetDto, viewModel: OrcamentoViewModel)
     val palette = LocalPalette.current
     val load = viewModel.lines[item.id]
     val data = load?.value
+    val hidden = viewModel.hidden
     Column(Modifier.padding(end = 8.dp, bottom = 4.dp)) {
         when {
             data == null && load?.error?.isNotEmpty() == true || data == null && load?.offline == true && load.loaded ->
@@ -591,13 +601,13 @@ private fun BudgetLinesBlock(item: PlanBudgetDto, viewModel: OrcamentoViewModel)
                     Column {
                         data.lines.forEachIndexed { index, line ->
                             if (index > 0) HorizontalDivider(color = palette["zinc-100"])
-                            LineRow(line, item, sign)
+                            LineRow(line, item, sign, hidden)
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                    Text(pluralStringResource(R.plurals.orc_lines_count, data.lines.size, data.lines.size), fontSize = 12.sp, color = palette["zinc-600"], modifier = Modifier.weight(1f))
-                    Text(stringResource(R.string.orc_lines_total, formatCurrency(data.spent)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-600"])
+                    Text(countText(data.lines.size, R.string.orc_lines_count_one, R.string.orc_lines_count_other), fontSize = 12.sp, color = palette["zinc-600"], modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.orc_lines_total, PrivacyText.money(data.spent, hidden)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-600"])
                 }
             }
         }
@@ -605,7 +615,7 @@ private fun BudgetLinesBlock(item: PlanBudgetDto, viewModel: OrcamentoViewModel)
 }
 
 @Composable
-private fun LineRow(line: BudgetLineDto, item: PlanBudgetDto, sign: Int) {
+private fun LineRow(line: BudgetLineDto, item: PlanBudgetDto, sign: Int, hidden: Boolean) {
     val palette = LocalPalette.current
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -621,11 +631,11 @@ private fun LineRow(line: BudgetLineDto, item: PlanBudgetDto, sign: Int) {
                 parts += line.accountName
             }
             if (line.subcategory && line.category != item.categoryName) parts += line.category.orEmpty()
-            if (line.shared) parts += stringResource(R.string.orc_your_part_of, formatCurrency(line.totalAmount))
+            if (line.shared) parts += stringResource(R.string.orc_your_part_of, PrivacyText.money(line.totalAmount, hidden))
             Text(parts.joinToString(" · "), fontSize = 12.sp, color = palette["zinc-600"])
         }
         val amount = line.amount ?: BigDecimal.ZERO
-        Text(formatSignedCurrency(amount, amount.signum() * sign), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-800"])
+        Text(PrivacyText.signed(amount, hidden, amount.signum() * sign), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-800"])
     }
 }
 
@@ -641,6 +651,8 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
     val totals = viewModel.totals(form)
     val needsIncome = viewModel.needsIncome
     val ownPlan = viewModel.row?.let { !it.inherited } == true
+    // O que se digita (renda, %) fica a vista; os valores calculados a partir dele seguem o modo privado.
+    val hidden = viewModel.hidden
     AppSheet(
         title = stringResource(R.string.orc_sheet_title),
         sheetState = sheetState,
@@ -667,7 +679,7 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
             if (needsIncome) {
                 val legacy = viewModel.row?.legacy
                 AlertMessage(
-                    stringResource(R.string.orc_sheet_legacy, formatCurrency(legacy?.investAmount), formatCurrency(legacy?.spendAmount)),
+                    stringResource(R.string.orc_sheet_legacy, PrivacyText.money(legacy?.investAmount, hidden), PrivacyText.money(legacy?.spendAmount, hidden)),
                     AlertTone.WARNING,
                     stringResource(R.string.lanc_dismiss),
                 )
@@ -682,7 +694,7 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
                 value = form.invest,
                 onChange = { viewModel.changeSheet(form.copy(invest = it)) },
                 room = MonthlyPlan.percentRoom(form.spend),
-                aside = totals.investAmount?.let { formatCurrency(it) } ?: "R$ —",
+                aside = totals.investAmount?.let { PrivacyText.money(it, hidden) } ?: "R$ —",
                 hint = if (needsIncome && form.invest == null) blankHint else null,
             )
             PercentSlider(
@@ -690,7 +702,7 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
                 value = form.spend,
                 onChange = { viewModel.changeSheet(form.copy(spend = it)) },
                 room = MonthlyPlan.percentRoom(form.invest),
-                aside = totals.spendAmount?.let { formatCurrency(it) } ?: "R$ —",
+                aside = totals.spendAmount?.let { PrivacyText.money(it, hidden) } ?: "R$ —",
                 hint = if (needsIncome && form.spend == null) blankHint else null,
             )
             if (needsIncome && (form.invest != null || form.spend != null)) {
@@ -698,7 +710,7 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
             }
             Surface(shape = RoundedCornerShape(16.dp), color = palette.background) {
                 Text(
-                    MonthlyPlan.livePlanText(totals),
+                    PrivacyText.maskAmounts(MonthlyPlan.livePlanText(totals), hidden),
                     fontSize = 14.sp,
                     fontWeight = if (totals.over) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (totals.over) palette.loss else palette["zinc-700"],

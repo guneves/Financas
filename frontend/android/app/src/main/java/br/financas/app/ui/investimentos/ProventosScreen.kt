@@ -56,6 +56,8 @@ import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -95,8 +97,7 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.proceeds.offline) AlertMessage(viewModel.proceeds.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.proceeds.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.proceeds, dismiss)
                 AlertMessage(viewModel.error, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissError)
                 if (viewModel.queued > 0) AlertMessage(InvestCounts.proceedsQueued(viewModel.queued), AlertTone.INFO, dismiss)
             }
@@ -128,7 +129,7 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
         }
         when {
             proceeds == null && !viewModel.proceeds.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 5, modifier = Modifier.padding(16.dp)) } }
-            proceeds == null -> Unit
+            proceeds == null -> if (viewModel.proceeds.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.proceeds, viewModel::refreshAll) }
             proceeds.isEmpty() -> item(key = "empty") { EmptyState(stringResource(R.string.inv_proceeds_empty_title), stringResource(R.string.inv_proceeds_empty_message)) }
             else -> proceeds.forEach { item -> item(key = "p-${item.id}") { ProceedCard(item, viewModel) } }
         }

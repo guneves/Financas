@@ -39,6 +39,7 @@ from routes import (
     transactions as transaction_routes,
 )
 from services.attachments import prune_orphan_attachment_files
+from services.trash import purge_all_expired
 
 app = Flask(__name__)
 # Sem CORS: a tela e a API sao uma origem so (o build servido aqui, o Vite
@@ -76,6 +77,8 @@ app.after_request(lambda response: compress_response(request, response))
 configure_logging()
 init_db()
 run_startup_backup()
+# O Desfazer vencido (060) primeiro: os arquivos dele deixam de ser conhecidos.
+purge_all_expired()
 prune_orphan_attachment_files()
 # Precos do Tesouro Direto baixados no boot e conferidos de hora em hora.
 tesouro_client.start_auto_refresh()

@@ -36,6 +36,7 @@ import {
 import { usePrivateFormatter } from '../../lib/privacy'
 import { queryClient, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
+import { countText } from '../../lib/plural'
 
 const NO_ITEMS = []
 const OVERVIEW_KEY = ['open-finance']
@@ -382,7 +383,7 @@ function HistoryPanel({ enabled, busy, run }) {
       const body = await openFinanceApi.historyApply(Number(days))
       if (body?.items) queryClient.setQueryData(OVERVIEW_KEY, body)
       const auto = body?.history?.auto_recorded || {}
-      toast(`Histórico trazido: ${auto.recorded || 0} gravado(s), ${auto.linked || 0} ligado(s).`)
+      toast(`Histórico trazido: ${countText(auto.recorded, 'gravado', 'gravados')}, ${countText(auto.linked, 'ligado', 'ligados')}.`)
       setPreview(null)
     })
   }
@@ -501,8 +502,8 @@ export default function OpenFinanceSection() {
     const recorded = body?.auto_recorded?.recorded || 0
     if (!value) toast('Esta conta não traz mais nada.')
     else if (value === IGNORE_CHOICE) toast('Esta conta fica de fora.')
-    else if (recorded) toast(`Destino salvo. ${recorded} lançamento(s) gravado(s).`)
-    else toast(body?.placed ? `Destino salvo. ${body.placed} movimento(s) foram para o Revisar.` : 'Destino salvo.')
+    else if (recorded) toast(`Destino salvo. ${countText(recorded, 'lançamento gravado', 'lançamentos gravados')}.`)
+    else toast(body?.placed ? `Destino salvo. ${countText(body.placed, 'movimento foi', 'movimentos foram')} para o Revisar.` : 'Destino salvo.')
   })
 
   const recordBankRow = (row) => run(`record:${row.id}`, async () => {

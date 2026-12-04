@@ -52,7 +52,11 @@ import br.financas.app.data.InboxWrite
 import br.financas.app.data.Load
 import br.financas.app.data.storedTimeLabel
 import br.financas.app.rules.BudgetStatus
+import br.financas.app.ui.components.AlertMessage
+import br.financas.app.ui.components.AlertTone
 import br.financas.app.ui.components.AppIcons
+import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.EmptyStateAction
 import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.NativeTopBar
 import br.financas.app.ui.components.Panel
@@ -91,6 +95,22 @@ class ScreenLoad<T> {
     var offline by mutableStateOf(false)
     var offlineText by mutableStateOf("")
     var error by mutableStateOf("")
+
+    /**
+     * A leitura acabou sem nada para mostrar (sem conexao e sem copia, ou o servidor recusou): a
+     * tela mostra o [LoadFailedState] com "Tentar de novo" no lugar do aviso.
+     */
+    val failedEmpty: Boolean get() = value == null && loaded && (offline || error.isNotEmpty())
+
+    /** O texto do que deu errado: o erro do servidor ou o "sem conexao". */
+    val failureText: String get() = error.ifEmpty { offlineText }
+
+    /** "Tentar de novo": volta ao esqueleto ate a nova resposta (nada de aviso velho no meio). */
+    fun retrying() {
+        loaded = false
+        offline = false
+        error = ""
+    }
 
     /** Le [flow] para dentro desta leitura; [accept] recusa uma copia que nao serve (o plano de antes de 038). */
     suspend fun collect(app: Application, flow: Flow<Load<T>>, failure: Int, accept: (T) -> Boolean = { true }) {
@@ -171,6 +191,34 @@ fun PlanejarScaffold(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
+    }
+}
+
+/**
+ * A tela vazia porque a leitura falhou ([ScreenLoad.failedEmpty]): o porque e "Tentar de novo",
+ * que rele como ao voltar para a tela ([onRetry], o refreshAll da tela) e mostra o esqueleto ate
+ * a resposta.
+ */
+@Composable
+fun LoadFailedState(load: ScreenLoad<*>, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(
+        title = stringResource(R.string.plan_load_failed_title),
+        message = load.failureText,
+        modifier = modifier,
+        action = EmptyStateAction(stringResource(R.string.lanc_retry)) {
+            load.retrying()
+            onRetry()
+        },
+    )
+}
+
+/** O aviso amarelo de uma leitura sem conexao (com a hora da copia na tela) e o erro dela, em vermelho. */
+@Composable
+fun LoadAlerts(load: ScreenLoad<*>, dismissLabel: String, errorTone: AlertTone = AlertTone.DANGER, modifier: Modifier = Modifier) {
+    if (load.failedEmpty || !load.offline && load.error.isEmpty()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (load.offline) AlertMessage(load.offlineText, AlertTone.WARNING, dismissLabel)
+        AlertMessage(load.error, errorTone, dismissLabel)
     }
 }
 

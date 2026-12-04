@@ -1,7 +1,7 @@
-// Modo privado: o botao do olho (Layout) esconde os saldos das contas, o
-// patrimonio e a carteira de investimentos. Lancamentos, faturas, orcamentos,
-// operacoes e proventos continuam visiveis — o modo e para abrir o app perto
-// de alguem sem expor quanto se tem, nao para esconder o dia a dia.
+// Modo privado: o botao do olho (Layout) esconde todo valor da tela (dono,
+// 2026-12-04): saldos, carteira, lancamentos, faturas, orcamentos, operacoes,
+// proventos e os graficos. Os campos de um formulario continuam visiveis (nao
+// da para editar um valor mascarado).
 //
 // O estado mora aqui, fora do React, e quem mostra um valor sensivel assina
 // com useValuesHidden(): trocar o modo re-renderiza so esses pontos, sem

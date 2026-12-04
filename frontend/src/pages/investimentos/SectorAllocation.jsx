@@ -21,6 +21,7 @@ import {
   cx,
 } from '../../components/ui'
 import { getClassLabel } from './helpers'
+import { countText } from '../../lib/plural'
 
 const CLASS_ORDER = ['STOCKS', 'REIT', 'FIXED_INCOME', 'OTHER']
 const MAX_SLICES = SERIES.length + 1
@@ -177,7 +178,7 @@ export default function SectorAllocation({ classes = [] }) {
       await invalidateServerData()
       const fetch = body?.fetch || {}
       if (fetch.status === 'ok') {
-        toast(fetch.updated ? `Setor de ${fetch.updated} ativo(s) atualizado pela brapi.` : 'Nenhum setor novo na brapi.')
+        toast(fetch.updated ? `Setor de ${countText(fetch.updated, 'ativo', 'ativos')} atualizado pela brapi.` : 'Nenhum setor novo na brapi.')
       } else if (fetch.status === 'skipped') {
         toast('Nenhum ativo de bolsa para consultar: os demais têm setor manual.')
       } else {
@@ -239,7 +240,7 @@ export default function SectorAllocation({ classes = [] }) {
                       <ChevronDown className={cx('h-4 w-4 shrink-0 text-zinc-500 transition-transform', open && 'rotate-180')} />
                       <LegendDot color={item.color} label="" className="gap-0" />
                       <span className={cx('font-semibold', item.sector === null ? 'text-zinc-500' : 'text-zinc-900')}>{item.label}</span>
-                      <span className="text-xs text-zinc-500">{item.assets.length} ativo(s)</span>
+                      <span className="text-xs text-zinc-500">{countText(item.assets.length, 'ativo', 'ativos')}</span>
                     </div>
                     <div className="flex items-center gap-3 text-sm">
                       <span className="num text-zinc-500">{privateMoney(item.value)}</span>

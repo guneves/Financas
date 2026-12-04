@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ccExpensesApi, transactionsApi } from '../../lib/dataApi'
 import { formatCurrency } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
 import { AlertMessage, Button, Field, Sheet } from '../../components/ui'
 import { purchaseEditPayload } from '../../lib/cardPurchaseEdit'
@@ -10,6 +11,7 @@ import { purchaseEditPayload } from '../../lib/cardPurchaseEdit'
 // ou 'debit' (a despesa na conta do cartao, PATCH /api/transactions). Valor,
 // data e parcelas decidem as faturas: para muda-los, exclua e lance de novo.
 export default function CardPurchaseEditSheet({ target, categoryOptions, onClose, onSaved }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [form, setForm] = useState({ description: '', category_id: '' })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -57,7 +59,7 @@ export default function CardPurchaseEditSheet({ target, categoryOptions, onClose
       open={Boolean(target)}
       onClose={onClose}
       title={target?.refund ? 'Editar estorno' : 'Editar compra'}
-      description={target ? `${target.cardName ? `${target.cardName} · ` : ''}${formatCurrency(target.amount)}${installments}` : ''}
+      description={target ? `${target.cardName ? `${target.cardName} · ` : ''}${money(target.amount)}${installments}` : ''}
       footer={(
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>

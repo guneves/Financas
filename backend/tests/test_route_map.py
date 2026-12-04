@@ -122,6 +122,7 @@ EXPECTED_ROUTES = {
     ("/api/transactions", "GET,POST"),
     ("/api/transactions/<item_id>", "PATCH"),
     ("/api/transactions/<item_id>", "DELETE"),
+    ("/api/deleted/<undo_id>/restore", "POST"),
     ("/api/transactions/<item_id>/attachments", "GET,POST"),
     ("/api/transactions/<item_id>/attachments/<attachment_id>", "DELETE"),
     ("/api/transactions/<item_id>/attachments/<attachment_id>/file", "GET"),
@@ -173,7 +174,8 @@ def test_every_route_but_health_and_login_requires_a_token(client, app_module):
         url = rule.replace("<path:ticker>", "PETR4")
         for part in ("<item_id>", "<attachment_id>", "<account_id>", "<category_id>", "<budget_id>",
                      "<recurring_id>", "<rule_id>", "<card_id>", "<proceed_id>", "<investment_id>",
-                     "<asset_id>", "<ticker>", "<action_id>", "<goal_id>", "<hint_id>", "<decision_id>"):
+                     "<asset_id>", "<ticker>", "<action_id>", "<goal_id>", "<hint_id>", "<decision_id>",
+                     "<undo_id>"):
             url = url.replace(part, "x")
         assert "<" not in url, url
         for method in methods.split(","):

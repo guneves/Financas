@@ -16,6 +16,7 @@ import {
 } from '../../components/ui'
 import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
+import { countText } from '../../lib/plural'
 
 const KIND_LABELS = {
   INCOME: 'Receita',
@@ -118,7 +119,7 @@ export default function CategoriasSection() {
       <PanelHeader
         title="Categorias"
         description="Renomear leva o nome novo para os lançamentos, compras no cartão, recorrências e regras dela. Arquivar não apaga histórico."
-        actions={<Badge>{categories.filter((category) => !category.archived_at).length} ativa(s)</Badge>}
+        actions={<Badge>{countText(categories.filter((category) => !category.archived_at).length, 'ativa', 'ativas')}</Badge>}
       />
 
       <div className="space-y-4 p-5">

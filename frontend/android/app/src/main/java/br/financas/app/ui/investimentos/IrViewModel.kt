@@ -12,6 +12,7 @@ import br.financas.app.data.AppGraph
 import br.financas.app.data.ExemptionDto
 import br.financas.app.data.TaxReportDto
 import br.financas.app.ui.planejar.ScreenLoad
+import br.financas.app.ui.theme.ShellPrefs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -36,9 +37,19 @@ class IrViewModel(application: Application) : AndroidViewModel(application) {
     var year by mutableStateOf(currentYear - 1)
         private set
 
+    /** O modo privado (o olho do topo), o mesmo das outras abas. */
+    var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
+        private set
+
     private var reportJob: Job? = null
 
+    fun toggleHidden() {
+        hidden = !hidden
+        ShellPrefs.saveValuesHidden(app, hidden)
+    }
+
     fun refreshAll() {
+        hidden = ShellPrefs.valuesHidden(app) ?: hidden
         viewModelScope.launch { exemption.collect(app, repo.exemption(month), R.string.inv_ir_exemption_failed) }
         readReport()
     }

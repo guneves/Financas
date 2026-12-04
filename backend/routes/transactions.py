@@ -14,7 +14,7 @@ from db import get_db, serialize_transaction
 from export_csv import ColumnError
 from money import parse_money, rounded_money
 from responses import export_response, read_export_options
-from services import auto_record, entries, manual_entries
+from services import auto_record, entries, manual_entries, trash
 from services.accounts import (
     CLIENT_ID_OTHER_KIND_MESSAGE,
     fetch_account,
@@ -24,7 +24,6 @@ from services.accounts import (
     resolve_category,
     transfer_amount_for,
 )
-from services.attachments import remove_attachment_files
 from services.inbox import TRANSFER_CATEGORY
 from services.inbox_decisions import absorb_created, absorb_other_side
 from services.invoices import apply_due_autopay
@@ -357,23 +356,41 @@ def delete_transaction(current_user_id, item_id):
             return jsonify({"error": PROCEED_LOCKED_MESSAGE}), 409
         if item["source_type"] in INVOICE_PAYMENT_SOURCE_TYPES:
             return jsonify({"error": INVOICE_PAYMENT_LOCKED_MESSAGE}), 409
-        # As linhas de comprovante saem pelo ON DELETE CASCADE; os arquivos,
-        # depois do commit, para um DELETE que falhe nao levar o recibo.
-        stored_names = [
-            row["stored_name"]
-            for row in conn.execute(
-                """
-                SELECT stored_name FROM transaction_attachments
-                WHERE user_id = ? AND transaction_id = ?
-                """,
+        # Desfazer (060): a linha e os comprovantes vao para deleted_items
+        # antes do DELETE; os arquivos ficam no disco ate a entrada expirar.
+        undo_id = trash.stash(conn, current_user_id, "transaction", {
+            "transactions": conn.execute(
+                "SELECT * FROM transactions WHERE id = ? AND user_id = ?", (item_id, current_user_id),
+            ).fetchall(),
+            "transaction_attachments": conn.execute(
+                "SELECT * FROM transaction_attachments WHERE user_id = ? AND transaction_id = ?",
                 (current_user_id, item_id),
-            ).fetchall()
-        ]
+            ).fetchall(),
+        })
         cursor = conn.execute(
             "DELETE FROM transactions WHERE id = ? AND user_id = ?",
             (item_id, current_user_id),
         )
-    if cursor.rowcount == 0:
-        return jsonify({"deleted": False}), 404
-    remove_attachment_files(current_user_id, stored_names)
-    return jsonify({"deleted": True}), 200
+        if cursor.rowcount == 0:
+            conn.rollback()
+            return jsonify({"deleted": False}), 404
+        expired = trash.purge_expired(conn, current_user_id)
+    trash.remove_purged_files(expired)
+    return jsonify({"deleted": True, "undo_id": undo_id}), 200
+
+
+@bp.route("/api/deleted/<undo_id>/restore", methods=["POST"])
+@token_required
+def restore_deleted(current_user_id, undo_id):
+    """O Desfazer de uma exclusao (lancamento ou compra no cartao): devolve as
+    linhas com os mesmos ids. 404 depois de UNDO_SECONDS; 409 se a linha ja
+    voltou por outro caminho (nada muda)."""
+    with get_db() as conn:
+        try:
+            result = trash.restore(conn, current_user_id, undo_id)
+        except trash.UndoExpired as exc:
+            return jsonify({"error": str(exc)}), 404
+        except trash.UndoConflict as exc:
+            conn.rollback()
+            return jsonify({"error": str(exc)}), 409
+    return jsonify(result), 200

@@ -122,11 +122,13 @@ def test_refund_row(world, clock):
     world.purchase(card, 100, "2026-10-10")
     refund_id = world.refund(card, 30, "2026-10-12")["id"]
 
-    assert delete(world, refund_id) == {"deleted": 1, "kept_paid": 0, "ids": [refund_id]}
+    body = delete(world, refund_id)
+    assert {key: body[key] for key in ("deleted", "kept_paid", "ids")} == {"deleted": 1, "kept_paid": 0, "ids": [refund_id]}
+    assert body["undo_id"]
     assert [row["kind"] for row in rows(world)] == ["PURCHASE"]
 
 
-def test_receipt_files_removed_after_commit(world, clock):
+def test_receipt_files_removed_when_the_undo_expires(world, clock, monkeypatch):
     _, installments, _ = paid_first_installment(world, clock)
     paid_receipt = upload(world, installments[0]["id"])
     open_receipt = upload(world, installments[1]["id"])
@@ -135,6 +137,12 @@ def test_receipt_files_removed_after_commit(world, clock):
     assert os.path.exists(paid_path) and os.path.exists(open_path)
 
     delete(world, installments[1]["id"])
+    # O Desfazer (060) guarda o arquivo ate a entrada vencer.
+    assert os.path.exists(open_path)
+    trash = importlib.import_module("services.trash")
+    now = trash.clock()
+    monkeypatch.setattr(trash, "clock", lambda: now + trash.UNDO_SECONDS + 1)
+    trash.purge_all_expired()
     assert not os.path.exists(open_path)
     assert os.path.exists(paid_path)
     remaining = world.get(f"/api/cc-expenses/{installments[0]['id']}/attachments")

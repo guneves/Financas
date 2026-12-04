@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ccExpensesApi } from '../../lib/dataApi'
 import { formatCurrency } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { othersAmount, shareFormError, shareFormFrom, sharePayload } from '../../lib/sharing'
 import { toast } from '../../lib/toast'
 import ShareFields from '../../components/ShareFields'
@@ -13,6 +14,7 @@ const toCents = (value) => Math.round((Number(value) || 0) * 100)
 // outros pelas parcelas. A tela de Cartoes so tem as parcelas em aberto, entao
 // o total e a divisao atual vem de todas as parcelas (candidates).
 export default function CardShareSheet({ purchase, onClose, onSaved }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [rows, setRows] = useState(null)
   const [form, setForm] = useState(shareFormFrom(null))
   const [error, setError] = useState('')
@@ -68,7 +70,7 @@ export default function CardShareSheet({ purchase, onClose, onSaved }) {
       onClose={onClose}
       title="De quem é esta compra?"
       description={purchase
-        ? `${purchase.description}${rows ? ` · ${formatCurrency(total)}${rows.length > 1 ? ` em ${rows.length} parcelas` : ''}` : ''}`
+        ? `${purchase.description}${rows ? ` · ${money(total)}${rows.length > 1 ? ` em ${rows.length} parcelas` : ''}` : ''}`
         : ''}
       footer={(
         <div className="flex justify-end gap-2">

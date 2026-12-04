@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { accountsApi, categoriesApi, recurringApi } from '../lib/dataApi'
 import { formatCurrency, formatDateBR, formatSignedCurrency, getLocalDateString } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { invalidateServerData, useQuery, useReportQueryError } from '../lib/queries'
 import { blockedRecurringMessage } from '../lib/transactions'
 import { frequencyLabel, recurringAccountOptions, recurringEditPatch } from '../lib/recurring'
@@ -32,6 +33,7 @@ import {
 } from '../components/ui'
 import { toast } from '../lib/toast'
 import { confirmAction } from '../lib/confirm'
+import { countText } from '../lib/plural'
 
 // Estado da recorrencia e rotulo, nao alerta: sem cor. Pendente (venceu) e
 // que pede atencao, e tem o seu badge ambar.
@@ -63,6 +65,8 @@ const emptyForm = () => ({
 const NO_ITEMS = []
 
 export default function Recorrentes() {
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const [form, setForm] = useState(emptyForm)
   const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState('')
@@ -93,6 +97,12 @@ export default function Recorrentes() {
   const categories = recurringQuery.data?.categories || NO_ITEMS
   const accounts = recurringQuery.data?.accounts || NO_ITEMS
   const loading = recurringQuery.isPending
+  // A leitura falhou e nao veio nada: "Tentar de novo" no aviso.
+  const loadFailed = recurringQuery.isError && !recurringQuery.data
+  const retry = () => {
+    setError('')
+    recurringQuery.refetch()
+  }
 
   const loadAll = () => invalidateServerData()
 
@@ -137,7 +147,7 @@ export default function Recorrentes() {
       const result = await recurringApi.run()
       toast(
         result.created
-          ? `${result.created} lançamento(s) gerado(s) até ${formatDateBR(result.through)}.`
+          ? `${countText(result.created, 'lançamento gerado', 'lançamentos gerados')} até ${formatDateBR(result.through)}.`
           : 'Nada pendente: todos os lançamentos recorrentes já estão em dia.',
         { tone: result.created ? 'success' : 'info' }
       )
@@ -197,7 +207,7 @@ export default function Recorrentes() {
       const result = await recurringApi.remove(item.id)
       toast(
         result.kept_transactions
-          ? `Recorrência excluída. ${result.kept_transactions} lançamento(s) já gerado(s) foram mantidos.`
+          ? `Recorrência excluída. ${countText(result.kept_transactions, 'lançamento já gerado foi mantido', 'lançamentos já gerados foram mantidos')}.`
           : 'Recorrência excluída.'
       )
       await loadAll()
@@ -215,23 +225,23 @@ export default function Recorrentes() {
         description="Aluguel, salário, mensalidade, assinatura: o molde fica aqui e o lançamento é gerado quando vence."
         actions={
           <Button icon={CalendarClock} onClick={handleRun} loading={saving} className="h-11 lg:h-10">
-            {pendingCount ? `Lançar ${pendingCount} pendente(s)` : 'Lançar pendentes'}
+            {pendingCount ? `Lançar ${countText(pendingCount, 'pendente', 'pendentes')}` : 'Lançar pendentes'}
           </Button>
         }
       />
 
-      <AlertMessage message={error} onDismiss={() => setError('')} />
+      <AlertMessage message={error} onDismiss={() => setError('')} onRetry={loadFailed ? retry : undefined} />
 
       <SummaryPanel
         lead={{
           label: 'Saldo previsto em 30 dias',
-          value: formatSignedCurrency(window30.net),
-          hint: windows['90'] ? `Em 90 dias: ${formatSignedCurrency(windows['90'].net)}` : 'Recorrências ativas',
+          value: signedMoney(window30.net),
+          hint: windows['90'] ? `Em 90 dias: ${signedMoney(windows['90'].net)}` : 'Recorrências ativas',
           tone: Number(window30.net || 0) < 0 ? 'loss' : 'neutral',
         }}
         figures={[
-          { label: 'Receitas previstas', value: formatCurrency(window30.income), hint: 'Próximos 30 dias' },
-          { label: 'Saídas previstas', value: formatCurrency(window30.expense), hint: 'Próximos 30 dias' },
+          { label: 'Receitas previstas', value: money(window30.income), hint: 'Próximos 30 dias' },
+          { label: 'Saídas previstas', value: money(window30.expense), hint: 'Próximos 30 dias' },
           {
             label: 'Pendentes',
             value: String(pendingCount),
@@ -364,6 +374,8 @@ export default function Recorrentes() {
 
         {loading ? (
           <ListSkeleton rows={5} />
+        ) : loadFailed ? (
+          <p className="p-5 text-sm text-zinc-500">Nada carregou. Use “Tentar de novo” no aviso acima.</p>
         ) : !items.length ? (
           <EmptyState
             icon={Repeat}
@@ -384,7 +396,7 @@ export default function Recorrentes() {
                       {STATUS_LABELS[item.status] || item.status}
                     </Badge>
                     {item.pending_count ? (
-                      <Badge tone="warning">{item.pending_count} pendente(s)</Badge>
+                      <Badge tone="warning">{countText(item.pending_count, 'pendente', 'pendentes')}</Badge>
                     ) : null}
                   </div>
                   <p className="mt-1 text-sm text-zinc-600">
@@ -441,7 +453,7 @@ export default function Recorrentes() {
                             : 'mr-1 whitespace-nowrap text-base font-semibold text-zinc-950'
                         }
                       >
-                        {formatSignedCurrency(item.amount, item.type === 'INCOME' ? 1 : -1)}
+                        {signedMoney(item.amount, item.type === 'INCOME' ? 1 : -1)}
                       </span>
                       <Menu
                         label={`Ações de ${item.description || item.category}`}
@@ -508,7 +520,7 @@ export default function Recorrentes() {
                       : 'shrink-0 whitespace-nowrap text-sm font-semibold text-zinc-950'
                   }
                 >
-                  {formatSignedCurrency(occurrence.amount, occurrence.type === 'INCOME' ? 1 : -1)}
+                  {signedMoney(occurrence.amount, occurrence.type === 'INCOME' ? 1 : -1)}
                 </span>
               </div>
             ))}

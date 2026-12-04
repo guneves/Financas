@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,9 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
-import br.financas.app.core.formatSignedCurrency
 import br.financas.app.data.RecurringDto
 import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AlertTone
@@ -45,11 +42,15 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
@@ -78,7 +79,7 @@ fun RecorrentesScreen(viewModel: RecorrentesViewModel, onBack: () -> Unit, onTab
                 val pending = viewModel.pendingCount
                 if (pending > 0) {
                     AppButton(
-                        pluralStringResource(R.plurals.rec_run_n, pending, pending),
+                        countText(pending, R.string.rec_run_n_one, R.string.rec_run_n_other),
                         viewModel::run,
                         Modifier.fillMaxWidth(),
                         loading = viewModel.busy,
@@ -88,8 +89,7 @@ fun RecorrentesScreen(viewModel: RecorrentesViewModel, onBack: () -> Unit, onTab
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.list.offline) AlertMessage(viewModel.list.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.list.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.list, dismiss)
                 AlertMessage(viewModel.actionError, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissActionError)
             }
         }
@@ -104,22 +104,24 @@ fun RecorrentesScreen(viewModel: RecorrentesViewModel, onBack: () -> Unit, onTab
 private fun Summary(viewModel: RecorrentesViewModel) {
     val forecast = viewModel.forecast.value
     if (forecast == null) {
-        Panel { ListSkeleton(rows = 2, modifier = Modifier.padding(16.dp)) }
+        // Sem a projecao (sem conexao e sem copia), o painel da projecao embaixo diz e oferece de novo.
+        if (!viewModel.forecast.failedEmpty) Panel { ListSkeleton(rows = 2, modifier = Modifier.padding(16.dp)) }
         return
     }
+    val hidden = viewModel.hidden
     val window30 = forecast.windows["30"]
     val window90 = forecast.windows["90"]
     val pending = viewModel.pendingCount
     SummaryPanel(
         lead = SummaryValue(
             stringResource(R.string.rec_net_30),
-            formatSignedCurrency(window30?.net),
-            if (window90 != null) stringResource(R.string.rec_in_90, formatSignedCurrency(window90.net)) else stringResource(R.string.rec_active_hint),
-            loss = (window30?.net?.signum() ?: 0) < 0,
+            PrivacyText.signed(window30?.net, hidden),
+            if (window90 != null) stringResource(R.string.rec_in_90, PrivacyText.signed(window90.net, hidden)) else stringResource(R.string.rec_active_hint),
+            loss = !hidden && (window30?.net?.signum() ?: 0) < 0,
         ),
         figures = listOf(
-            SummaryValue(stringResource(R.string.rec_income_30), formatCurrency(window30?.income), stringResource(R.string.rec_next_30)),
-            SummaryValue(stringResource(R.string.rec_expense_30), formatCurrency(window30?.expense), stringResource(R.string.rec_next_30)),
+            SummaryValue(stringResource(R.string.rec_income_30), PrivacyText.money(window30?.income, hidden), stringResource(R.string.rec_next_30)),
+            SummaryValue(stringResource(R.string.rec_expense_30), PrivacyText.money(window30?.expense, hidden), stringResource(R.string.rec_next_30)),
             SummaryValue(
                 stringResource(R.string.rec_pending),
                 pending.toString(),
@@ -145,6 +147,7 @@ private fun ListPanel(viewModel: RecorrentesViewModel) {
             val items = viewModel.items
             when {
                 viewModel.list.value == null && !viewModel.list.loaded -> ListSkeleton(rows = 5, modifier = Modifier.padding(16.dp))
+                viewModel.list.failedEmpty -> LoadFailedState(viewModel.list, viewModel::refreshAll, Modifier.padding(16.dp))
                 items.isEmpty() && viewModel.list.value != null ->
                     EmptyState(stringResource(R.string.rec_empty_title), stringResource(R.string.rec_empty_message), Modifier.padding(16.dp))
                 else -> items.forEachIndexed { index, item ->
@@ -180,15 +183,15 @@ private fun RecurringRow(item: RecurringDto, viewModel: RecorrentesViewModel) {
                             else -> item.status
                         },
                     )
-                    if (item.pendingCount > 0) Badge(pluralStringResource(R.plurals.rec_pending_badge, item.pendingCount, item.pendingCount), BadgeTone.WARNING)
+                    if (item.pendingCount > 0) Badge(countText(item.pendingCount, R.string.rec_pending_badge_one, R.string.rec_pending_badge_other), BadgeTone.WARNING)
                 }
                 Text(viewModel.detail(item), fontSize = 14.sp, color = palette["zinc-600"])
             }
             if (editing == null) {
                 Text(
-                    formatSignedCurrency(item.amount, if (item.type == "INCOME") 1 else -1),
+                    PrivacyText.signed(item.amount, viewModel.hidden, if (item.type == "INCOME") 1 else -1),
                     fontWeight = FontWeight.SemiBold,
-                    color = if (item.type == "INCOME") palette["emerald-700"] else palette.text,
+                    color = if (item.type == "INCOME" && !viewModel.hidden) palette["emerald-700"] else palette.text,
                 )
                 OverflowMenu(
                     actions = listOf(
@@ -316,6 +319,7 @@ private fun ForecastPanel(viewModel: RecorrentesViewModel) {
             HorizontalDivider(color = palette["zinc-100"])
             val occurrences = forecast?.occurrences.orEmpty()
             when {
+                forecast == null && viewModel.forecast.failedEmpty -> LoadFailedState(viewModel.forecast, viewModel::refreshAll, Modifier.padding(16.dp))
                 forecast == null -> ListSkeleton(rows = 3, modifier = Modifier.padding(16.dp))
                 occurrences.isEmpty() -> EmptyState(stringResource(R.string.rec_forecast_empty_title), stringResource(R.string.rec_forecast_empty_message), Modifier.padding(16.dp))
                 else -> occurrences.forEachIndexed { index, occurrence ->
@@ -337,10 +341,10 @@ private fun ForecastPanel(viewModel: RecorrentesViewModel) {
                         if (occurrence.pending) Badge(stringResource(R.string.rec_overdue), BadgeTone.WARNING)
                         val income = occurrence.type == "INCOME"
                         Text(
-                            formatSignedCurrency(occurrence.amount ?: BigDecimal.ZERO, if (income) 1 else -1),
+                            PrivacyText.signed(occurrence.amount ?: BigDecimal.ZERO, viewModel.hidden, if (income) 1 else -1),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (income) palette["emerald-700"] else palette.text,
+                            color = if (income && !viewModel.hidden) palette["emerald-700"] else palette.text,
                         )
                     }
                 }

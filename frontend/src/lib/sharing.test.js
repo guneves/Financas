@@ -88,3 +88,7 @@ test('changing the income: the current one comes first with its part free again'
   assert.deepEqual(paymentChoices([{ ...paid, room: 69.72 }], [headset]), [{ ...paid, room: 300 }])
   assert.equal(suggestedPayment(paymentChoices([], [headset]), [headset]), 'pix')
 })
+
+test('shareSummary: no modo privado a parte vem do formatador que mascara', () => {
+  assert.equal(shareSummary(pizza, () => 'R$ ••••••'), 'Dividida com Ana · sua parte R$ ••••••')
+})

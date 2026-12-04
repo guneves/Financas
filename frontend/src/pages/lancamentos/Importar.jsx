@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, FileUp, Upload, Wand2 } from 'lucide-react'
 import { accountsApi, categoriesApi, importApi, importRulesApi } from '../../lib/dataApi'
 import { formatSignedCurrency } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import {
   AlertMessage,
   Badge,
@@ -17,6 +18,7 @@ import {
 } from '../../components/ui'
 import { useQuery, useReportQueryError } from '../../lib/queries'
 import { categoryLabel } from './helpers'
+import { countText, pluralWord } from '../../lib/plural'
 
 const COLUMN_ROLES = [
   { key: 'date', label: 'Data' },
@@ -103,6 +105,7 @@ function Stepper({ current }) {
 const NO_ITEMS = []
 
 export default function Importar() {
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const [accountId, setAccountId] = useState('')
   const [options, setOptions] = useState(defaultOptions)
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -297,8 +300,8 @@ export default function Importar() {
 
       {result ? (
         <AlertMessage tone="success">
-          {result.created} lançamento(s) importado(s).
-          {result.skipped ? ` ${result.skipped} já existia(m) e foi(ram) ignorado(s).` : ''}
+          {countText(result.created, 'lançamento importado', 'lançamentos importados')}.
+          {result.skipped ? ` ${result.skipped} ${pluralWord(result.skipped, 'já existia e foi ignorado', 'já existiam e foram ignorados')}.` : ''}
         </AlertMessage>
       ) : null}
 
@@ -435,7 +438,7 @@ export default function Importar() {
         <Panel className="overflow-clip">
           <PanelHeader
             title="2. Conferir"
-            description={`${summary.total} linha(s): ${summary.new} nova(s), ${summary.duplicates} já importada(s), ${summary.errors} com erro.`}
+            description={`${countText(summary.total, 'linha', 'linhas')}: ${countText(summary.new, 'nova', 'novas')}, ${summary.duplicates} já ${pluralWord(summary.duplicates, 'importada', 'importadas')}, ${summary.errors} com erro.`}
             actions={(
               <Button icon={Upload} onClick={handleImport} loading={saving} disabled={!selectedRows.length || missingCategory}>
                 Importar {selectedRows.length || ''}
@@ -501,7 +504,7 @@ export default function Importar() {
                           Criar regra
                         </Button>
                         <span className={cx('w-28 text-right text-sm font-bold', row.type === 'INCOME' ? 'text-emerald-600' : 'text-zinc-950')}>
-                          {formatSignedCurrency(row.amount, row.type === 'INCOME' ? 1 : -1)}
+                          {signedMoney(row.amount, row.type === 'INCOME' ? 1 : -1)}
                         </span>
                       </div>
                     ) : null}

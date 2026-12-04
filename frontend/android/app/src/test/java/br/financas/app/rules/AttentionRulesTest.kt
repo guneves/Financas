@@ -78,7 +78,7 @@ class AttentionRulesTest {
             invoices = listOf(AttentionInvoice(cardName = "Nubank", dueDate = "2026-10-10")),
         )
         assertEquals(
-            AttentionText("Fatura vencida: R$${nbsp}1.234,50", "Nubank · venceu em 10/10/2026 · 3 lançamento(s)"),
+            AttentionText("Fatura vencida: R$${nbsp}1.234,50", "Nubank · venceu em 10/10/2026 · 3 lançamentos"),
             attentionText(overdue),
         )
         assertEquals(

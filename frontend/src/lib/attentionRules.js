@@ -12,6 +12,7 @@
 // casos): o texto, os links, o selo do sino e as dispensas. Mudou um, muda o
 // outro.
 import { formatCurrency, formatDateBR } from './format.js'
+import { countText } from './plural.js'
 
 // O mes da fatura (AAAA-MM), que e o mes do vencimento.
 export function invoiceMonthKey(invoice) {
@@ -53,24 +54,24 @@ export function addDismissed(dismissedKeys = [], keys = []) {
   return merged.slice(-MAX_DISMISSED_KEYS)
 }
 
-// Titulo e detalhe de um aviso (os cartoes do Inicio e o sino). O saldo da
-// conta, e o que falta (que o revela), passam por `privateMoney`: no modo
-// privado e o formatador que mascara (lib/privacy.js).
+// Titulo e detalhe de um aviso (os cartoes do Inicio e o sino). Todo valor
+// passa por `privateMoney`: no modo privado e o formatador que mascara
+// (lib/privacy.js).
 export function attentionText(item, privateMoney = formatCurrency) {
   switch (item.kind) {
     case 'INVOICE_OVERDUE':
-      return { title: `Fatura vencida: ${formatCurrency(item.total)}`, detail: `${overdueDetail(item.invoices || [])} · ${item.item_count} lançamento(s)` }
+      return { title: `Fatura vencida: ${privateMoney(item.total)}`, detail: `${overdueDetail(item.invoices || [])} · ${countText(item.item_count, 'lançamento', 'lançamentos')}` }
     case 'INVOICE_PAYABLE':
-      return { title: `Fatura fechada: ${formatCurrency(item.total)}`, detail: 'Pague pelo app do banco — o Open Finance registra o pagamento.' }
+      return { title: `Fatura fechada: ${privateMoney(item.total)}`, detail: 'Pague pelo app do banco — o Open Finance registra o pagamento.' }
     case 'AUTOPAY_SHORTFALL':
       return {
         title: `Débito automático sem saldo: faltam ${privateMoney(item.missing)}`,
-        detail: `${item.account_name} tem ${privateMoney(item.balance)} para ${formatCurrency(item.total)} a debitar · o primeiro em ${formatDateBR(item.first_due)}`,
+        detail: `${item.account_name} tem ${privateMoney(item.balance)} para ${privateMoney(item.total)} a debitar · o primeiro em ${formatDateBR(item.first_due)}`,
       }
     case 'RECURRING':
       return { title: `${item.count} ${item.count === 1 ? 'recorrência vencida' : 'recorrências vencidas'}`, detail: '' }
     case 'OVER_BUDGET':
-      return { title: `${item.category_name} passou do orçamento`, detail: `${formatCurrency(item.spent)} de ${formatCurrency(item.available)}` }
+      return { title: `${item.category_name} passou do orçamento`, detail: `${privateMoney(item.spent)} de ${privateMoney(item.available)}` }
     case 'WAITING':
       return { title: waitingTitle(item.count), detail: '' }
     default:

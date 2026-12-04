@@ -72,6 +72,7 @@ import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMes
 import { toast } from '../lib/toast'
 import { GLOBAL_ACCOUNT_LABEL, globalAccounts, withoutGlobal } from '../lib/globalAccount'
 import { flowPoint, flowSummary as flowSummaryOf, savingsRateText } from '../lib/homeFlow'
+import { countText } from '../lib/plural'
 
 // Meses anteriores que formam a media do "Ritmo de gastos" (PACE_MONTHS em
 // services/home_panels.py).
@@ -83,8 +84,8 @@ const NO_ITEMS = []
 
 export default function Dashboard() {
   // Inicio e so a area bancaria: nada da carteira entra aqui, para o saldo
-  // nao parecer dinheiro que da para gastar. Modo privado: os saldos somem;
-  // fluxo, gastos e faturas ficam.
+  // nao parecer dinheiro que da para gastar. Modo privado: todo valor some
+  // (saldos, fluxo, gastos, faturas e os graficos).
   const privateMoney = usePrivateFormatter(formatCurrency)
   const privateAxis = usePrivateAxisFormatter(compactAxis)
   const chartAnimation = useChartAnimation()
@@ -130,6 +131,15 @@ export default function Dashboard() {
 
   const fetchAllData = () => invalidateServerData()
 
+  // O Inicio ou os paineis nao vieram (nem do cache): "Tentar de novo" no aviso.
+  const homeFailed = homeQuery.isError && !homeQuery.data
+  const panelsFailed = panelsQuery.isError && !panelsQuery.data
+  const retryLoad = () => {
+    setDataError('')
+    if (homeFailed) homeQuery.refetch()
+    if (panelsFailed) panelsQuery.refetch()
+  }
+
   // Mesma chamada do botao "Lancar pendentes" de Recorrentes (idempotente).
   const handleRunRecurring = async () => {
     setIsRunningRecurring(true)
@@ -138,7 +148,7 @@ export default function Dashboard() {
       const result = await recurringApi.run()
       toast(
         result?.created
-          ? `${result.created} lançamento(s) recorrente(s) gerado(s).`
+          ? `${countText(result.created, 'lançamento recorrente gerado', 'lançamentos recorrentes gerados')}.`
           : 'Nada pendente: todos os lançamentos recorrentes já estão em dia.',
         { tone: result?.created ? 'success' : 'info' }
       )
@@ -226,7 +236,11 @@ export default function Dashboard() {
     <div className="space-y-5">
       <h1 className="sr-only">Início</h1>
       {dataError ? (
-        <AlertMessage tone="danger" message={`Movimentações indisponíveis no momento. Detalhe: ${dataError}`} />
+        <AlertMessage
+          tone="danger"
+          message={`Movimentações indisponíveis no momento. Detalhe: ${dataError}`}
+          onRetry={homeFailed || panelsFailed ? retryLoad : undefined}
+        />
       ) : null}
 
 
@@ -292,12 +306,12 @@ export default function Dashboard() {
                 {/* Sem investimento no extrato sao tres numeros: a taxa ocupa a
                     linha inteira no celular para nao sobrar um buraco. */}
                 <div className={cx('mb-4 grid grid-cols-2 gap-3', flowSummary.hasInvestment ? 'sm:grid-cols-4' : 'sm:grid-cols-3')}>
-                  <InlineStat label="Média de receitas" value={formatCurrency(flowSummary.avgIncome)} />
-                  <InlineStat label="Média de despesas" value={formatCurrency(flowSummary.avgExpense)} />
+                  <InlineStat label="Média de receitas" value={privateMoney(flowSummary.avgIncome)} />
+                  <InlineStat label="Média de despesas" value={privateMoney(flowSummary.avgExpense)} />
                   {flowSummary.hasInvestment ? (
                     <InlineStat
                       label={flowSummary.avgInvestment < 0 ? 'Média resgatada' : 'Média investida'}
-                      value={formatCurrency(Math.abs(flowSummary.avgInvestment))}
+                      value={privateMoney(Math.abs(flowSummary.avgInvestment))}
                     />
                   ) : null}
                   <InlineStat
@@ -321,7 +335,7 @@ export default function Dashboard() {
                     <ComposedChart data={monthlyHistory} stackOffset="sign" margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                       <CartesianGrid vertical={false} stroke={CHART.grid} />
                       <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" />
-                      <YAxis tickFormatter={compactAxis} {...axisProps} width={56} />
+                      <YAxis tickFormatter={privateAxis} {...axisProps} width={56} />
                       <ReferenceLine y={0} stroke={CHART.axis} />
                       <Tooltip cursor={{ fill: 'rgb(var(--zinc-950) / 0.05)' }} content={<FlowTooltip />} />
                       <Bar dataKey="income" stackId="flow" fill={FLOW.income} maxBarSize={24} radius={[4, 4, 0, 0]} {...chartAnimation} />
@@ -360,7 +374,7 @@ export default function Dashboard() {
           <div className="p-5">
             {categoryBreakdown.length > 0 ? (
               <div className="space-y-5">
-                <DonutChart data={categoryBreakdown} centerLabel="No mês" legend={false} height={200} />
+                <DonutChart data={categoryBreakdown} centerLabel="No mês" legend={false} height={200} formatter={privateMoney} />
                 <CategoryList items={categoryBreakdown} />
               </div>
             ) : (
@@ -381,7 +395,7 @@ export default function Dashboard() {
           <PanelHeader
             title={<PanelLink to="/lancamentos/cartoes">Parcelamentos abertos</PanelLink>}
             description="Compras agrupadas por cartão e compra original."
-            actions={<Badge>{formatCurrency(installmentTotal)}</Badge>}
+            actions={<Badge>{privateMoney(installmentTotal)}</Badge>}
           />
 
           <div className="p-5">
@@ -397,12 +411,12 @@ export default function Dashboard() {
                           <p className="truncate font-semibold text-zinc-900">{expense.description}</p>
                           <div className="mt-2 flex flex-wrap gap-2">
                             <Badge>{expense.card_name || 'Cartão'}</Badge>
-                            <Badge>{expense.remaining}x de {formatCurrency(expense.installment_amount)}</Badge>
+                            <Badge>{expense.remaining}x de {privateMoney(expense.installment_amount)}</Badge>
                           </div>
                         </div>
                         <div className="text-right">
                           <p className="whitespace-nowrap font-bold tabular text-zinc-950">
-                            {formatCurrency(expense.remaining_amount)}
+                            {privateMoney(expense.remaining_amount)}
                           </p>
                           <p className="mt-1 text-xs font-medium uppercase tracking-wide text-zinc-500">Restante</p>
                         </div>
@@ -440,7 +454,7 @@ export default function Dashboard() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Até hoje</p>
                 <div className="flex items-center justify-end gap-2">
                   <DeltaBadge value={spendingVsAverage} inverse />
-                  <p className="text-lg font-bold tabular text-zinc-950">{formatCurrency(spendingPace.currentToDate)}</p>
+                  <p className="text-lg font-bold tabular text-zinc-950">{privateMoney(spendingPace.currentToDate)}</p>
                 </div>
               </div>
             )}
@@ -455,16 +469,16 @@ export default function Dashboard() {
                         <span className="font-semibold text-zinc-950">Na média</span>
                       ) : (
                         <span className={cx('font-semibold tabular', paceDifference > 0 ? 'text-rose-600' : 'text-emerald-700')}>
-                          {formatCurrency(Math.abs(paceDifference))} {paceDifference > 0 ? 'acima' : 'abaixo'}
+                          {privateMoney(Math.abs(paceDifference))} {paceDifference > 0 ? 'acima' : 'abaixo'}
                         </span>
                       )}
                       {' '}do que você costuma gastar até o dia {spendingPace.todayDay}.
-                      {' '}Um mês inteiro fecha, em média, em <span className="tabular">{formatCurrency(spendingPace.averageMonth)}</span>.
+                      {' '}Um mês inteiro fecha, em média, em <span className="tabular">{privateMoney(spendingPace.averageMonth)}</span>.
                     </p>
                     <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-4">
-                      <InlineStat label={`${paceAverageLabel} até o dia ${spendingPace.todayDay}`} value={formatCurrency(spendingPace.averageToDate)} />
+                      <InlineStat label={`${paceAverageLabel} até o dia ${spendingPace.todayDay}`} value={privateMoney(spendingPace.averageToDate)} />
                       {paceMonths > 1 ? spendingPace.months.map((month) => (
-                        <InlineStat key={month.key} label={`${shortMonth(month.key)} até o dia ${spendingPace.todayDay}`} value={formatCurrency(month.toDate)} />
+                        <InlineStat key={month.key} label={`${shortMonth(month.key)} até o dia ${spendingPace.todayDay}`} value={privateMoney(month.toDate)} />
                       )) : null}
                     </div>
                   </>
@@ -478,7 +492,7 @@ export default function Dashboard() {
                     <LineChart data={spendingPace.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                       <CartesianGrid vertical={false} stroke={CHART.grid} />
                       <XAxis dataKey="day" {...axisProps} interval={4} />
-                      <YAxis tickFormatter={compactAxis} {...axisProps} width={56} />
+                      <YAxis tickFormatter={privateAxis} {...axisProps} width={56} />
                       <ReferenceLine
                         x={spendingPace.todayDay}
                         stroke={CHART.axis}
@@ -488,6 +502,7 @@ export default function Dashboard() {
                         cursor={{ stroke: CHART.axis }}
                         content={(
                           <ChartTooltip
+                            valueFormatter={privateMoney}
                             names={{ current: 'Este mês', average: paceAverageLabel }}
                             labelFormatter={(day) => `Dia ${day}`}
                           />
@@ -742,6 +757,7 @@ function MonthSummary({ income, expense, invested, redeemed, reserved = 0, unres
 }
 
 function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
+  const money = usePrivateFormatter(formatCurrency)
   // "Fechada" no topo so quando todas fecharam: com um cartao fechado e outro
   // aberto, o topo mostra quando o aberto fecha e a linha do fechado leva o selo.
   const allClosed = invoicesAllClosed(invoices)
@@ -755,7 +771,7 @@ function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-zinc-600">{label}</p>
-          <p className="mt-0.5 whitespace-nowrap text-2xl font-extrabold tracking-tight tabular text-zinc-950">{formatCurrency(total)}</p>
+          <p className="mt-0.5 whitespace-nowrap text-2xl font-extrabold tracking-tight tabular text-zinc-950">{money(total)}</p>
         </div>
         <div className="shrink-0 text-right text-sm text-zinc-600">
           {allClosed ? (
@@ -786,6 +802,7 @@ function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
 
 // Uma fatura do cartao: fechada por padrao; aberta, as compras dela.
 function InvoiceDropdown({ invoice, expenses, closedBadge }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [open, setOpen] = useState(false)
   const items = expenses.filter((item) => (
     item.card_id === invoice.card_id && item.invoice_month === invoice.invoice_month && item.invoice_year === invoice.invoice_year
@@ -803,7 +820,7 @@ function InvoiceDropdown({ invoice, expenses, closedBadge }) {
           <span className="block text-xs text-zinc-500">{monthLabel(invoiceMonthKey(invoice))}</span>
         </span>
         {closedBadge ? <Badge tone="warning">Fechada</Badge> : null}
-        <span className="whitespace-nowrap text-sm font-semibold tabular text-zinc-950">{formatCurrency(invoice.total)}</span>
+        <span className="whitespace-nowrap text-sm font-semibold tabular text-zinc-950">{money(invoice.total)}</span>
         <ChevronDown className={cx('h-4 w-4 shrink-0 text-zinc-500 transition-transform', open && 'rotate-180')} />
       </button>
       {open ? (
@@ -816,7 +833,7 @@ function InvoiceDropdown({ invoice, expenses, closedBadge }) {
                   <span className="block text-xs text-zinc-500">{item.installment_info}</span>
                 ) : null}
               </span>
-              <span className="whitespace-nowrap text-sm font-medium tabular text-zinc-950">{formatSignedInvoiceItem(item)}</span>
+              <span className="whitespace-nowrap text-sm font-medium tabular text-zinc-950">{formatSignedInvoiceItem(item, money)}</span>
             </li>
           ))}
         </ul>
@@ -825,11 +842,12 @@ function InvoiceDropdown({ invoice, expenses, closedBadge }) {
   )
 }
 
-function formatSignedInvoiceItem(item) {
-  return isCardRefund(item) ? `− ${formatCurrency(item.amount)}` : formatCurrency(item.amount)
+function formatSignedInvoiceItem(item, money) {
+  return isCardRefund(item) ? `− ${money(item.amount)}` : money(item.amount)
 }
 
 function CategoryList({ items }) {
+  const money = usePrivateFormatter(formatCurrency)
   const sorted = [...items].sort((a, b) => b.value - a.value)
   const total = sorted.reduce((acc, item) => acc + item.value, 0)
   // Mesma ordem de cor da rosca: a cor segue o ranking do mes, e "Outros"
@@ -848,7 +866,7 @@ function CategoryList({ items }) {
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <DeltaBadge value={item.delta} inverse />
-                <span className="font-semibold tabular text-zinc-950">{formatCurrency(item.value)}</span>
+                <span className="font-semibold tabular text-zinc-950">{money(item.value)}</span>
               </span>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
@@ -871,6 +889,7 @@ function CategoryList({ items }) {
 // Faixa do orcamento do mes: total gasto contra o planejado e as categorias que
 // pedem atencao. Sem orcamento no mes, nao aparece.
 function BudgetStrip({ budget }) {
+  const money = usePrivateFormatter(formatCurrency)
   const items = budget?.items || []
   if (items.length === 0) return null
 
@@ -897,12 +916,12 @@ function BudgetStrip({ budget }) {
       <div className="grid grid-cols-1 gap-5 p-5 lg:grid-cols-2">
         <div className="min-w-0">
           <p className="text-sm text-zinc-600">
-            <span className="text-xl font-bold tabular text-zinc-950">{formatCurrency(spent)}</span>
-            {' '}de <span className="tabular">{formatCurrency(available)}</span>
+            <span className="text-xl font-bold tabular text-zinc-950">{money(spent)}</span>
+            {' '}de <span className="tabular">{money(available)}</span>
           </p>
           <BudgetProgressBar percent={percent} status={status} className="mt-3 h-2.5" />
           <p className={cx('mt-2 text-sm font-semibold tabular', remaining < 0 ? 'text-rose-600' : 'text-zinc-700')}>
-            {remaining < 0 ? `Passou ${formatCurrency(-remaining)} do planejado` : `Restam ${formatCurrency(remaining)}`}
+            {remaining < 0 ? `Passou ${money(-remaining)} do planejado` : `Restam ${money(remaining)}`}
           </p>
         </div>
         {shown.length > 0 ? (
@@ -913,9 +932,9 @@ function BudgetStrip({ budget }) {
                   <span className="truncate font-medium text-zinc-700" title={categoryName(item)}>{categoryName(item)}</span>
                   <span className="shrink-0 tabular text-zinc-600">
                     <span className={cx('font-semibold', item.status === 'OVER' ? 'text-rose-600' : 'text-zinc-950')}>
-                      {formatCurrency(item.spent)}
+                      {money(item.spent)}
                     </span>
-                    {' '}/ {formatCurrency(item.available)}
+                    {' '}/ {money(item.available)}
                   </span>
                 </div>
                 <BudgetProgressBar percent={item.percent} status={item.status} className="mt-1.5 h-1.5" />
@@ -924,7 +943,7 @@ function BudgetStrip({ budget }) {
             {flagged.length > shown.length ? (
               <li className="text-sm text-zinc-500">
                 <Link to="/planejamento/orcamento" className="underline-offset-2 hover:text-emerald-700 hover:underline">
-                  +{flagged.length - shown.length} categoria(s) perto do limite ou acima
+                  +{countText(flagged.length - shown.length, 'categoria', 'categorias')} perto do limite ou acima
                 </Link>
               </li>
             ) : null}
@@ -1020,6 +1039,7 @@ function NeedsAttention({
 // Outras pessoas tambem e liquida: abaixo do zero o dono pagou mais por elas
 // do que recebeu delas.
 function FlowTooltip({ payload, ...props }) {
+  const money = usePrivateFormatter(formatCurrency)
   const rows = payload?.map((item) => {
     if (item.dataKey === 'net' || item.value === null || item.value === undefined) return item
     const redeemed = item.dataKey === 'investment' && item.value > 0
@@ -1031,6 +1051,7 @@ function FlowTooltip({ payload, ...props }) {
     <ChartTooltip
       {...props}
       payload={rows}
+      valueFormatter={money}
       names={{
         income: 'Receitas',
         expense: 'Despesas',

@@ -3,6 +3,7 @@ import { Copy, Download, FileText } from 'lucide-react'
 import { taxReportApi } from '../../lib/dataApi'
 import { formatCurrency, formatDateBR, monthKey } from '../../lib/format'
 import { usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
+import { countText } from '../../lib/plural'
 import { keepPreviousData, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
 import { ExemptionMeter } from '../../components/ExemptionMeter'
@@ -81,7 +82,11 @@ export default function ImpostoRenda() {
         )}
       />
 
-      <AlertMessage message={exportError || queryErrorMessage(reportQuery, 'Não foi possível montar o relatório.')} onDismiss={exportError ? () => setExportError('') : undefined} />
+      <AlertMessage
+        message={exportError || queryErrorMessage(reportQuery, 'Não foi possível montar o relatório.')}
+        onDismiss={exportError ? () => setExportError('') : undefined}
+        onRetry={!exportError && reportQuery.isError && !reportQuery.data ? () => reportQuery.refetch() : undefined}
+      />
       <ExemptionMeter month={monthKey()} />
       {report ? <AlertMessage tone="info" message={report.disclaimer} /> : null}
 
@@ -93,7 +98,7 @@ export default function ImpostoRenda() {
             <PanelHeader
               title="Bens e direitos"
               description={`Situação em 31/12/${year - 1} e 31/12/${year}, pelo custo de aquisição (não pelo valor de mercado).`}
-              actions={<Badge>{report.bens_e_direitos.length} item(ns)</Badge>}
+              actions={<Badge>{countText(report.bens_e_direitos.length, 'item', 'itens')}</Badge>}
             />
             {report.bens_e_direitos.length ? (
               <ul className="divide-y divide-zinc-100">
@@ -128,7 +133,7 @@ export default function ImpostoRenda() {
             <PanelHeader
               title="Renda variável"
               description="Ações: vendas de até R$ 20 mil no mês são isentas; acima, 15% sobre o ganho menos o prejuízo acumulado. ETFs e BDRs: 15% sobre todo ganho, sem isenção, no mesmo saldo de prejuízo. FII: 20%, sem isenção. DARF abaixo de R$ 10 acumula."
-              actions={<Badge tone={report.renda_variavel.totals.tax_due ? 'warning' : 'neutral'}>DARF no ano {formatCurrency(report.renda_variavel.totals.tax_due)}</Badge>}
+              actions={<Badge tone={report.renda_variavel.totals.tax_due ? 'warning' : 'neutral'}>DARF no ano {privateMoney(report.renda_variavel.totals.tax_due)}</Badge>}
             />
             {activeMonths.length ? (
               <table className="w-full text-sm">
@@ -150,13 +155,13 @@ export default function ImpostoRenda() {
                         {monthName(item.month)}
                         {item.stocks.exempt && item.stocks.sales ? <Badge className="ml-2">isento</Badge> : null}
                       </td>
-                      <td className="num px-3 py-2">{formatCurrency(item.stocks.sales)}</td>
-                      <td className="num px-3 py-2">{formatCurrency(item.stocks.result)}</td>
-                      {hasEtfs ? <td className="num px-3 py-2">{formatCurrency(item.etfs?.result)}</td> : null}
-                      <td className="num px-3 py-2">{formatCurrency(item.reits.result)}</td>
-                      <td className="num px-3 py-2">{formatCurrency(item.stocks.loss_used + item.reits.loss_used)}</td>
+                      <td className="num px-3 py-2">{privateMoney(item.stocks.sales)}</td>
+                      <td className="num px-3 py-2">{privateMoney(item.stocks.result)}</td>
+                      {hasEtfs ? <td className="num px-3 py-2">{privateMoney(item.etfs?.result)}</td> : null}
+                      <td className="num px-3 py-2">{privateMoney(item.reits.result)}</td>
+                      <td className="num px-3 py-2">{privateMoney(item.stocks.loss_used + item.reits.loss_used)}</td>
                       <td className="num px-5 py-2 font-semibold">
-                        {item.darf ? formatCurrency(item.darf) : item.darf_carried ? <span className="text-xs font-normal text-zinc-500">acumula {formatCurrency(item.darf_carried)}</span> : '—'}
+                        {item.darf ? privateMoney(item.darf) : item.darf_carried ? <span className="text-xs font-normal text-zinc-500">acumula {privateMoney(item.darf_carried)}</span> : '—'}
                       </td>
                     </tr>
                   ))}
@@ -166,12 +171,12 @@ export default function ImpostoRenda() {
               <div className="p-5"><EmptyState icon={FileText} title="Nenhuma venda no ano" message="Sem venda de ações ou FII, não há apuração mensal." className="min-h-32" /></div>
             )}
             <p className="border-t border-zinc-100 px-5 py-3 text-xs text-zinc-500">
-              Prejuízo a compensar ao fim de {year}: ações{hasEtfs ? ', ETFs e BDRs' : ''} {formatCurrency(report.renda_variavel.totals.stock_loss_balance)} · FII {formatCurrency(report.renda_variavel.totals.reit_loss_balance)}.
+              Prejuízo a compensar ao fim de {year}: ações{hasEtfs ? ', ETFs e BDRs' : ''} {privateMoney(report.renda_variavel.totals.stock_loss_balance)} · FII {privateMoney(report.renda_variavel.totals.reit_loss_balance)}.
             </p>
             {fixedIncomeEtfs.length ? (
               <p className="border-t border-zinc-100 px-5 py-3 text-xs text-zinc-500">
                 ETF de renda fixa, fora do DARF (o IR é retido na fonte pelo administrador):{' '}
-                {fixedIncomeEtfs.map((item) => `${item.ticker} em ${formatDateBR(item.date)}, resultado ${formatCurrency(item.result)}`).join(' · ')}.
+                {fixedIncomeEtfs.map((item) => `${item.ticker} em ${formatDateBR(item.date)}, resultado ${privateMoney(item.result)}`).join(' · ')}.
               </p>
             ) : null}
           </Panel>
@@ -197,10 +202,10 @@ export default function ImpostoRenda() {
                 description="Ativos em moeda estrangeira: apuração anual, 15% sobre o resultado do ano (Lei 14.754/2023), com o prejuízo levado para o ano seguinte."
               />
               <div className="grid grid-cols-2 gap-4 p-5 text-sm sm:grid-cols-4">
-                <Figure label="Resultado do ano" value={formatCurrency(report.exterior.result)} />
-                <Figure label="Prejuízo compensado" value={formatCurrency(report.exterior.loss_used)} />
-                <Figure label="Imposto estimado" value={formatCurrency(report.exterior.tax)} />
-                <Figure label="Prejuízo a compensar" value={formatCurrency(report.exterior.loss_balance)} />
+                <Figure label="Resultado do ano" value={privateMoney(report.exterior.result)} />
+                <Figure label="Prejuízo compensado" value={privateMoney(report.exterior.loss_used)} />
+                <Figure label="Imposto estimado" value={privateMoney(report.exterior.tax)} />
+                <Figure label="Prejuízo a compensar" value={privateMoney(report.exterior.loss_balance)} />
               </div>
             </Panel>
           ) : null}
@@ -214,7 +219,7 @@ export default function ImpostoRenda() {
                 {report.ganho_de_capital.map((item) => (
                   <li key={`${item.date}-${item.ticker}`} className="flex items-center justify-between gap-3 px-5 py-2 text-sm">
                     <span className="text-zinc-700">{item.ticker} · {item.date}</span>
-                    <span className="num">resultado {formatCurrency(item.result)} · {item.exempt ? 'isento (cripto até R$ 35 mil no mês)' : `IR est. ${formatCurrency(item.tax_estimate)}`}</span>
+                    <span className="num">resultado {privateMoney(item.result)} · {item.exempt ? 'isento (cripto até R$ 35 mil no mês)' : `IR est. ${privateMoney(item.tax_estimate)}`}</span>
                   </li>
                 ))}
               </ul>
@@ -279,6 +284,7 @@ function IrpfTextPanel({ irpfText }) {
 }
 
 function IncomeList({ items }) {
+  const money = usePrivateFormatter(formatCurrency)
   if (!items.length) return <p className="px-5 py-4 text-sm text-zinc-500">Nada no ano.</p>
   return (
     <ul className="divide-y divide-zinc-100">
@@ -286,8 +292,8 @@ function IncomeList({ items }) {
         <li key={item.line} className="flex items-start justify-between gap-3 px-5 py-2.5 text-sm">
           <span className="text-zinc-700">{item.line}</span>
           <span className="num text-right">
-            <span className="font-semibold text-zinc-950">{formatCurrency(item.value)}</span>
-            {item.withheld !== undefined ? <span className="block text-xs text-zinc-500">bruto {formatCurrency(item.gross)} · IR retido {formatCurrency(item.withheld)}</span> : null}
+            <span className="font-semibold text-zinc-950">{money(item.value)}</span>
+            {item.withheld !== undefined ? <span className="block text-xs text-zinc-500">bruto {money(item.gross)} · IR retido {money(item.withheld)}</span> : null}
           </span>
         </li>
       ))}

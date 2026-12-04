@@ -3,6 +3,7 @@ import { CloudOff, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { confirmAction } from '../lib/confirm'
 import { useServerReachable } from '../lib/connection'
 import { formatCurrency, formatDateBR } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { discardItem, flush, useOutbox } from '../lib/outbox'
 import { KIND_LABELS, NEEDS_ATTENTION, isEditableKind, itemAmount, itemDate, itemTitle } from '../lib/outboxRules'
 import { toast } from '../lib/toast'
@@ -11,6 +12,7 @@ import { AlertMessage, Badge, Button, EmptyState, Menu, Sheet } from './ui'
 // "Pendentes": a fila de envio (lib/outbox.js) — o que foi lancado sem o
 // servidor e ainda nao chegou la. Mora no Layout, como o "+ Novo".
 export default function PendingSheet({ open, onClose, onEdit }) {
+  const money = usePrivateFormatter(formatCurrency)
   const items = useOutbox()
   const reachable = useServerReachable()
   const [syncing, setSyncing] = useState(false)
@@ -37,7 +39,7 @@ export default function PendingSheet({ open, onClose, onEdit }) {
   const discard = async (item) => {
     const confirmed = await confirmAction({
       title: 'Descartar o lançamento pendente?',
-      message: `${KIND_LABELS[item.kind]} de ${formatCurrency(itemAmount(item))} ainda não foi enviada. Descartar apaga do aparelho; ela não chega ao servidor.`,
+      message: `${KIND_LABELS[item.kind]} de ${money(itemAmount(item))} ainda não foi enviada. Descartar apaga do aparelho; ela não chega ao servidor.`,
       confirmLabel: 'Descartar',
     })
     if (confirmed) await discardItem(item.client_id)
@@ -87,7 +89,7 @@ export default function PendingSheet({ open, onClose, onEdit }) {
                   </p>
                   {item.last_error ? <p className="mt-1 text-xs font-medium text-amber-700">{item.last_error}</p> : null}
                 </div>
-                <span className="num shrink-0 text-sm font-semibold text-zinc-950">{formatCurrency(itemAmount(item))}</span>
+                <span className="num shrink-0 text-sm font-semibold text-zinc-950">{money(itemAmount(item))}</span>
                 <Menu
                   items={[
                     // Operacao e provento (Investimentos, no APK) nao tem formulario aqui.

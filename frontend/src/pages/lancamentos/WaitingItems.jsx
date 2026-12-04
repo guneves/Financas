@@ -16,6 +16,7 @@ import {
 import { formatCurrency, formatDateBR, formatSignedCurrency } from '../../lib/format'
 import { invalidateServerData, queryClient, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { confirmAction } from '../../lib/confirm'
 import {
   ambiguousText,
@@ -75,6 +76,7 @@ function SourceLine({ source }) {
 function CandidateRow({ candidate, onPick, busy }) {
   const where = candidate.card_name || candidate.account_name
   const transferTo = candidate.transfer_account_name ? ` → ${candidate.transfer_account_name}` : ''
+  const money = usePrivateFormatter(formatCurrency)
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
@@ -82,7 +84,7 @@ function CandidateRow({ candidate, onPick, busy }) {
           {candidate.description || candidate.category || candidateKindLabel(candidate.kind)}
         </p>
         <p className="text-xs text-zinc-500">
-          {candidateKindLabel(candidate.kind)} · {formatDateBR(candidate.date)} · {formatCurrency(candidate.amount)}
+          {candidateKindLabel(candidate.kind)} · {formatDateBR(candidate.date)} · {money(candidate.amount)}
           {candidate.installment_info ? ` · parcela ${candidate.installment_info}` : ''}
           {where ? ` · ${where}${transferTo}` : ''}
         </p>
@@ -207,6 +209,8 @@ function ItemCard({ item, accounts, cards, busyKey, onApprove, onDeny, onEdit, o
     await onQuick(target, body)
     setChanging(false)
   }
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const sign = amountSign(item)
   const reason = reasonText(item)
   const splittable = splittableSources(item)
@@ -228,7 +232,7 @@ function ItemCard({ item, accounts, cards, busyKey, onApprove, onDeny, onEdit, o
           <p className="text-sm text-zinc-600">{whenText(item.occurred_at)}</p>
         </div>
         <p className="num shrink-0 text-lg font-bold text-zinc-950">
-          {sign ? formatSignedCurrency(item.amount, sign) : formatCurrency(item.amount)}
+          {sign ? signedMoney(item.amount, sign) : money(item.amount)}
         </p>
       </div>
 

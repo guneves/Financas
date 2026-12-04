@@ -46,6 +46,7 @@ import {
   proceedsTypeFitsAsset,
   typeLabel,
 } from '../lib/proceedsRules'
+import { countText } from '../lib/plural'
 
 // Renda fixa e Tesouro (040): cupom de juros e amortizacao, digitados a mao
 // porque nenhuma fonte os traz. Que ativo recebe que tipo, e que campos cada
@@ -203,7 +204,7 @@ export default function Proventos() {
       else if (result.message) setError(result.message)
       else {
         const changed = (result.created || 0) + (result.updated || 0) + (result.removed || 0)
-        toast(changed ? `Proventos atualizados: ${result.created} novo(s), ${result.updated} corrigido(s), ${result.removed} removido(s).` : 'Proventos já estavam em dia.')
+        toast(changed ? `Proventos atualizados: ${countText(result.created, 'novo', 'novos')}, ${countText(result.updated, 'corrigido', 'corrigidos')}, ${countText(result.removed, 'removido', 'removidos')}.` : 'Proventos já estavam em dia.')
       }
     } finally {
       setSyncing(false)
@@ -366,7 +367,15 @@ export default function Proventos() {
         )}
       />
 
-      <AlertMessage tone="danger" message={error} onDismiss={() => setError('')} />
+      <AlertMessage
+        tone="danger"
+        message={error}
+        onDismiss={() => setError('')}
+        onRetry={proceedsQuery.isError && !proceedsQuery.data ? () => {
+          setError('')
+          proceedsQuery.refetch()
+        } : undefined}
+      />
 
       <ExportSheet
         open={exportOpen}
@@ -403,7 +412,7 @@ export default function Proventos() {
         lead={{
           label: 'Líquido no período',
           value: money(summary?.net_amount),
-          hint: `${summary?.event_count || 0} evento(s) · bruto ${money(summary?.gross_amount)}`,
+          hint: `${countText(summary?.event_count, 'evento', 'eventos')} · bruto ${money(summary?.gross_amount)}`,
         }}
         figures={[
           { label: 'Yield on cost', value: formatPercent(summary?.yield_on_cost_percent), hint: 'Líquido / custo elegível' },
@@ -417,7 +426,7 @@ export default function Proventos() {
           <PanelHeader
             title="Calendário"
             description="Proventos registrados com pagamento nos próximos 180 dias."
-            actions={<Badge>{calendarEvents.length} evento(s)</Badge>}
+            actions={<Badge>{countText(calendarEvents.length, 'evento', 'eventos')}</Badge>}
           />
           <div className="p-5">
             {calendarEvents.length > 0 ? (
@@ -483,7 +492,7 @@ export default function Proventos() {
                           names={{ net: 'Líquido' }}
                           valueFormatter={money}
                           labelFormatter={(label) => (chartPeriod === 'year' ? label : monthLabel(label))}
-                          footer={(payload) => `${payload?.[0]?.payload?.event_count || 0} evento(s)`}
+                          footer={(payload) => countText(payload?.[0]?.payload?.event_count, 'evento', 'eventos')}
                         />
                       )}
                     />
@@ -545,7 +554,7 @@ export default function Proventos() {
         <PanelHeader
           title="Histórico de proventos"
           description="Eventos registrados com YOC e impostos."
-          actions={<Badge>{proceeds.length} registro(s)</Badge>}
+          actions={<Badge>{countText(proceeds.length, 'registro', 'registros')}</Badge>}
         />
         {proceedsQuery.isPending ? (
           <ListSkeleton rows={5} />
@@ -662,7 +671,7 @@ function ProceedsByAsset({ items, categoryOf }) {
       <PanelHeader
         title="Por ativo"
         description="Líquido no período, últimos 12 meses e yield on cost de cada ativo."
-        actions={<Badge>{items.length} ativo(s)</Badge>}
+        actions={<Badge>{countText(items.length, 'ativo', 'ativos')}</Badge>}
       />
       <ul className="divide-y divide-zinc-100 md:hidden">
         {items.map((item) => (
@@ -670,7 +679,7 @@ function ProceedsByAsset({ items, categoryOf }) {
             <div className="min-w-0">
               <p className="font-semibold text-zinc-950 [overflow-wrap:anywhere]">{item.ticker}</p>
               <p className="text-xs text-zinc-600 tabular">
-                {item.event_count} evento(s) · 12m {money(item.net_12m)} · YOC {formatPercent(item.yield_on_cost_percent)}
+                {countText(item.event_count, 'evento', 'eventos')} · 12m {money(item.net_12m)} · YOC {formatPercent(item.yield_on_cost_percent)}
               </p>
             </div>
             <div className="shrink-0 text-right">

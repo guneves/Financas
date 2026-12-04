@@ -61,6 +61,17 @@ class LancamentosRepository(
     suspend fun deleteTransaction(id: String): InboxWrite<Unit> =
         unit(sendWrite(sender, "DELETE", "/api/transactions/${encode(id)}", null))
 
+    /** O mesmo DELETE, com o `undo_id` da resposta (null num servidor antigo): o "Desfazer" do toast. */
+    suspend fun deleteTransactionUndoable(id: String): InboxWrite<DeletedDto> =
+        decoded(sendWrite(sender, "DELETE", "/api/transactions/${encode(id)}", null), DeletedDto.serializer(), DeletedDto())
+
+    /**
+     * "Desfazer" uma exclusao (POST /api/deleted/<undo_id>/restore). 404 (passou o prazo ou ja
+     * usado) e 409 (voltou por outro caminho) chegam com a mensagem do servidor.
+     */
+    suspend fun restoreDeleted(undoId: String): InboxWrite<RestoredDto> =
+        decoded(sendWrite(sender, "POST", "/api/deleted/${encode(undoId)}/restore", "{}"), RestoredDto.serializer(), RestoredDto())
+
     /** "Desfazer pagamento": reabre a fatura (DELETE /api/cc-expenses/payments/<lancamento>). */
     suspend fun undoPayment(transactionId: String): InboxWrite<Unit> =
         unit(sendWrite(sender, "DELETE", "/api/cc-expenses/payments/${encode(transactionId)}", null))
@@ -99,6 +110,10 @@ class LancamentosRepository(
     /** As parcelas em aberto da compra (ou o estorno) saem; as pagas ficam (o servidor decide). */
     suspend fun deletePurchase(purchaseId: String): InboxWrite<Unit> =
         unit(sendWrite(sender, "DELETE", "/api/cc-expenses/purchases/${encode(purchaseId)}", null))
+
+    /** O mesmo DELETE da compra, com o `undo_id` da resposta (null num servidor antigo). */
+    suspend fun deletePurchaseUndoable(purchaseId: String): InboxWrite<DeletedDto> =
+        decoded(sendWrite(sender, "DELETE", "/api/cc-expenses/purchases/${encode(purchaseId)}", null), DeletedDto.serializer(), DeletedDto())
 
     // ---- Comprovantes e exportacao ----
 
@@ -147,6 +162,16 @@ class LancamentosRepository(
         is InboxWrite.Offline -> result
         is InboxWrite.SessionExpired -> result
     }
+
+    // A escrita feita com uma resposta que nao se le (vazia, outro formato) vale [fallback]: o servidor fez.
+    private fun <T> decoded(result: InboxWrite<String>, deserializer: DeserializationStrategy<T>, fallback: T): InboxWrite<T> =
+        when (result) {
+            is InboxWrite.Done -> InboxWrite.Done(decodeOrNull(result.value, deserializer) ?: fallback)
+            is InboxWrite.Conflict -> result
+            is InboxWrite.Refused -> result
+            is InboxWrite.Offline -> result
+            is InboxWrite.SessionExpired -> result
+        }
 
     private fun <T> decodeOrNull(body: String, deserializer: DeserializationStrategy<T>): T? = try {
         json.decodeFromString(deserializer, body)

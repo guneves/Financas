@@ -50,6 +50,8 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.planejar.LoadAlerts
+import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -72,13 +74,12 @@ fun AlocacaoScreen(viewModel: AlocacaoViewModel, onBack: () -> Unit, onTab: (Inv
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (viewModel.allocation.offline) AlertMessage(viewModel.allocation.offlineText, AlertTone.WARNING, dismiss)
-                AlertMessage(viewModel.allocation.error, AlertTone.DANGER, dismiss)
+                LoadAlerts(viewModel.allocation, dismiss)
             }
         }
         when {
             data == null && !viewModel.allocation.loaded -> item(key = "loading") { Panel { ListSkeleton(rows = 4, modifier = Modifier.padding(16.dp)) } }
-            data == null -> Unit
+            data == null -> if (viewModel.allocation.failedEmpty) item(key = "failed") { LoadFailedState(viewModel.allocation, viewModel::refreshAll) }
             data.classes.isEmpty() -> item(key = "empty") {
                 EmptyState(stringResource(R.string.inv_aloc_empty_title), stringResource(R.string.inv_aloc_empty_message))
             }

@@ -1,13 +1,17 @@
 import { CreditCard, Users } from 'lucide-react'
 import { budgetsApi } from '../lib/dataApi'
 import { formatCurrency, formatDateBR, formatSignedCurrency } from '../lib/format'
+import { usePrivateFormatter } from '../lib/privacy'
 import { useQuery } from '../lib/queries'
 import { AlertMessage, Skeleton } from './ui'
+import { countText } from '../lib/plural'
 
 // O que soma o realizado de uma categoria do orcamento. As linhas vem de
 // GET /api/budgets/<id>/lines, que usa a mesma lista do total: o que abre aqui
 // sempre fecha com o valor mostrado. So busca quando a categoria esta aberta.
 export default function BudgetLines({ budgetId, month, categoryName, kind }) {
+  const money = usePrivateFormatter(formatCurrency)
+  const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const query = useQuery({
     queryKey: ['orcamento', 'linhas', budgetId, month],
     queryFn: () => budgetsApi.lines(budgetId, month),
@@ -55,20 +59,20 @@ export default function BudgetLines({ budgetId, month, categoryName, kind }) {
                 {line.shared ? (
                   <span className="inline-flex items-center gap-1">
                     <Users className="h-3 w-3" />
-                    sua parte de {formatCurrency(line.total_amount)}
+                    sua parte de {money(line.total_amount)}
                   </span>
                 ) : null}
               </p>
             </div>
             <span className="num shrink-0 text-sm font-semibold text-zinc-800">
-              {formatSignedCurrency(line.amount, Math.sign(line.amount) * sign)}
+              {signedMoney(line.amount, Math.sign(line.amount) * sign)}
             </span>
           </li>
         ))}
       </ul>
       <p className="mt-2 flex justify-between px-1 text-xs text-zinc-600">
-        <span>{lines.length} lançamento(s)</span>
-        <span className="num font-semibold">Total {formatCurrency(query.data.spent)}</span>
+        <span>{countText(lines.length, 'lançamento', 'lançamentos')}</span>
+        <span className="num font-semibold">Total {money(query.data.spent)}</span>
       </p>
     </div>
   )

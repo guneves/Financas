@@ -75,6 +75,8 @@ import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AlertTone
 import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppIcons
+import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.EmptyStateAction
 import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.PendingPill
@@ -82,6 +84,7 @@ import br.financas.app.ui.components.SettingsButton
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -164,6 +167,14 @@ fun HomeScreen(
                 item(key = "alerts") { Alerts(viewModel, onOpenWeb) }
                 if (view == null || home == null) {
                     item(key = "skeleton") { ListSkeleton(rows = 4) }
+                } else if (viewModel.failedEmpty) {
+                    // Nada na tela nem guardado: no lugar dos R$ 0,00, o "Tentar de novo" do puxar.
+                    item(key = "failed") {
+                        EmptyState(
+                            title = stringResource(R.string.home_no_data_title),
+                            action = EmptyStateAction(stringResource(R.string.lanc_retry), viewModel::pullRefresh),
+                        )
+                    }
                 } else {
                     item(key = "hero") { BalanceHero(view, hidden, onOpenWeb) }
                     // O urgente primeiro (dono 2026-12-03): logo abaixo do saldo, antes do resumo.
@@ -176,19 +187,19 @@ fun HomeScreen(
                     // Sem cartao (nenhuma proxima fatura), nada de "Próxima fatura R$ 0,00".
                     if (HomeLogic.showNextInvoice(home.nextInvoices)) {
                         item(key = "invoice") {
-                            NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), onOpenWeb)
+                            NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), hidden, onOpenWeb)
                         }
                     }
-                    item(key = "flow") { CashFlowPanel(view, onOpenWeb) }
+                    item(key = "flow") { CashFlowPanel(view, hidden, onOpenWeb) }
                     val panels = viewModel.panels
-                    if (panels != null) item(key = "categories") { CategoriesPanel(panels, onOpenWeb) }
+                    if (panels != null) item(key = "categories") { CategoriesPanel(panels, hidden, onOpenWeb) }
                     val budget = viewModel.budget
                     if (budget != null && budget.items.isNotEmpty()) {
-                        item(key = "budget") { BudgetStrip(budget, onOpenWeb) }
+                        item(key = "budget") { BudgetStrip(budget, hidden, onOpenWeb) }
                     }
                     if (panels != null) {
-                        item(key = "installments") { InstallmentsPanel(panels, onOpenWeb) }
-                        item(key = "pace") { PacePanel(panels) }
+                        item(key = "installments") { InstallmentsPanel(panels, hidden, onOpenWeb) }
+                        item(key = "pace") { PacePanel(panels, hidden) }
                     } else {
                         item(key = "panels-skeleton") { ListSkeleton(rows = 2) }
                     }
@@ -308,15 +319,24 @@ private fun Alerts(viewModel: HomeViewModel, onOpenWeb: (String) -> Unit) {
                 dismissLabel = dismissLabel,
             )
         }
-        // Sem copia e sem rede a caixa de erro ja diz "Sem conexão": um aviso so.
-        if (viewModel.offline && viewModel.loadError.isEmpty()) {
-            AlertMessage(message = stringResource(R.string.data_offline), tone = AlertTone.INFO, dismissLabel = dismissLabel)
+        // O mesmo aviso do Extrato (ambar, com a hora da copia). Sem copia e sem rede a caixa de
+        // erro ja diz "Sem conexão": um aviso so.
+        val offline = HomeLogic.offlineBanner(viewModel.offline, viewModel.loadError, viewModel.cachedAt)
+        when (offline) {
+            is HomeLogic.OfflineBanner.Stored -> AlertMessage(
+                message = stringResource(R.string.lanc_offline, storedTimeLabel(offline.at)),
+                tone = AlertTone.WARNING,
+                dismissLabel = dismissLabel,
+            )
+            HomeLogic.OfflineBanner.NoCopy -> AlertMessage(message = stringResource(R.string.lanc_offline_no_copy), tone = AlertTone.WARNING, dismissLabel = dismissLabel)
+            null -> Unit
         }
         val pending = viewModel.pendingInBalance
         if (pending > 0) {
             AlertMessage(message = HomeRules.estimateText(pending), tone = AlertTone.INFO, dismissLabel = dismissLabel)
         }
-        viewModel.cachedAt?.let { stored ->
+        // A hora da copia, quando o aviso de sem conexao ainda nao a diz (a leitura nova a caminho).
+        if (offline !is HomeLogic.OfflineBanner.Stored) viewModel.cachedAt?.let { stored ->
             Text(
                 text = stringResource(R.string.data_updated_at, storedTimeLabel(stored)),
                 style = MaterialTheme.typography.bodySmall,
@@ -523,6 +543,7 @@ private fun MonthSummary(summary: HomeSummary, hidden: Boolean, onOpenWeb: (Stri
 private fun NextInvoiceTile(
     home: HomeDto,
     items: List<NextInvoiceItemDto>,
+    hidden: Boolean,
     onOpenWeb: (String) -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -543,7 +564,7 @@ private fun NextInvoiceTile(
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Text(HomeRules.nextInvoiceLabel(months), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    FitText(text = formatCurrency(home.nextInvoicesTotal), maxSize = 24.sp, minSize = 16.sp, color = palette.text)
+                    FitText(text = PrivacyText.money(home.nextInvoicesTotal, hidden), maxSize = 24.sp, minSize = 16.sp, color = palette.text)
                 }
                 val closing = home.nextClosingDate
                 if (allClosed) {
@@ -562,6 +583,7 @@ private fun NextInvoiceTile(
                         it.cardId == invoice.cardId && it.invoiceMonth == invoice.invoiceMonth && it.invoiceYear == invoice.invoiceYear
                     },
                     closedBadge = invoice.payable && !allClosed,
+                    hidden = hidden,
                 )
             }
             // Fatura se paga no app do banco (dono 2026-12-03): no lugar do "Pagar fatura", so a dica.
@@ -574,7 +596,7 @@ private fun NextInvoiceTile(
 
 /** Uma fatura do cartao: fechada por padrao; aberta, as compras dela. */
 @Composable
-private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItemDto>, closedBadge: Boolean = false) {
+private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItemDto>, closedBadge: Boolean = false, hidden: Boolean = false) {
     val palette = LocalPalette.current
     var open by remember(invoice.cardId, invoice.invoiceMonth, invoice.invoiceYear) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.border), color = palette.surface) {
@@ -595,7 +617,7 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
                 if (closedBadge) {
                     Box(Modifier.padding(end = 8.dp)) { Badge(stringResource(R.string.home_invoice_closed), BadgeTone.WARNING) }
                 }
-                Text(formatCurrency(invoice.total), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(PrivacyText.money(invoice.total, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Icon(
                     if (open) AppIcons.ChevronDown else AppIcons.ChevronRight,
                     contentDescription = null,
@@ -616,7 +638,7 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            (if (item.kind == "REFUND") "− " else "") + formatCurrency(item.amount),
+                            if (hidden) HomeLogic.MASKED_CURRENCY else (if (item.kind == "REFUND") "− " else "") + formatCurrency(item.amount),
                             color = palette.text,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(start = 8.dp),
