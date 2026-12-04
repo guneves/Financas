@@ -5,9 +5,10 @@ Cada compra do Tesouro e gravada como os outros titulos de renda fixa
 
 - **Quantos titulos a compra comprou** (`lot_units()`): o informado pelo
   dono (`metadata.treasury_units`) ou valor aplicado / PU da compra. O PU da
-  compra e o do arquivo do Tesouro na data; num titulo sem cupom, ajustado da
-  taxa do arquivo para a taxa contratada (PU = VNA / (1 + taxa) ^ (du/252)),
-  porque o preco muda ao longo do dia e a taxa contratada e a que o dono viu.
+  compra e o do arquivo do Tesouro na data, ajustado da taxa do arquivo para
+  a taxa contratada (sem cupom: PU = VNA / (1 + taxa) ^ (du/252); Renda+ e
+  Educa+: a soma dos pagamentos mensais descontados), porque o preco muda ao
+  longo do dia e a taxa contratada e a que o dono viu.
 - **Valor bruto** = titulos x PU de mercado do dia (PU de venda: o que o
   Tesouro paga na recompra) -- a marcacao a mercado, nao a curva.
 - **Liquido** = bruto - custodia da B3 - IOF - IR, lote a lote:
@@ -124,8 +125,28 @@ def contracted_rate(metadata):
     return None
 
 
+def monthly_payments(series):
+    """As datas dos pagamentos mensais de um Renda+/Educa+ (dia 15, de janeiro do
+    ano da conversao ao vencimento): 240 no Renda+, 60 no Educa+. [] nos outros."""
+    years = tesouro_client.NAMED_BY_CONVERSION.get(series.title_type)
+    maturity = _as_date(series.maturity)
+    if years is None or maturity is None:
+        return []
+    return [date(year, month, 15) for year in range(maturity.year - years, maturity.year + 1) for month in range(1, 13)]
+
+
+def annuity_factor(payments, start, rate):
+    """Soma dos pagamentos (iguais, em VNA) trazidos a `start` pela taxa."""
+    return sum((1 + rate) ** -business_years(start, payment) for payment in payments if payment > start)
+
+
 def purchase_pu(series, purchase_date, metadata):
-    """PU pago na compra: o do arquivo na data, na taxa contratada quando da."""
+    """PU pago na compra: o do arquivo na data, na taxa contratada quando da.
+
+    O arquivo tem o PU de uma hora do dia; o dono comprou a outra taxa. Sem
+    cupom, PU = VNA / (1 + taxa) ^ (du/252); no Renda+/Educa+ o PU e a soma dos
+    pagamentos mensais descontados, entao a razao entre as duas somas (sem isso
+    o Renda+ do dono tinha 0,41 titulo a mais que a BTG, 2026-12-04)."""
     row = series.purchase_row(purchase_date)
     if row is None:
         return None
@@ -134,15 +155,16 @@ def purchase_pu(series, purchase_date, metadata):
         return None
     rate = contracted_rate(metadata)
     market_rate = row["buy_rate"]
-    if (
-        series.title_type in tesouro_client.ZERO_COUPON_TYPES
-        and series.title_type != tesouro_client.SELIC
-        and rate is not None
-        and market_rate is not None
-        and abs(rate - market_rate / 100) <= MAX_RATE_ADJUSTMENT
-    ):
+    if rate is None or market_rate is None or abs(rate - market_rate / 100) > MAX_RATE_ADJUSTMENT:
+        return pu
+    if series.title_type in tesouro_client.ZERO_COUPON_TYPES and series.title_type != tesouro_client.SELIC:
         years = business_years(row["date"], series.maturity)
-        pu *= ((1 + market_rate / 100) / (1 + rate)) ** years
+        return pu * ((1 + market_rate / 100) / (1 + rate)) ** years
+    payments = monthly_payments(series)
+    if payments:
+        at_market = annuity_factor(payments, row["date"], market_rate / 100)
+        if at_market > 0:
+            return pu * annuity_factor(payments, row["date"], rate) / at_market
     return pu
 
 

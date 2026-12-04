@@ -48,6 +48,7 @@ from services import (
     invoices,
     open_finance,
     open_finance_auto,
+    open_finance_crypto,
     open_finance_inbox,
     open_finance_investments,
     open_finance_invoices,
@@ -360,8 +361,11 @@ def _operations_to_reset(conn, user_id, month, going_movements, movements):
     staying = {entry["id"] for entry in movements if entry["action"] == "keep"}
     found = []
     for row in conn.execute(
-        "SELECT id, code, trade_date, investment_id FROM open_finance_investment_operations WHERE user_id = ?",
-        (user_id,),
+        # A compra de cripto (services/open_finance_crypto.py) vem do extrato, nao das
+        # operacoes da Pluggy: o DISMISSED dela (apagada pelo dono) nunca sai.
+        "SELECT id, code, trade_date, investment_id FROM open_finance_investment_operations"
+        " WHERE user_id = ? AND coalesce(pluggy_type, '') <> ?",
+        (user_id, open_finance_crypto.PLUGGY_TYPE),
     ).fetchall():
         if row["investment_id"] in staying:
             continue

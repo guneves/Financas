@@ -59,7 +59,7 @@ from asset_classes import QUOTED_ASSET_CLASSES
 from dates import parse_iso_date
 from db import encode_metadata, new_id, parse_metadata_value, utc_timestamp
 from money import rounded_money
-from services import auto_decisions, broker_statement, invoices, reserve
+from services import auto_decisions, broker_statement, invoices, open_finance_crypto, reserve
 from services import open_finance_fixed_income as fixed_income_ops
 from services.broker_cash import broker_settlement
 from services.corporate_actions import ensure_outside_corporate_actions
@@ -743,6 +743,8 @@ def held_prefill(conn, current_user_id, row, prices=None):
     amount = safe_float(row["amount"])
     expenses = safe_float(row["expenses"])
     metadata = {OP_KEY_METADATA: row["op_key"]}
+    if row["pluggy_type"] == open_finance_crypto.PLUGGY_TYPE:
+        return open_finance_crypto.prefill(row, OP_KEY_METADATA)
     if row["pluggy_type"] == fixed_income_ops.PLUGGY_FIXED_INCOME:
         raw = fixed_income_ops.raw_position(conn, current_user_id, row["pluggy_investment_id"])
         terms = fixed_income_ops.partial_terms(raw, prices)

@@ -78,8 +78,9 @@ ISSUER_ALIASES = {
     "bb": ("banco do brasil", "bco do brasil", "bco brasil", "bb", "ourocard"),
     "btg": ("btg",),
     # "Meal and Voucher" e como o Samsung Wallet chama o cartao de beneficios
-    # (captura de 2026-10-21); o unico do dono e o Flash.
-    FLASH_ISSUER: ("flash", "meal and voucher"),
+    # (captura de 2026-10-21), e "Benefits Virtual Card" desde 2026-12-04; o
+    # unico do dono e o Flash.
+    FLASH_ISSUER: ("flash", "meal and voucher", "benefits virtual card"),
 }
 
 
