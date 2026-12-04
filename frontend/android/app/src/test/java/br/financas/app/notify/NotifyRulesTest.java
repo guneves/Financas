@@ -81,6 +81,10 @@ public class NotifyRulesTest {
         NotifyRules.Captured flash = row("com.samsung.android.spay", "k", 1L);
         flash.title = "Card used for Meal and Voucher";
         assertTrue(NotifyRules.accepts(flash, false));
+        // O mesmo cartao, renomeado pelo Samsung Wallet (aviso de 2026-12-04).
+        NotifyRules.Captured benefits = row("com.samsung.android.spay", "k", 1L);
+        benefits.title = "Benefits Virtual Card";
+        assertTrue(NotifyRules.accepts(benefits, false));
         NotifyRules.Captured btg = row("com.samsung.android.spay", "k", 1L);
         btg.title = "BTG Pactual Banking";
         assertFalse(NotifyRules.accepts(btg, false));

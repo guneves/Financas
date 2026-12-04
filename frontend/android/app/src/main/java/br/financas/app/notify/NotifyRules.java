@@ -70,11 +70,15 @@ public final class NotifyRules {
     /** O app da corretora: dele so sai o Pix/TED de ou para um banco (NotifyParsers). */
     public static final String BROKERAGE_PACKAGE = "com.btg.pactual.digital.mobile";
 
-    /** O cartao do Flash no Samsung Wallet: "Card used for Meal and Voucher" (ou o nome Flash). */
+    /**
+     * O cartao do Flash no Samsung Wallet: "Card used for Meal and Voucher" (captura de
+     * 2026-10-21), "Benefits Virtual Card" (desde 2026-12-04), ou o nome Flash.
+     */
     public static boolean isFlashCardName(String title) {
         if (title == null) return false;
         String plain = title.replace('\u00A0', ' ').toLowerCase(Locale.ROOT);
-        return plain.contains("meal and voucher") || plain.contains("flash");
+        return plain.contains("meal and voucher") || plain.contains("benefits virtual card")
+            || plain.contains("flash");
     }
 
     /**

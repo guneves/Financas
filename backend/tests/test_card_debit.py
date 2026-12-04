@@ -203,6 +203,18 @@ class TestAprovar:
         [item] = pending(client, auth)
         assert (item["entry_type"], item["account_id"], item["guessed"]) == ("EXPENSE", flash_account, [])
 
+    def test_samsung_benefits_virtual_card_is_the_flash_too(self, client, auth):
+        # Aviso de 2026-12-04: o Samsung Wallet renomeou o cartao do Flash
+        # ("Benefits Virtual Card / FEIRA GETULIO VARGAS R$ 10,90").
+        flash_account = create_account(client, auth, "Flash")
+        create_card(client, auth, name="Itaú Visa", due_day=10, closing_day=3)
+        create_card(client, auth, name="Flash", credit_enabled=False, debit_account_id=flash_account)
+        [result] = send(client, auth, detection(amount_cents=1090, card_name="Benefits Virtual Card",
+                                                merchant="FEIRA GETULIO VARGAS"))
+        assert result["status"] == "new"
+        [item] = pending(client, auth)
+        assert (item["entry_type"], item["account_id"], item["card_id"]) == ("EXPENSE", flash_account, None)
+
     def test_the_flash_app_lands_in_the_flash_account(self, client, auth):
         flash_account = create_account(client, auth, "Flash")
         create_account(client, auth, "Itaú")
