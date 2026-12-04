@@ -42,6 +42,7 @@ from services import (
     inbox,
     open_finance_auto,
     open_finance_check,
+    open_finance_crypto,
     open_finance_inbox,
     open_finance_investments,
     open_finance_invoices,
@@ -415,6 +416,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
     orphans_removed = 0
     resolved = {}
     auto = None
+    crypto = {}
     today_text = _day_text(today)
     with get_db() as conn:
         _save_item_status(conn, current_user_id, of_item_id, pluggy_item)
@@ -499,6 +501,8 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             counts["near_match"] = near
         if investments is not None:
             investments = open_finance_investments.apply(conn, current_user_id, of_item_id, investments, today)
+        # A compra de cripto da BTG so aparece no extrato da corretora (services/open_finance_crypto.py).
+        crypto = open_finance_crypto.apply(conn, current_user_id, of_item_id, today)
         if record and open_finance_auto.enabled(conn, current_user_id):
             auto = open_finance_auto.record_pending(conn, current_user_id, today)
         if record and open_finance_auto.enabled(conn, current_user_id):
@@ -520,7 +524,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             # Os conflitos que se resolvem sozinhos (automation-prompt 1.4): o
             # valor do banco passado o prazo, a linha sumida pela prova do saldo.
             resolved = conflict_resolution.resolve(conn, current_user_id, of_item_id, today)
-    if open_finance_investments.recorded_any(investments) or reserve_recorded:
+    if open_finance_investments.recorded_any(investments) or crypto.get("recorded") or crypto.get("fees") or reserve_recorded:
         realized_results.refresh_realized_results(current_user_id)
     logger.info(
         "Open Finance: pull",
@@ -534,6 +538,8 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
         result["auto_recorded"] = auto
     if investments is not None:
         result["investments"] = investments
+    if any(crypto.values()):
+        result["crypto"] = crypto
     return result
 
 

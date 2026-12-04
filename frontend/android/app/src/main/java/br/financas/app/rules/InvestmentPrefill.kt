@@ -110,6 +110,7 @@ object InvestmentPrefill {
         "lot" to "as cotas da compra",
         "amount" to "o valor",
         "tradeDate" to "a data",
+        "quote" to "a cotação do dia (lance a quantidade)",
     )
 
     /** Por que a operacao espera, em portugues (heldReasonLabel da web). */

@@ -284,6 +284,7 @@ const HELD_FIELDS = {
   lot: 'as cotas da compra',
   amount: 'o valor',
   tradeDate: 'a data',
+  quote: 'a cotação do dia (lance a quantidade)',
 }
 
 export function heldReasonLabel(reason) {

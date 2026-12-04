@@ -170,6 +170,21 @@ class TestTheRules:
         # Uma taxa absurda nao mexe no PU (outro titulo ou erro de digitacao).
         assert treasury.purchase_pu(series, D1, {**IPCA_TERMS, "annual_rate": 0.12}) == pytest.approx(1000.00)
 
+    def test_renda_mais_purchase_pu_moves_to_the_contracted_rate(self, treasury, prices):
+        """Do real (2026-12-04): sem o ajuste, o Renda+ 2065 do dono tinha 47,97
+        titulos e a BTG 47,56; com ele, 47,59. O PU e a soma dos 240 pagamentos."""
+        series = prices.find_title("Tesouro Renda+ Aposentadoria Extra 2065")
+        terms = {**IPCA_TERMS, "maturity_date": "2084-12-15"}
+        assert treasury.purchase_pu(series, D1, {**terms, "annual_rate": 0.069}) == pytest.approx(180.00)
+        payments = treasury.monthly_payments(series)
+        assert (len(payments), payments[0], payments[-1]) == (240, date(2065, 1, 15), date(2084, 12, 15))
+        # Comprou a 7,00% com o arquivo em 6,90%: pagou menos, entao comprou mais titulos.
+        higher = treasury.purchase_pu(series, D1, {**terms, "annual_rate": 0.070})
+        expected = 180.00 * treasury.annuity_factor(payments, D1, 0.070) / treasury.annuity_factor(payments, D1, 0.069)
+        assert higher == pytest.approx(expected)
+        assert 0.95 * 180.00 < higher < 0.99 * 180.00
+        assert treasury.purchase_pu(series, D1, {**terms, "annual_rate": 0.12}) == pytest.approx(180.00)
+
     def test_the_average_rate_gives_the_same_value_at_maturity(self, treasury):
         lots = [
             {"cost": 1000.0, "rate": 0.065, "purchase_date": D1},
