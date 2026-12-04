@@ -13,6 +13,8 @@ import {
   isPastDue,
   overdueDetail,
   undismissedItems,
+  waitingAttentionItem,
+  withWaiting,
 } from './attentionRules.js'
 
 // As regras dos avisos sao do servidor desde a proposta home-attention-invoices.md:
@@ -97,7 +99,24 @@ test('para onde cada aviso leva', () => {
   assert.deepEqual(attentionLink('RECURRING'), { to: '/planejamento/recorrentes', label: 'Ver recorrentes' })
   assert.deepEqual(attentionLink('OVER_BUDGET'), { to: '/planejamento/orcamento', label: 'Ver orçamento' })
   assert.equal(attentionLink('OUTRO'), null)
-  assert.equal(Object.keys(ATTENTION_LINKS).length, 5)
+  assert.deepEqual(attentionLink('WAITING'), { to: '/lancamentos/extrato', label: 'Ver no Extrato' })
+  assert.equal(Object.keys(ATTENTION_LINKS).length, 6)
+})
+
+test('o que espera no Extrato vira aviso: texto, chave com o numero, ordem', () => {
+  assert.equal(waitingAttentionItem(0), null)
+  assert.equal(waitingAttentionItem(undefined), null)
+  assert.deepEqual(attentionText(waitingAttentionItem(1)), { title: '1 movimento espera você decidir', detail: '' })
+  assert.deepEqual(attentionText(waitingAttentionItem(4)), { title: '4 movimentos esperam você decidir', detail: '' })
+  // Dispensar "4" nao esconde quando vira 5.
+  const dismissed = addDismissed([], [waitingAttentionItem(4).key])
+  assert.equal(undismissedItems([waitingAttentionItem(4)], dismissed).length, 0)
+  assert.equal(undismissedItems([waitingAttentionItem(5)], dismissed).length, 1)
+  // Conta no sino (a lista toda) e fica depois da fatura vencida.
+  const server = [{ key: 'v', kind: 'INVOICE_OVERDUE', tone: 'danger' }, { key: 'r', kind: 'RECURRING', tone: 'warning' }]
+  assert.deepEqual(withWaiting(server, 4).map((entry) => entry.kind), ['INVOICE_OVERDUE', 'WAITING', 'RECURRING'])
+  assert.equal(withWaiting(server, 0), server)
+  assert.equal(bellLabel(withWaiting([], 4).length), 'Precisa de atenção: 1 aviso')
 })
 
 test('o selo do sino: todos os avisos, 9+ acima de nove', () => {

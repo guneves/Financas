@@ -399,6 +399,7 @@ fun LaunchSheetView(state: LaunchSheetState, hidden: Boolean, app: Application) 
         title = stringResource(R.string.inv_launch_title),
         sheetState = sheetState,
         onDismiss = state::close,
+        error = state.error,
         footer = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -424,7 +425,6 @@ fun LaunchSheetView(state: LaunchSheetState, hidden: Boolean, app: Application) 
                 value = form.mode,
                 onChange = state::changeMode,
             )
-            AlertMessage(state.error, AlertTone.DANGER, dismiss)
             Field(stringResource(R.string.inv_launch_asset_type)) {
                 if (buy) {
                     SelectField(

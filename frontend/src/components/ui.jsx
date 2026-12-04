@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
@@ -727,13 +727,24 @@ const alertTones = {
   info: { classes: 'border-sky-200 bg-sky-50 text-sky-700', icon: Info },
 }
 
+// Dentro do corpo rolavel de um Sheet (ver Sheet): o erro que aparece la em cima
+// rola ate ficar a vista, senao "Salvar nao faz nada" com o corpo rolado ate o fim.
+const SheetBodyContext = createContext(false)
+
 // O unico banner de aviso/erro do app. `message` ou `children`; nada = nao renderiza.
 export function AlertMessage({ tone = 'danger', message, children, onDismiss, dismissLabel = 'Fechar aviso', className = '' }) {
   const content = children ?? message
+  const inSheet = useContext(SheetBodyContext)
+  const ref = useRef(null)
+  const shownKey = typeof content === 'string' ? content : Boolean(content)
+  useEffect(() => {
+    if (!inSheet || tone !== 'danger' || !shownKey) return
+    ref.current?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }, [inSheet, tone, shownKey])
   if (!content) return null
   const { classes, icon: Icon } = alertTones[tone] || alertTones.danger
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={cx('flex animate-slide-down items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium', classes, className)}>
+    <div ref={ref} role={tone === 'danger' ? 'alert' : 'status'} className={cx('flex animate-slide-down items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium', classes, className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">{content}</div>
       {onDismiss ? (
@@ -987,14 +998,17 @@ export function Expand({ open, id, className = '', innerClassName = '', children
 // com a area visivel (no APK, o adjustResize faz o mesmo).
 // Vai para document.body via portal: o wrapper animado do Layout tem transform,
 // o que faria `fixed` se medir pela pagina e nao pela janela.
-export function Sheet({ open, onClose, title, description, children, footer, className = '' }) {
+// O erro de salvar: `error` (+ `onDismissError`) fica preso logo acima do rodape,
+// sempre a vista do botao Salvar (como o AppSheet do APK). Um AlertMessage de
+// erro dentro do corpo tambem rola ate aparecer quando surge.
+export function Sheet({ open, onClose, title, description, children, footer, error = '', onDismissError, className = '' }) {
   const { mounted, closing } = usePresence(open, 200)
   // Na saida, mostra o ultimo conteudo aberto: quem chama costuma zerar o
   // estado junto com o `open` (ex.: o alvo vira null), e o sheet piscaria
   // vazio enquanto some.
   const lastOpenRef = useRef(null)
-  if (open) lastOpenRef.current = { title, description, children, footer }
-  const shown = open ? { title, description, children, footer } : lastOpenRef.current || {}
+  if (open) lastOpenRef.current = { title, description, children, footer, error }
+  const shown = open ? { title, description, children, footer, error } : lastOpenRef.current || {}
 
   useLayer(open, onClose, { locksScroll: true })
 
@@ -1024,8 +1038,15 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
           </div>
           <IconButton label="Fechar" icon={X} variant="subtle" onClick={onClose} />
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{shown.children}</div>
-        {shown.footer ? <div className="border-t border-zinc-100 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{shown.footer}</div> : null}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          <SheetBodyContext.Provider value>{shown.children}</SheetBodyContext.Provider>
+        </div>
+        {shown.error ? (
+          <div className="border-t border-zinc-100 px-5 pt-3">
+            <AlertMessage message={shown.error} onDismiss={onDismissError} />
+          </div>
+        ) : null}
+        {shown.footer ? <div className={cx('px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]', !shown.error && 'border-t border-zinc-100')}>{shown.footer}</div> : null}
       </div>
     </div>,
     document.body

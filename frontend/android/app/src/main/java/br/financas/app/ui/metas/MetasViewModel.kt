@@ -103,6 +103,10 @@ class MetasViewModel(application: Application) : AndroidViewModel(application) {
         sheetError = ""
     }
 
+    fun dismissSheetError() {
+        sheetError = ""
+    }
+
     fun changeForm(form: Goals.GoalForm) {
         sheet = sheet?.copy(form = form)
     }

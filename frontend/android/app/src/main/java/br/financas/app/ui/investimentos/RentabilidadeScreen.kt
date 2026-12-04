@@ -175,8 +175,8 @@ private fun ReturnsChartPanel(data: ReturnsDto, classLabel: String?, viewModel: 
             val baseMonth = shortMonthLabel(data.comparison?.baseMonth)
             val footnotes = ReturnsFootnotes.of(comparisons)
             PanelTitle(stringResource(R.string.inv_rent_chart_title), stringResource(R.string.inv_rent_chart_short, baseMonth))
-            // Os cartoes: o total de cada indice no periodo e o liga/desliga da linha dele.
-            comparisons.chunked(2).forEach { row ->
+            // Os cartoes: o total de cada indice no periodo e o liga/desliga da linha dele. So os com dado.
+            ReturnsFootnotes.cards(comparisons).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { item ->
                         val on = item.available && item.code in viewModel.visible
@@ -285,7 +285,7 @@ private fun AssetsPanel(data: ReturnsDto, hidden: Boolean) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_by_asset_title), stringResource(R.string.inv_rent_assets_description)) }
-                Badge(stringResource(R.string.inv_assets_count, data.assets.size))
+                Badge(InvestCounts.assets(data.assets.size))
             }
             if (data.assets.isEmpty()) {
                 EmptyState(stringResource(R.string.inv_rent_assets_empty))

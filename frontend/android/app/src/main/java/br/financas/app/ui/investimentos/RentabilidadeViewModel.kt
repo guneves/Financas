@@ -87,11 +87,17 @@ class RentabilidadeViewModel(application: Application) : AndroidViewModel(applic
 /**
  * As notas dos indices debaixo do grafico de Rentabilidade, separadas: [inline] as de um indice que
  * aparece mas falta mes (o IPCA ainda nao divulgado), curtas e a vista; [more] as de um indice
- * indisponivel (o cartao ja diz "indisponível"), atras do "Como funciona". Texto do servidor, so
+ * indisponivel (que nem ganha cartao, ver [cards]), atras do "Como funciona". Texto do servidor, so
  * rearrumado.
  */
 data class ReturnsFootnotes(val inline: List<String>, val more: List<String>) {
     companion object {
+        /**
+         * Os cartoes de comparacao acima do grafico: so os indices com dado. Um "indisponível"
+         * (IFIX, IDIV sem historico) ocupava meia linha para nao dizer nada; o porque fica na nota.
+         */
+        fun cards(items: List<ReturnsRules.Comparison>): List<ReturnsRules.Comparison> = items.filter { it.available }
+
         /**
          * O rotulo so entra quando a nota nao comeca com ele ("IPCA: IPCA a partir de..." vira
          * "IPCA a partir de..."). O CDI fica de fora (o resumo ja fala dele).

@@ -106,6 +106,10 @@ class AReceberViewModel(application: Application) : AndroidViewModel(application
     private var chosenByOwner = false
     private var payJob: Job? = null
 
+    fun dismissPayError() {
+        payError = ""
+    }
+
     fun openPay(items: List<ReceivableDto>) {
         if (items.isEmpty() || savingKey.isNotEmpty()) return
         paying = items

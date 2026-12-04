@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Bell, ChevronRight, CreditCard, Repeat, Target, Wallet } from 'lucide-react'
+import { Bell, ChevronRight, CreditCard, Repeat, Smartphone, Target, Wallet } from 'lucide-react'
 import { useAttentionItems } from '../lib/attention'
 import { attentionLink, attentionText, bellBadge, bellLabel } from '../lib/attentionRules'
 import { formatCurrency } from '../lib/format'
@@ -24,6 +24,7 @@ const ICONS = {
   AUTOPAY_SHORTFALL: Wallet,
   RECURRING: Repeat,
   OVER_BUDGET: Target,
+  WAITING: Smartphone,
 }
 
 // Titulo e detalhe de um aviso (lib/attentionRules.js). O saldo da conta (e o

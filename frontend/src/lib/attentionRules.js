@@ -71,9 +71,32 @@ export function attentionText(item, privateMoney = formatCurrency) {
       return { title: `${item.count} ${item.count === 1 ? 'recorrência vencida' : 'recorrências vencidas'}`, detail: '' }
     case 'OVER_BUDGET':
       return { title: `${item.category_name} passou do orçamento`, detail: `${formatCurrency(item.spent)} de ${formatCurrency(item.available)}` }
+    case 'WAITING':
+      return { title: waitingTitle(item.count), detail: '' }
     default:
       return { title: '', detail: '' }
   }
+}
+
+// O que nao gravou sozinho e espera no Extrato (o `waiting` de GET /api/review):
+// um aviso do cliente, junto dos do servidor. A chave muda com o numero: dispensar
+// "4 movimentos" nao esconde o quinto que chegar. Depois dos vermelhos (fatura
+// vencida), antes do resto. Mesmo texto no APK (AttentionRules.kt).
+export function waitingTitle(count) {
+  return count === 1 ? '1 movimento espera você decidir' : `${count} movimentos esperam você decidir`
+}
+
+export function waitingAttentionItem(count) {
+  const waiting = Number(count) || 0
+  if (waiting <= 0) return null
+  return { kind: 'WAITING', key: `aguardando:${waiting}`, tone: 'warning', count: waiting }
+}
+
+export function withWaiting(items = [], count = 0) {
+  const waiting = waitingAttentionItem(count)
+  if (!waiting) return items
+  const danger = items.filter((item) => item.tone === 'danger')
+  return [...danger, waiting, ...items.filter((item) => item.tone !== 'danger')]
 }
 
 // Para onde cada aviso leva quando nao ha uma acao na propria tela.
@@ -83,6 +106,7 @@ export const ATTENTION_LINKS = {
   AUTOPAY_SHORTFALL: { to: '/lancamentos/cartoes', label: 'Ver faturas' },
   RECURRING: { to: '/planejamento/recorrentes', label: 'Ver recorrentes' },
   OVER_BUDGET: { to: '/planejamento/orcamento', label: 'Ver orçamento' },
+  WAITING: { to: '/lancamentos/extrato', label: 'Ver no Extrato' },
 }
 
 export function attentionLink(kind) {

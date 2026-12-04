@@ -25,8 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import br.financas.app.R
 import br.financas.app.ui.theme.LocalPalette
 
 /**
@@ -37,6 +39,9 @@ import br.financas.app.ui.theme.LocalPalette
  * campo com a sua altura) e uma linha marca a borda enquanto ha mais para cima ou para baixo;
  * sem ela, os rotulos do fim pareciam campos achatados sob o Salvar. O sheet nao sobe atras da
  * barra de status. [scrollState]: para a tela rolar ao topo (um erro que aparece la em cima).
+ *
+ * [error]: o erro do Salvar, logo acima do rodape, sempre a vista (no alto do conteudo ele ficava
+ * escondido de quem rolou ate o fim e tocou Salvar: parecia que o botao nao fazia nada).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +51,8 @@ fun AppSheet(
     onDismiss: () -> Unit,
     footer: @Composable () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
+    error: String = "",
+    onDismissError: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -76,6 +83,12 @@ fun AppSheet(
                 content = content,
             )
             ScrollEdge(visible = scrollState.canScrollForward, atTop = true)
+            AlertMessage(
+                message = error,
+                dismissLabel = stringResource(R.string.lanc_dismiss),
+                onDismiss = onDismissError,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
             footer()
             Spacer(Modifier.height(16.dp))
         }

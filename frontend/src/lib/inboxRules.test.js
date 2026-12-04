@@ -184,7 +184,7 @@ test('ready items, remember and the texts', () => {
 test('recurringText: the occurrence approving settles, the opt-out and the settled one', () => {
   const recurring = { description: 'Netflix', date: '2026-10-05', amount: 55.9, exact_amount: true, settled: false }
   assert.equal(recurringText({ recurring: null }), '')
-  assert.match(recurringText({ recurring }), /^Recorrente: ao aprovar, "Netflix" de 05\/10 fica como feita/)
+  assert.match(recurringText({ recurring }), /^Recorrente: ao gravar, "Netflix" de 05\/10 fica como feita/)
   assert.match(
     recurringText({ recurring: { ...recurring, exact_amount: false } }),
     /\(previsto R\$\s55,90\)/

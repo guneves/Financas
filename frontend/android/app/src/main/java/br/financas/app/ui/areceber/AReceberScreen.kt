@@ -134,6 +134,8 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
         title = stringResource(if (editing) R.string.areceber_change_title else R.string.areceber_pay_title),
         sheetState = sheetState,
         onDismiss = viewModel::closePay,
+        error = viewModel.payError,
+        onDismissError = viewModel::dismissPayError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closePay, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !busy)
@@ -153,7 +155,6 @@ private fun PaidBySheet(items: List<ReceivableDto>, viewModel: AReceberViewModel
                 fontSize = 14.sp,
                 color = palette["zinc-600"],
             )
-            AlertMessage(viewModel.payError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             val choices = viewModel.choices
             if (choices == null) {
                 ListSkeleton(rows = 3)
@@ -199,7 +200,7 @@ private fun ChoiceRow(title: String, detail: String, amount: String?, selected: 
                 Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text)
+            if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -272,31 +273,43 @@ private fun ItemRow(item: ReceivableDto, viewModel: AReceberViewModel) {
                 if (settled) append(stringResource(R.string.areceber_paid_on, formatDateBR(localDateOfTimestamp(item.settledAt))))
                 item.paidBy?.let { append(stringResource(R.string.areceber_paid_with, it.description.orEmpty(), formatCurrency(it.amount))) }
             }
-            Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (settled) Text(stringResource(R.string.areceber_change), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette["emerald-700"])
         }
-        Text(
-            formatCurrency(item.othersAmount),
-            fontWeight = FontWeight.SemiBold,
-            color = if (settled) palette["zinc-400"] else palette.text,
-            textDecoration = if (settled) TextDecoration.LineThrough else null,
-        )
-        if (settled) {
-            val label = stringResource(R.string.areceber_reopen)
-            Surface(
-                onClick = { viewModel.settle(key, listOf(item), false) },
-                enabled = viewModel.savingKey.isEmpty(),
-                shape = CircleShape,
-                color = palette.surface,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = label },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (viewModel.savingKey == key) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.muted)
-                    else Icon(AppIcons.Undo, null, tint = palette["zinc-700"], modifier = Modifier.size(18.dp))
-                }
-            }
-        } else {
-            AppButton(stringResource(R.string.areceber_paid), { viewModel.openPay(listOf(item)) }, enabled = viewModel.savingKey.isEmpty())
+        // O valor em cima da acao, nao ao lado: com a fonte do sistema grande, valor + "Pago" lado a
+        // lado deixavam a descricao e o detalhe (data, cartao, "dividida, total") com poucas letras.
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                formatCurrency(item.othersAmount),
+                fontWeight = FontWeight.SemiBold,
+                color = if (settled) palette["zinc-400"] else palette.text,
+                textDecoration = if (settled) TextDecoration.LineThrough else null,
+                maxLines = 1,
+                softWrap = false,
+            )
+            ItemAction(item, settled, key, viewModel)
         }
+    }
+}
+
+@Composable
+private fun ItemAction(item: ReceivableDto, settled: Boolean, key: String, viewModel: AReceberViewModel) {
+    val palette = LocalPalette.current
+    if (settled) {
+        val label = stringResource(R.string.areceber_reopen)
+        Surface(
+            onClick = { viewModel.settle(key, listOf(item), false) },
+            enabled = viewModel.savingKey.isEmpty(),
+            shape = CircleShape,
+            color = palette.surface,
+            modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (viewModel.savingKey == key) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.muted)
+                else Icon(AppIcons.Undo, null, tint = palette["zinc-700"], modifier = Modifier.size(18.dp))
+            }
+        }
+    } else {
+        AppButton(stringResource(R.string.areceber_paid), { viewModel.openPay(listOf(item)) }, enabled = viewModel.savingKey.isEmpty())
     }
 }

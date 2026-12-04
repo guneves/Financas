@@ -715,6 +715,10 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
         editForm = form
     }
 
+    fun dismissEditError() {
+        editError = ""
+    }
+
     fun cancelEditing() {
         if (!saving) {
             editing = null
@@ -769,7 +773,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
             rows = rows?.filter { it.id != row.id }
             editing = null
             editForm = null
-            write(R.string.extrato_delete_failed, null) {
+            write(R.string.extrato_delete_failed, app.getString(R.string.extrato_deleted)) {
                 repo.deleteTransaction(row.id).also { if (it !is InboxWrite.Done) refreshAll() }
             }
         }
@@ -855,6 +859,10 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
                 if (exportChoice.columns.isEmpty()) exportChoice = exportChoice.copy(columns = exportColumns.map { it.key }.toSet())
             }
         }
+    }
+
+    fun dismissExportError() {
+        exportError = ""
     }
 
     fun closeExport() {

@@ -29,7 +29,6 @@ import br.financas.app.data.ExportColumnDto
 import br.financas.app.data.InboxWrite
 import br.financas.app.data.InvestmentExportColumnsDto
 import br.financas.app.data.Load
-import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppSheet
 import br.financas.app.ui.components.ButtonVariant
@@ -131,6 +130,7 @@ fun InvestExportSheet(state: InvestExportState, title: String, description: Stri
         title = title,
         sheetState = sheetState,
         onDismiss = state::close,
+        error = state.error,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), state::close, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -140,7 +140,6 @@ fun InvestExportSheet(state: InvestExportState, title: String, description: Stri
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(description, color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = state.error, dismissLabel = stringResource(R.string.lanc_dismiss))
             SegmentedChoice(
                 items = listOf(
                     SelectOption("xlsx", stringResource(R.string.extrato_export_xlsx)),

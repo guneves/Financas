@@ -12,6 +12,7 @@ import {
   Button,
   EmptyState,
   Field,
+  FitValue,
   ListSkeleton,
   Menu,
   PageHeader,
@@ -163,7 +164,8 @@ function Figure({ label, value, hint }) {
   return (
     <div className="min-w-0 rounded-2xl bg-zinc-50 px-3 py-2.5">
       <p className="text-xs font-medium text-zinc-500">{label}</p>
-      <p className="num mt-0.5 whitespace-normal break-words text-left font-semibold text-zinc-900">{value}</p>
+      {/* Uma linha so, encolhendo: quebrado, "R$ 19.907.804,9 / 1" (390 px e 1440 px). */}
+      <FitValue measure={value} baseSize={16} minSize={11} className="num mt-0.5 text-left font-semibold text-zinc-900">{value}</FitValue>
       {hint ? <p className="mt-0.5 text-xs text-zinc-500">{hint}</p> : null}
     </div>
   )
@@ -244,16 +246,16 @@ export default function Metas() {
                 <Figure label="Faltam" value={privateMoney(goal.remaining)} />
                 <Figure label="Objetivo" value={privateMoney(goal.target_amount)} />
                 {goal.kind === 'MONTHLY_INCOME'
-                  ? <Figure label="Recebido em 12 meses" value={formatCurrency(goal.income_last_12_months)} />
+                  ? <Figure label="Recebido em 12 meses" value={privateMoney(goal.income_last_12_months)} />
                   : <Figure label="Previsão" value={forecastText(goal)} hint={forecastHint(goal)} />}
               </div>
 
               {goal.kind !== 'MONTHLY_INCOME' ? (
                 <p className="mt-3 text-sm text-zinc-600">
-                  Aporte de {formatCurrency(goal.monthly_contribution)}/mês
+                  Aporte de {privateMoney(goal.monthly_contribution)}/mês
                   {goal.annual_return_percent !== null ? ` a ${formatPercent(goal.annual_return_percent, 1)} ao ano` : ', sem rentabilidade'}
                   {goal.target_month && !goal.reached && goal.required_contribution !== null
-                    ? `. Para chegar em ${monthLabel(goal.target_month)}: ${formatCurrency(goal.required_contribution)}/mês.`
+                    ? `. Para chegar em ${monthLabel(goal.target_month)}: ${privateMoney(goal.required_contribution)}/mês.`
                     : '.'}
                 </p>
               ) : null}

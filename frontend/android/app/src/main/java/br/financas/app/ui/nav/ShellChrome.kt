@@ -54,6 +54,8 @@ import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.ConfirmDialog
 import br.financas.app.ui.components.ConfirmRequest
 import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.FitText
+import br.financas.app.ui.components.cappedFontSize
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.theme.LocalPalette
@@ -114,16 +116,22 @@ private fun NavTab(icon: ImageVector, name: String, active: Boolean, onClick: ()
         ) {
             Icon(icon, contentDescription = null, tint = if (active) palette["emerald-800"] else palette.muted, modifier = Modifier.size(20.dp))
         }
-        Text(
+        // Cinco lugares num celular de 411 dp: o rotulo cresce com a fonte do sistema so ate
+        // NAV_LABEL_MAX_SCALE ("Lançamentos" inteiro a 1,3x) e, se ainda nao couber, encolhe.
+        FitText(
             text = name,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            maxSize = cappedFontSize(11f, NAV_LABEL_MAX_SCALE),
+            minSize = cappedFontSize(9f, NAV_LABEL_MAX_SCALE),
             color = if (active) palette.text else palette.muted,
-            maxLines = 1,
+            fontWeight = FontWeight.SemiBold,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
         )
     }
 }
+
+/** O teto da escala da fonte nos rotulos da barra de baixo (a fonte do sistema vai a 1,3x ou mais). */
+private const val NAV_LABEL_MAX_SCALE = 1.15f
 
 /** O "+" (o "+ Novo"): o botao verde de 48 dp no meio da barra de baixo. */
 @Composable

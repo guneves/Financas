@@ -168,12 +168,16 @@ fun HomeScreen(
                     item(key = "hero") { BalanceHero(view, hidden, onOpenWeb) }
                     // O urgente primeiro (dono 2026-12-03): logo abaixo do saldo, antes do resumo.
                     val shown = viewModel.shownAttention
-                    if (shown.isNotEmpty()) {
-                        item(key = "attention") { NeedsAttention(shown, viewModel, onOpenWeb) }
+                    val waiting = viewModel.shownWaiting
+                    if (shown.isNotEmpty() || waiting != null) {
+                        item(key = "attention") { NeedsAttention(shown, waiting, viewModel, onOpenWeb) }
                     }
                     item(key = "summary") { MonthSummary(view.summary, hidden, onOpenWeb) }
-                    item(key = "invoice") {
-                        NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), onOpenWeb)
+                    // Sem cartao (nenhuma proxima fatura), nada de "Próxima fatura R$ 0,00".
+                    if (HomeLogic.showNextInvoice(home.nextInvoices)) {
+                        item(key = "invoice") {
+                            NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), onOpenWeb)
+                        }
                     }
                     item(key = "flow") { CashFlowPanel(view, onOpenWeb) }
                     val panels = viewModel.panels
@@ -229,7 +233,7 @@ private fun HomeTopBar(viewModel: HomeViewModel) {
             )
         }
         PendingPill()
-        BellButton(viewModel.attention.size, viewModel::openBell)
+        BellButton(viewModel.bellCount, viewModel::openBell)
         RoundIconButton(
             icon = if (hidden) AppIcons.EyeOff else AppIcons.Eye,
             label = stringResource(if (hidden) R.string.home_privacy_show else R.string.home_privacy_hide),
@@ -629,16 +633,18 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
 @Composable
 private fun NeedsAttention(
     items: List<br.financas.app.data.AttentionItemDto>,
+    waiting: HomeLogic.WaitingAttention?,
     viewModel: HomeViewModel,
     onOpenWeb: (String) -> Unit,
 ) {
     val palette = LocalPalette.current
     val dismissLabel = stringResource(R.string.home_attention_dismiss)
+    val total = items.size + if (waiting != null) 1 else 0
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(AppIcons.BellRing, contentDescription = null, tint = palette["zinc-600"], modifier = Modifier.size(16.dp))
             Text(
-                text = stringResource(R.string.home_attention_title, items.size),
+                text = stringResource(R.string.home_attention_title, total),
                 color = palette["zinc-600"],
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
@@ -655,9 +661,13 @@ private fun NeedsAttention(
                 }
             }
         }
-        items.forEach { item ->
+        // Os movimentos que nao gravaram sozinhos: depois dos vermelhos, como na web.
+        val at = HomeLogic.waitingPosition(items.map { it.tone })
+        items.forEachIndexed { index, item ->
+            if (index == at && waiting != null) WaitingCard(waiting, onOpenWeb)
             AttentionCard(item, viewModel, onOpenWeb)
         }
+        if (at >= items.size && waiting != null) WaitingCard(waiting, onOpenWeb)
     }
 }
 
@@ -687,6 +697,21 @@ private fun AttentionCard(item: br.financas.app.data.AttentionItemDto, viewModel
                 } else {
                     link?.let { target -> LinkText(target.label) { onOpenWeb(target.route) } }
                 }
+            }
+        }
+    }
+}
+
+/** "N movimentos esperam você decidir": o que nao gravou sozinho, resolvido no Extrato. */
+@Composable
+private fun WaitingCard(waiting: HomeLogic.WaitingAttention, onOpenWeb: (String) -> Unit) {
+    val palette = LocalPalette.current
+    Panel {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            ToneIcon(HomeLogic.WAITING_KIND, "warning")
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(waiting.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                LinkText(stringResource(R.string.home_waiting_link)) { onOpenWeb(HomeLogic.WAITING_ROUTE) }
             }
         }
     }
