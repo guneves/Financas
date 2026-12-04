@@ -71,6 +71,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     var dismissed by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Quantos movimentos nao gravaram sozinhos (o `waiting` de GET /api/review): esperam no Extrato. */
+    var waiting by mutableStateOf(0)
+        private set
+
     var hidden by mutableStateOf(false)
         private set
 
@@ -125,6 +129,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val shownAttention: List<AttentionItemDto>
         get() = AttentionRules.undismissedItems(attention, dismissed) { it.key }
 
+    /** O aviso "N movimentos esperam você decidir" no Inicio (null sem nenhum, ou dispensado). */
+    val shownWaiting: HomeLogic.WaitingAttention? get() = HomeLogic.shownWaitingAttention(waiting, dismissed)
+
+    /** O numero do sino: os avisos do servidor e o dos movimentos que esperam. */
+    val bellCount: Int get() = HomeLogic.bellCount(attention.size, waiting)
+
     val pendingInBalance: Int get() = HomeLogic.pendingInBalance(pending)
 
     init {
@@ -143,6 +153,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         hidden = ShellPrefs.valuesHidden(app) ?: hidden
         readHome()
         readAttention()
+        readWaiting()
         readBudget()
         readPanels()
         readPending()
@@ -222,6 +233,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun readWaiting() {
+        viewModelScope.launch {
+            graph.review.queue().collect { load ->
+                when (load) {
+                    is Load.Cached -> if (waiting == 0) waiting = load.value.waiting
+                    is Load.Fresh -> waiting = load.value.waiting
+                    // Sem rede fica o que havia; um servidor antigo (sem a rota), nenhum.
+                    is Load.Failed -> if (load.error !is ApiException.Network && load.cached == null) waiting = 0
+                }
+            }
+        }
+    }
+
     private fun readBudget() {
         viewModelScope.launch {
             repo.budget(monthKey()).collect { load ->
@@ -274,7 +298,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** O X: dispensa neste aparelho os avisos que estao na tela; o sino continua com eles. */
     fun dismissShown() {
-        val keys = shownAttention.map { it.key }
+        val keys = shownAttention.map { it.key } + listOfNotNull(shownWaiting?.key)
         if (keys.isEmpty()) return
         dismissed = dismissals.add(dismissed, keys)
         notice(HomeNotice(app.getString(R.string.home_attention_dismissed), info = true))

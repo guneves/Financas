@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +74,7 @@ import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
+import br.financas.app.ui.planejar.TypedMoneyEcho
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
 import br.financas.app.ui.theme.LocalPalette
@@ -594,7 +596,7 @@ private fun BudgetLinesBlock(item: PlanBudgetDto, viewModel: OrcamentoViewModel)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                    Text(stringResource(R.string.orc_lines_count, data.lines.size), fontSize = 12.sp, color = palette["zinc-600"], modifier = Modifier.weight(1f))
+                    Text(pluralStringResource(R.plurals.orc_lines_count, data.lines.size, data.lines.size), fontSize = 12.sp, color = palette["zinc-600"], modifier = Modifier.weight(1f))
                     Text(stringResource(R.string.orc_lines_total, formatCurrency(data.spent)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-600"])
                 }
             }
@@ -643,6 +645,8 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
         title = stringResource(R.string.orc_sheet_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeSheet,
+        error = viewModel.sheetError,
+        onDismissError = viewModel::dismissSheetError,
         footer = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(
@@ -668,9 +672,9 @@ private fun PlanSheet(viewModel: OrcamentoViewModel) {
                     stringResource(R.string.lanc_dismiss),
                 )
             }
-            AlertMessage(viewModel.sheetError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.orc_income_field)) {
                 AmountInput(form.income, { viewModel.changeSheet(form.copy(income = it)) }, stringResource(R.string.orc_income_field))
+                TypedMoneyEcho(form.income)
             }
             val blankHint = stringResource(R.string.orc_blank_converts)
             PercentSlider(

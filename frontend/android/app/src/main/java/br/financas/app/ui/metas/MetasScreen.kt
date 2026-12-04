@@ -41,6 +41,7 @@ import br.financas.app.ui.components.ConfirmDialog
 import br.financas.app.ui.components.DateField
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.Field
+import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
@@ -54,6 +55,7 @@ import br.financas.app.ui.planejar.BudgetProgressBar
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
+import br.financas.app.ui.planejar.TypedMoneyEcho
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -146,6 +148,7 @@ private fun GoalCard(goal: GoalDto, viewModel: MetasViewModel) {
                             Goals.forecastText(goal.reached, goal.kind, goal.estimatedMonth),
                             Goals.forecastHint(goal.reached, goal.kind, goal.estimatedMonth, goal.estimatedMonths).ifEmpty { null },
                             Modifier.weight(1f),
+                            fit = false,
                         )
                     }
                 }
@@ -168,13 +171,18 @@ private fun GoalCard(goal: GoalDto, viewModel: MetasViewModel) {
     }
 }
 
+/**
+ * Um quadro de numero do card. [fit]: o valor e dinheiro e encolhe para caber numa linha (com a
+ * fonte do sistema grande, "R$ 19.907.804,91" quebrava no meio do numero); texto (a previsao) quebra.
+ */
 @Composable
-private fun Figure(label: String, value: String, hint: String?, modifier: Modifier) {
+private fun Figure(label: String, value: String, hint: String?, modifier: Modifier, fit: Boolean = true) {
     val palette = LocalPalette.current
     Surface(shape = RoundedCornerShape(16.dp), color = palette.background, modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.muted)
-            Text(value, fontWeight = FontWeight.SemiBold, color = palette.text)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (fit) FitText(value, maxSize = 16.sp, minSize = 9.sp, color = palette.text, fontWeight = FontWeight.SemiBold)
+            else Text(value, fontWeight = FontWeight.SemiBold, color = palette.text)
             if (hint != null) Text(hint, fontSize = 12.sp, color = palette.muted)
         }
     }
@@ -194,6 +202,8 @@ private fun GoalSheetView(sheet: GoalSheet, viewModel: MetasViewModel) {
         title = stringResource(if (sheet.goal == null) R.string.metas_new else R.string.metas_edit_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeSheet,
+        error = viewModel.sheetError,
+        onDismissError = viewModel::dismissSheetError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeSheet, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.sheetBusy)
@@ -219,7 +229,6 @@ private fun GoalSheetView(sheet: GoalSheet, viewModel: MetasViewModel) {
                 fontSize = 14.sp,
                 color = palette["zinc-600"],
             )
-            AlertMessage(viewModel.sheetError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             SegmentedChoice(
                 items = listOf(
                     SelectOption("PORTFOLIO", stringResource(R.string.metas_kind_portfolio)),
@@ -244,11 +253,13 @@ private fun GoalSheetView(sheet: GoalSheet, viewModel: MetasViewModel) {
             val targetLabel = stringResource(if (income) R.string.metas_target_income else R.string.metas_target_amount)
             Field(targetLabel) {
                 AmountInput(form.targetAmount, { viewModel.changeForm(form.copy(targetAmount = it)) }, targetLabel, autoFocus = sheet.goal == null)
+                TypedMoneyEcho(form.targetAmount)
             }
             if (!income) {
                 val contribution = stringResource(R.string.metas_contribution_field)
                 Field(contribution, hint = stringResource(R.string.metas_contribution_hint)) {
                     AppTextField(form.monthlyContribution, { viewModel.changeForm(form.copy(monthlyContribution = it)) }, placeholder = "0,00", keyboardType = KeyboardType.Decimal, contentDescription = contribution)
+                    TypedMoneyEcho(form.monthlyContribution)
                 }
                 val rate = stringResource(R.string.metas_rate_field)
                 Field(rate, hint = stringResource(R.string.metas_rate_hint)) {

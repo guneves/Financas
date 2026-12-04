@@ -3,6 +3,7 @@ package br.financas.app.ui.ajustes
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +77,8 @@ import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
 import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.ConfirmDialog
+import br.financas.app.ui.components.HowItWorks
+import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.ListSkeleton
@@ -215,14 +219,14 @@ private fun Collapsible(label: String, open: Boolean, onToggle: () -> Unit, cont
 }
 
 @Composable
-private fun SectionHeader(title: String, description: String, badge: String? = null) {
+private fun SectionHeader(title: String, description: String?, badge: String? = null) {
     val palette = LocalPalette.current
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.text, modifier = Modifier.weight(1f))
             if (badge != null) Badge(badge)
         }
-        Text(description, fontSize = 13.sp, color = palette.muted)
+        if (!description.isNullOrEmpty()) Text(description, fontSize = 13.sp, color = palette.muted)
     }
 }
 
@@ -237,7 +241,7 @@ private fun LazyListScope.contas(viewModel: AjustesViewModel, onOpenLink: (Strin
                 SectionHeader(
                     stringResource(R.string.ajustes_contas),
                     stringResource(R.string.ajustes_contas_description),
-                    stringResource(R.string.ajustes_accounts_badge, active.size),
+                    countText(active.size, R.string.ajustes_accounts_badge_one, R.string.ajustes_accounts_badge),
                 )
                 HorizontalDivider(color = palette["zinc-100"])
                 when {
@@ -360,6 +364,8 @@ private fun EditAccountSheet(account: AccountDto, viewModel: AjustesViewModel) {
         title = stringResource(R.string.ajustes_edit_title, account.name),
         sheetState = sheetState,
         onDismiss = viewModel::closeEditAccount,
+        error = viewModel.error,
+        onDismissError = viewModel::dismissError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeEditAccount, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.busy)
@@ -369,7 +375,6 @@ private fun EditAccountSheet(account: AccountDto, viewModel: AjustesViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.ajustes_edit_account_description), fontSize = 14.sp, color = palette["zinc-600"])
-            AlertMessage(viewModel.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.ajustes_name)) { AppTextField(form.name, { viewModel.changeEditAccount(form.copy(name = it)) }) }
             Field(stringResource(R.string.ajustes_institution)) { AppTextField(form.institution, { viewModel.changeEditAccount(form.copy(institution = it)) }) }
             Field(stringResource(R.string.ajustes_initial_balance)) {
@@ -392,7 +397,7 @@ private fun LazyListScope.cartoes(viewModel: AjustesViewModel, onOpenLink: (Stri
                 SectionHeader(
                     stringResource(R.string.ajustes_cartoes),
                     stringResource(R.string.ajustes_cartoes_description),
-                    stringResource(R.string.ajustes_cards_badge, cards.size),
+                    countText(cards.size, R.string.ajustes_cards_badge_one, R.string.ajustes_cards_badge),
                 )
                 HorizontalDivider(color = palette["zinc-100"])
                 when {
@@ -502,6 +507,8 @@ private fun EditCardSheet(card: CreditCardDto, viewModel: AjustesViewModel) {
         title = stringResource(R.string.ajustes_edit_title, card.name),
         sheetState = sheetState,
         onDismiss = viewModel::closeEditCard,
+        error = viewModel.error,
+        onDismissError = viewModel::dismissError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeEditCard, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !viewModel.busy)
@@ -511,7 +518,6 @@ private fun EditCardSheet(card: CreditCardDto, viewModel: AjustesViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.ajustes_edit_card_description), fontSize = 14.sp, color = palette["zinc-600"])
-            AlertMessage(viewModel.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             val form = viewModel.editCardForm
             CardFields(form, viewModel::changeEditCard, viewModel, onDueDay = { viewModel.changeEditCard(form.copy(dueDay = it)) }, debitOptions = viewModel.editDebitAccounts(card), withAutopay = false)
         }
@@ -529,7 +535,7 @@ private fun LazyListScope.categorias(viewModel: AjustesViewModel) {
                 SectionHeader(
                     stringResource(R.string.ajustes_categorias),
                     stringResource(R.string.ajustes_categorias_description),
-                    stringResource(R.string.ajustes_categories_badge, all.count { !it.isArchived }),
+                    countText(all.count { !it.isArchived }, R.string.ajustes_categories_badge_one, R.string.ajustes_categories_badge),
                 )
                 HorizontalDivider(color = palette["zinc-100"])
                 Collapsible(stringResource(R.string.ajustes_new_category), viewModel.categoryFormOpen, viewModel::toggleCategoryForm) {
@@ -554,14 +560,38 @@ private fun LazyListScope.categorias(viewModel: AjustesViewModel) {
                 when {
                     viewModel.categories.value == null && !viewModel.categories.loaded -> ListSkeleton(rows = 5, modifier = Modifier.padding(16.dp))
                     all.isEmpty() -> EmptyState(stringResource(R.string.ajustes_no_categories_title), stringResource(R.string.ajustes_no_categories_message), Modifier.padding(16.dp))
-                    else -> all.forEachIndexed { index, category ->
-                        if (index > 0) HorizontalDivider(color = palette["zinc-100"])
-                        CategoryRow(category, viewModel)
+                    // Despesas e Receitas separadas, cada uma em ordem alfabetica (o tipo deixa de
+                    // ser o subtitulo de cada linha).
+                    else -> AjustesLogic.categoryGroups(all).forEach { group ->
+                        HorizontalDivider(color = palette["zinc-100"])
+                        CategoryGroupHeader(group.kind)
+                        group.categories.forEach { category ->
+                            HorizontalDivider(color = palette["zinc-100"])
+                            CategoryRow(category, viewModel)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CategoryGroupHeader(kind: String) {
+    val palette = LocalPalette.current
+    val title = when (kind) {
+        "EXPENSE" -> stringResource(R.string.ajustes_categories_expense)
+        "INCOME" -> stringResource(R.string.ajustes_categories_income)
+        "BOTH" -> stringResource(R.string.ajustes_categories_both)
+        else -> Settings.categoryKindLabel(kind)
+    }
+    Text(
+        title,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.muted,
+        modifier = Modifier.fillMaxWidth().background(palette["zinc-50"]).padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+    )
 }
 
 @Composable
@@ -585,16 +615,13 @@ private fun CategoryRow(category: CategoryDto, viewModel: AjustesViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                if (category.parentName.isNullOrEmpty()) category.name else "${category.parentName} › ${category.name}",
+                AjustesLogic.categoryLabel(category),
                 fontWeight = if (category.parentId.isNullOrEmpty()) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (archived) palette.muted else if (category.parentId.isNullOrEmpty()) palette.text else palette["zinc-700"],
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(Settings.categoryKindLabel(category.kind), fontSize = 13.sp, color = palette["zinc-600"])
-                if (archived) Badge(stringResource(R.string.ajustes_archived_badge))
-            }
+            if (archived) Badge(stringResource(R.string.ajustes_archived_badge))
         }
         if (archived) {
             AppButton(stringResource(R.string.ajustes_reactivate), { viewModel.reactivateCategory(category) }, variant = ButtonVariant.SECONDARY, enabled = !viewModel.busy)
@@ -968,7 +995,8 @@ private fun NotificacoesSection(viewModel: AjustesViewModel) {
     val status = viewModel.notify
     Panel {
         Column {
-            SectionHeader(stringResource(R.string.ajustes_notificacoes), stringResource(R.string.ajustes_notificacoes_description))
+            // A explicacao longa fica no "Como funciona", abaixo do estado e do botao do acesso.
+            SectionHeader(stringResource(R.string.ajustes_notificacoes), null)
             HorizontalDivider(color = palette["zinc-100"])
             if (status == null) {
                 ListSkeleton(rows = 3, modifier = Modifier.padding(16.dp))
@@ -1019,6 +1047,7 @@ private fun NotifyBody(status: NotifyTexts.NotifyStatus, viewModel: AjustesViewM
                     Modifier.fillMaxWidth(),
                     if (status.granted) ButtonVariant.SECONDARY else ButtonVariant.PRIMARY,
                 )
+                HowItWorks(stringResource(R.string.ajustes_notificacoes_description))
                 var restricted by remember(status.granted, status.sdk) { mutableStateOf(NotifyTexts.showsRestrictedHelp(status)) }
                 Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, palette.border), color = palette.surface) {
                     Collapsible(stringResource(R.string.ajustes_restricted_title), restricted, { restricted = !restricted }) {

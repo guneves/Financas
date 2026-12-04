@@ -120,11 +120,11 @@ export const CONFIRM_TEXTS = {
   transfer_account: 'Conta de destino preenchida por palpite: confirme.',
 }
 
-// Por que o item espera (alem do normal "aprovar ou recusar").
+// Por que o item espera (alem do normal "gravar ou descartar").
 export function reasonText(item) {
   switch (item?.reason) {
     case 'several_candidates':
-      return 'Há mais de um lançamento parecido já gravado. Se um deles for este, toque em "É este"; se não, aprove para lançar.'
+      return 'Há mais de um lançamento parecido já gravado. Se um deles for este, toque em "É este"; se não, toque em "Gravar".'
     case 'possible_duplicate':
       return 'Parece um lançamento que já está no app. Se for, toque em "É este" para não contar duas vezes.'
     case 'installments_differ':
@@ -355,7 +355,7 @@ export function recurringText(item) {
   if (occurrence.settled) return `Marcou "${name}" de ${when} como feita em Recorrentes.`
   if (item.recurring_off) return `Não marca "${name}" de ${when} em Recorrentes.`
   const amount = occurrence.exact_amount === false ? ` (previsto ${brl(occurrence.amount)})` : ''
-  return `Recorrente: ao aprovar, "${name}" de ${when}${amount} fica como feita em Recorrentes — não será lançada de novo.`
+  return `Recorrente: ao gravar, "${name}" de ${when}${amount} fica como feita em Recorrentes — não será lançada de novo.`
 }
 
 // "Não é esta" (false) e desfazer (true): fica no item, vale para o

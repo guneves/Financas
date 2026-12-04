@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
@@ -75,11 +76,17 @@ fun NativeTopBar(
                     Text("←", style = MaterialTheme.typography.titleLarge, color = palette.text)
                 }
             }
-            Text(
+            // Uma linha so: com a fonte do sistema grande o titulo encolhe um pouco e, se ainda
+            // nao couber, ganha reticencias (nunca "Orçame / nto").
+            val headline = MaterialTheme.typography.headlineSmall
+            FitText(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                maxSize = headline.fontSize,
+                minSize = 18.sp,
                 color = palette.text,
+                fontWeight = FontWeight.ExtraBold,
+                overflow = TextOverflow.Ellipsis,
+                style = headline,
                 modifier = Modifier.padding(start = 8.dp).weight(1f),
             )
             PendingPill()

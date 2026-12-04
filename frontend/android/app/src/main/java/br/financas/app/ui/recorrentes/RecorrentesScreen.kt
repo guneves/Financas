@@ -53,6 +53,7 @@ import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.PlanejarTab
 import br.financas.app.ui.planejar.PlanejarTopBar
+import br.financas.app.ui.planejar.TypedMoneyEcho
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
 import br.financas.app.ui.theme.LocalPalette
@@ -179,7 +180,7 @@ private fun RecurringRow(item: RecurringDto, viewModel: RecorrentesViewModel) {
                             else -> item.status
                         },
                     )
-                    if (item.pendingCount > 0) Badge(stringResource(R.string.rec_pending_badge, item.pendingCount), BadgeTone.WARNING)
+                    if (item.pendingCount > 0) Badge(pluralStringResource(R.plurals.rec_pending_badge, item.pendingCount, item.pendingCount), BadgeTone.WARNING)
                 }
                 Text(viewModel.detail(item), fontSize = 14.sp, color = palette["zinc-600"])
             }
@@ -202,6 +203,7 @@ private fun RecurringRow(item: RecurringDto, viewModel: RecorrentesViewModel) {
         if (editing != null) {
             Field(stringResource(R.string.rec_amount)) {
                 AmountInput(editing.amount, { viewModel.changeEdit(editing.copy(amount = it)) }, stringResource(R.string.rec_amount))
+                TypedMoneyEcho(editing.amount)
             }
             Field(stringResource(R.string.rec_account)) {
                 val options = viewModel.accountOptions(item)
@@ -241,6 +243,7 @@ private fun NewForm(viewModel: RecorrentesViewModel) {
             }
             Field(stringResource(R.string.rec_amount)) {
                 AmountInput(form.amount, { viewModel.changeForm(form.copy(amount = it)) }, stringResource(R.string.rec_amount), autoFocus = false)
+                TypedMoneyEcho(form.amount)
             }
             Field(stringResource(R.string.rec_type)) {
                 SegmentedChoice(

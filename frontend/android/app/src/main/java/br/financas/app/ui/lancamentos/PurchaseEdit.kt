@@ -21,7 +21,6 @@ import br.financas.app.R
 import br.financas.app.data.LancamentosRepository
 import br.financas.app.rules.CardRules
 import br.financas.app.rules.CategoryOption
-import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppSheet
 import br.financas.app.ui.components.AppTextField
@@ -79,6 +78,10 @@ class PurchaseEditState(
         if (!busy) target = null
     }
 
+    fun dismissError() {
+        error = ""
+    }
+
     fun save() {
         val current = target ?: return
         if (busy) return
@@ -124,6 +127,8 @@ fun PurchaseEditSheet(state: PurchaseEditState, categoryOptions: List<CategoryOp
         title = stringResource(if (target.refund) R.string.cartoes_edit_refund_title else R.string.cartoes_edit_title),
         sheetState = sheetState,
         onDismiss = state::close,
+        error = state.error,
+        onDismissError = state::dismissError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), state::close, Modifier.weight(1f), ButtonVariant.SECONDARY, enabled = !state.busy)
@@ -133,7 +138,6 @@ fun PurchaseEditSheet(state: PurchaseEditState, categoryOptions: List<CategoryOp
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(target.subtitle, color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = state.error, dismissLabel = stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.cartoes_edit_description)) {
                 AppTextField(target.description, { state.change(target.copy(description = it)) })
             }

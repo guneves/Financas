@@ -24,7 +24,6 @@ import br.financas.app.data.TransactionDto
 import br.financas.app.rules.EntryOptions
 import br.financas.app.rules.ExtratoRules
 import br.financas.app.rules.TransactionEditForm
-import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppSheet
 import br.financas.app.ui.components.AppTextField
@@ -56,6 +55,8 @@ internal fun EditTransactionSheet(row: TransactionDto, form: TransactionEditForm
         title = stringResource(R.string.extrato_edit_title),
         sheetState = sheetState,
         onDismiss = viewModel::cancelEditing,
+        error = viewModel.editError,
+        onDismissError = viewModel::dismissEditError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(
@@ -81,7 +82,6 @@ internal fun EditTransactionSheet(row: TransactionDto, form: TransactionEditForm
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AlertMessage(message = viewModel.editError, dismissLabel = stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.extrato_edit_amount)) {
                 AmountInput(form.amount, { set(form.copy(amount = it)) }, stringResource(R.string.extrato_edit_amount))
             }
@@ -170,6 +170,8 @@ internal fun ExportSheet(viewModel: ExtratoViewModel) {
         title = stringResource(R.string.extrato_export_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeExport,
+        error = viewModel.exportError,
+        onDismissError = viewModel::dismissExportError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(
@@ -190,7 +192,6 @@ internal fun ExportSheet(viewModel: ExtratoViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.extrato_export_description), color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = viewModel.exportError, dismissLabel = stringResource(R.string.lanc_dismiss))
             SegmentedChoice(
                 items = listOf(
                     SelectOption("xlsx", stringResource(R.string.extrato_export_xlsx)),

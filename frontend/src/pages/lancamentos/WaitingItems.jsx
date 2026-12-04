@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, Landmark, Pencil, Repeat, Smartphone, Undo2, X } from 'lucide-react'
+import { ArrowRight, CheckCheck, Landmark, Pencil, Repeat, Smartphone, Undo2, X } from 'lucide-react'
 import { accountsApi, categoriesApi, creditCardsApi, inboxApi } from '../../lib/dataApi'
 import { creditCards } from '../../lib/cardFunctions'
 import {
@@ -212,7 +212,7 @@ function ItemCard({ item, accounts, cards, busyKey, onApprove, onDeny, onEdit, o
   const splittable = splittableSources(item)
   const busy = (action) => busyKey === `${item.id}:${action}`
   const menu = [
-    { label: 'Editar antes de aprovar', icon: Pencil, onSelect: () => onEdit(item) },
+    { label: 'Editar antes de gravar', icon: Pencil, onSelect: () => onEdit(item) },
     ...splittable.map((source) => ({
       label: `Não é a mesma: separar ${sourceLabel(source)}`,
       icon: Undo2,
@@ -281,10 +281,10 @@ function ItemCard({ item, accounts, cards, busyKey, onApprove, onDeny, onEdit, o
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" icon={CheckCheck} loading={busy('approve')} onClick={() => onApprove(item, remember)}>
-          {item.candidates?.length ? 'Aprovar como novo' : 'Aprovar'}
+          {item.candidates?.length ? 'Gravar como novo' : 'Gravar'}
         </Button>
         <Button variant="secondary" size="sm" icon={Pencil} onClick={() => onEdit(item)}>Editar</Button>
-        <Button variant="subtle" size="sm" icon={X} loading={busy('deny')} onClick={() => onDeny(item)}>Recusar</Button>
+        <Button variant="subtle" size="sm" icon={X} loading={busy('deny')} onClick={() => onDeny(item)}>Descartar</Button>
         <div className="flex-1" />
         {offersRemember(item) ? (
           <label className="flex items-center gap-2 text-sm text-zinc-600">
@@ -305,7 +305,7 @@ const TYPE_ITEMS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => ({
 
 // Corrigir antes de virar lancamento: tipo, valor, data e hora, descricao,
 // categoria, conta/cartao, parcelas.
-function EditSheet({ item, onClose, accounts, cards, categoryOptions, onSave, saving }) {
+function EditSheet({ item, onClose, accounts, cards, categoryOptions, onSave, saving, error, onDismissError }) {
   const [draft, setDraft] = useState(() => draftFromItem(item))
   const set = (field) => (event) => setDraft({ ...draft, [field]: event.target.value })
   const type = draft.entry_type
@@ -325,7 +325,7 @@ function EditSheet({ item, onClose, accounts, cards, categoryOptions, onSave, sa
         Salvar e decidir depois
       </Button>
       <Button type="button" size="lg" icon={CheckCheck} onClick={() => onSave(item, changes, true)} loading={saving === 'approve'}>
-        Salvar e aprovar
+        Salvar e gravar
       </Button>
     </div>
   )
@@ -333,9 +333,11 @@ function EditSheet({ item, onClose, accounts, cards, categoryOptions, onSave, sa
     <Sheet
       open
       onClose={onClose}
-      title="Corrigir antes de aprovar"
+      title="Corrigir antes de gravar"
       description={`Hora original: ${whenText(item.source_occurred_at)}. Ela fica guardada mesmo se você mudar a data.`}
       footer={footer}
+      error={error}
+      onDismissError={onDismissError}
     >
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
@@ -461,16 +463,16 @@ export default function WaitingItems() {
   const approve = (item, remember) => run(
     `${item.id}:approve`,
     () => inboxApi.approve(item.id, { version: item.version, remember }),
-    'Aprovado: já está no extrato.'
+    'Gravado: já está no extrato.'
   )
   const match = (item, candidate, remember) => run(
     `${item.id}:match:${candidate.id}`,
     () => inboxApi.approve(item.id, { version: item.version, remember, candidate: { table: candidate.table, id: candidate.id } }),
     'Conferido: ficou um lançamento só.'
   )
-  const deny = (item) => run(`${item.id}:deny`, () => inboxApi.deny(item.id, item.version), 'Recusado. Não entra no extrato.')
+  const deny = (item) => run(`${item.id}:deny`, () => inboxApi.deny(item.id, item.version), 'Descartado. Não entra no extrato.')
   // Uma escolha no cartao do item ja troca o item na lista (com a versao nova):
-  // "Aprovar" logo em seguida nao espera a releitura nem cai num 409.
+  // "Gravar" logo em seguida nao espera a releitura nem cai num 409.
   const quick = async (item, body) => {
     const updated = await run(`${item.id}:quick`, () => inboxApi.update(item.id, body))
     if (!updated) return
@@ -481,7 +483,7 @@ export default function WaitingItems() {
   const split = async (item, source) => {
     if (!(await confirmAction({
       title: 'Não é a mesma?',
-      message: `"${sourceLabel(source)}" vira um item separado, para aprovar ou recusar sozinho.`,
+      message: `"${sourceLabel(source)}" vira um item separado, para gravar ou descartar sozinho.`,
       confirmLabel: 'Separar',
       tone: 'neutral',
     }))) return
@@ -496,7 +498,7 @@ export default function WaitingItems() {
     const result = await run(
       `${item.id}:edit`,
       () => (andApprove ? inboxApi.approve(item.id, changes) : inboxApi.update(item.id, changes)),
-      andApprove ? 'Aprovado com a correção.' : 'Correção salva. O item continua esperando você.'
+      andApprove ? 'Gravado com a correção.' : 'Correção salva. O item continua esperando você.'
     )
     setSaving('')
     if (result) setEditing(null)
@@ -541,6 +543,8 @@ export default function WaitingItems() {
           categoryOptions={categoryOptions}
           onSave={saveEdit}
           saving={saving}
+          error={error}
+          onDismissError={() => setError('')}
         />
       ) : null}
     </section>

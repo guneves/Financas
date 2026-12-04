@@ -142,6 +142,47 @@ class HomeLogicTest {
     }
 
     @Test
+    fun theNextInvoiceTileNeedsAnInvoice() {
+        // Sem cartao (nenhuma proxima fatura): nada de "Próxima fatura R$ 0,00".
+        assertFalse(HomeLogic.showNextInvoice(emptyList()))
+        assertTrue(HomeLogic.showNextInvoice(listOf(invoice("btg", 12, false, "0"))))
+    }
+
+    @Test
+    fun theWaitingMovementsAreAnAttentionItem() {
+        assertNull(HomeLogic.waitingAttention(0))
+        assertNull(HomeLogic.waitingAttention(-1))
+        assertEquals("", HomeLogic.waitingText(0))
+        assertEquals("1 movimento espera você decidir", HomeLogic.waitingText(1))
+        assertEquals("4 movimentos esperam você decidir", HomeLogic.waitingText(4))
+        val four = HomeLogic.waitingAttention(4)!!
+        assertEquals(4, four.count)
+        assertEquals("4 movimentos esperam você decidir", four.title)
+        assertEquals(HomeLogic.waitingKey(4), four.key)
+        // A chave muda com a contagem: dispensado com 4, volta quando chega o quinto.
+        assertTrue(HomeLogic.waitingKey(4) != HomeLogic.waitingKey(5))
+        assertNull(HomeLogic.shownWaitingAttention(4, listOf("x", HomeLogic.waitingKey(4))))
+        assertEquals(5, HomeLogic.shownWaitingAttention(5, listOf(HomeLogic.waitingKey(4)))?.count)
+        assertNull(HomeLogic.shownWaitingAttention(0, emptyList()))
+        // O sino conta o aviso (um, nao um por movimento), dispensado ou nao.
+        assertEquals(2, HomeLogic.bellCount(1, 4))
+        assertEquals(1, HomeLogic.bellCount(1, 0))
+        assertEquals(1, HomeLogic.bellCount(0, 1))
+        assertEquals("/lancamentos/extrato?ver=contas", HomeLogic.WAITING_ROUTE)
+        // A chave e a da web; o aviso entra depois dos vermelhos.
+        assertEquals("aguardando:4", HomeLogic.waitingKey(4))
+        assertEquals(0, HomeLogic.waitingPosition(emptyList()))
+        assertEquals(0, HomeLogic.waitingPosition(listOf("warning", "info")))
+        assertEquals(2, HomeLogic.waitingPosition(listOf("danger", "danger", "warning")))
+        assertEquals(1, HomeLogic.waitingPosition(listOf("danger")))
+        // O alto do "Não gravou sozinho": neutro, sem culpar a cotação do dia.
+        assertEquals("", HomeLogic.waitingNotice(0))
+        assertEquals("1 movimento espera você decidir.", HomeLogic.waitingNotice(1))
+        assertEquals("3 movimentos esperam você decidir.", HomeLogic.waitingNotice(3))
+        assertFalse(HomeLogic.waitingNotice(3).contains("cotação"))
+    }
+
+    @Test
     fun thePaceIsRoseOnlyWellAboveTheAverage() {
         // O caso da tela: R$ 18,07 acima de R$ 414,14 no dia 3 (4,4%) e ambar, nao rosa.
         assertEquals(PaceTone.ABOVE, HomeLogic.paceTone(money("432.21"), money("414.14")))

@@ -29,7 +29,6 @@ import br.financas.app.data.AttachmentOwner
 import br.financas.app.data.InboxWrite
 import br.financas.app.data.LancamentosRepository
 import br.financas.app.rules.ExtratoRules
-import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AppButton
 import br.financas.app.ui.components.AppIcons
 import br.financas.app.ui.components.AppSheet
@@ -189,6 +188,8 @@ fun AttachmentsSheet(state: AttachmentsState) {
         title = stringResource(R.string.attach_title),
         sheetState = sheetState,
         onDismiss = state::close,
+        error = state.error,
+        onDismissError = state::dismissError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(
@@ -209,7 +210,6 @@ fun AttachmentsSheet(state: AttachmentsState) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.description.isNotEmpty()) Text(state.description, color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(message = state.error, dismissLabel = stringResource(R.string.lanc_dismiss), onDismiss = state::dismissError)
             val items = state.items
             when {
                 items == null -> Text(stringResource(R.string.attach_loading), color = palette.muted, fontSize = 14.sp)

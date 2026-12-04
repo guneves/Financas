@@ -384,47 +384,69 @@ internal fun AttentionBellSheet(viewModel: HomeViewModel, onOpenWeb: (String) ->
     val palette = LocalPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val items = viewModel.attention
+    val waiting = HomeLogic.waitingAttention(viewModel.waiting)
     AppSheet(
         title = stringResource(R.string.bell_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeBell,
         footer = {},
     ) {
-        if (items.isEmpty()) {
+        if (items.isEmpty() && waiting == null) {
             Text(stringResource(R.string.bell_empty), color = palette["zinc-600"], fontSize = 14.sp)
         } else {
-            items.forEach { item ->
+            // O sino mostra o aviso dos movimentos que esperam mesmo dispensado no Inicio, depois
+            // dos vermelhos (como na web).
+            val waitingLink = stringResource(R.string.home_waiting_link)
+            val waitingRow: @Composable () -> Unit = {
+                if (waiting != null) {
+                    BellRow(HomeLogic.WAITING_KIND, "warning", waiting.title, "", waitingLink) {
+                        viewModel.closeBell()
+                        onOpenWeb(HomeLogic.WAITING_ROUTE)
+                    }
+                }
+            }
+            val at = HomeLogic.waitingPosition(items.map { it.tone })
+            items.forEachIndexed { index, item ->
+                if (index == at) waitingRow()
                 val text = AttentionRules.attentionText(item.rule) { value ->
                     if (viewModel.hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(value)
                 }
                 val link = AttentionRules.attentionLink(item.kind)
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            viewModel.closeBell()
-                            if (link != null) onOpenWeb(link.route)
-                        }
-                        .padding(vertical = 10.dp),
-                ) {
-                    ToneIcon(item.kind, item.tone)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(text.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        if (text.detail.isNotEmpty()) {
-                            Text(text.detail, color = palette["zinc-600"], fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
-                        }
-                        if (link != null) {
-                            Text(
-                                link.label,
-                                color = palette["emerald-700"],
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
+                BellRow(item.kind, item.tone, text.title, text.detail, link?.label) {
+                    viewModel.closeBell()
+                    if (link != null) onOpenWeb(link.route)
                 }
+            }
+            if (at >= items.size) waitingRow()
+        }
+    }
+}
+
+/** Uma linha do sino: o icone no tom, o titulo, o detalhe e o link (o toque leva a tela). */
+@Composable
+private fun BellRow(kind: String, tone: String, title: String, detail: String, linkLabel: String?, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+    ) {
+        ToneIcon(kind, tone)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (detail.isNotEmpty()) {
+                Text(detail, color = palette["zinc-600"], fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (linkLabel != null) {
+                Text(
+                    linkLabel,
+                    color = palette["emerald-700"],
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }

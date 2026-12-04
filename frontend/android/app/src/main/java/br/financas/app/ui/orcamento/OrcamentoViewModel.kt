@@ -230,6 +230,10 @@ class OrcamentoViewModel(application: Application) : AndroidViewModel(applicatio
         sheetError = ""
     }
 
+    fun dismissSheetError() {
+        sheetError = ""
+    }
+
     fun changeSheet(form: PlanForm) {
         sheet = form
     }

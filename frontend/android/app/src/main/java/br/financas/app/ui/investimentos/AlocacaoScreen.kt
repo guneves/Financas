@@ -131,7 +131,7 @@ private fun OpportunitiesPanel(data: AllocationDto, hidden: Boolean) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_aloc_opportunities), stringResource(R.string.inv_aloc_opportunities_description)) }
-                Badge(stringResource(R.string.inv_assets_count, data.opportunities.size), BadgeTone.INFO)
+                Badge(InvestCounts.assets(data.opportunities.size), BadgeTone.INFO)
             }
             data.opportunities.forEach { item ->
                 HorizontalDivider(color = palette.border)
@@ -296,7 +296,7 @@ private fun SectorRow(sector: SectorDto, color: androidx.compose.ui.graphics.Col
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Column(Modifier.weight(1f)) {
             Text(sector.label.orEmpty(), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(stringResource(R.string.inv_assets_count, sector.assets.size), color = palette.muted, fontSize = 12.sp)
+            Text(InvestCounts.assets(sector.assets.size), color = palette.muted, fontSize = 12.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(moneyOrMasked(sector.value, viewModel.hidden), color = palette.text, fontSize = 13.sp)

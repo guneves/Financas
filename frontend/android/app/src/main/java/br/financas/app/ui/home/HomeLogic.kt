@@ -134,6 +134,56 @@ object HomeLogic {
     fun allInvoicesClosed(invoices: List<NextInvoiceDto>): Boolean =
         invoices.isNotEmpty() && invoices.all { it.payable }
 
+    /**
+     * O quadro "Próxima fatura": so com alguma proxima fatura (de um cartao ativo). Sem cartao
+     * nenhum o quadro dizia "Próxima fatura R$ 0,00", que nao informa nada.
+     */
+    fun showNextInvoice(invoices: List<NextInvoiceDto>): Boolean = invoices.isNotEmpty()
+
+    // ---- O que nao gravou sozinho (o `waiting` de GET /api/review) ----
+
+    /** Abre o Extrato em Contas, onde o "Não gravou sozinho" fica no alto. */
+    const val WAITING_ROUTE = "/lancamentos/extrato?ver=contas"
+
+    /** O tipo do aviso (o icone do sino); nao vem de GET /api/attention. */
+    const val WAITING_KIND = "waiting"
+
+    /** O aviso nativo de "Precisa de atenção": [key] muda com a contagem (um movimento novo volta). */
+    data class WaitingAttention(val key: String, val count: Int, val title: String)
+
+    /** "1 movimento espera você decidir" / "N movimentos esperam você decidir"; "" sem nenhum. */
+    fun waitingText(count: Int): String = when {
+        count <= 0 -> ""
+        count == 1 -> "1 movimento espera você decidir"
+        else -> "$count movimentos esperam você decidir"
+    }
+
+    /**
+     * A frase do alto do "Não gravou sozinho" no Extrato: neutra, sem dizer por que (cada item diz o
+     * dele; "outra moeda sem a cotação do dia" aparecia mesmo com Gravar sozinho desligado).
+     */
+    fun waitingNotice(count: Int): String = waitingText(count).let { if (it.isEmpty()) it else "$it." }
+
+    /** A chave de dispensa: a mesma da web (lib/attention.js), `aguardando:<contagem>`. */
+    fun waitingKey(count: Int): String = "aguardando:$count"
+
+    /**
+     * Onde o aviso entra entre os do servidor: logo depois dos vermelhos (tom "danger"), como na web;
+     * sem vermelho, no alto. [tones]: o tom de cada aviso, na ordem do servidor.
+     */
+    fun waitingPosition(tones: List<String>): Int = tones.indexOfLast { it == "danger" } + 1
+
+    /** O aviso de quem espera (o sino sempre o conta); null sem nenhum. */
+    fun waitingAttention(count: Int): WaitingAttention? =
+        if (count > 0) WaitingAttention(waitingKey(count), count, waitingText(count)) else null
+
+    /** O aviso no Inicio: some quando o X dispensou esta contagem. */
+    fun shownWaitingAttention(count: Int, dismissed: List<String>): WaitingAttention? =
+        waitingAttention(count)?.takeIf { it.key !in dismissed }
+
+    /** O numero do sino: os avisos do servidor e, com algum movimento esperando, mais um. */
+    fun bellCount(attentionCount: Int, waiting: Int): Int = attentionCount + if (waiting > 0) 1 else 0
+
     /** Acima da media em mais que isto (%) o ritmo fica rosa; ate aqui, ambar. */
     const val PACE_ALARM_PERCENT = 10
 

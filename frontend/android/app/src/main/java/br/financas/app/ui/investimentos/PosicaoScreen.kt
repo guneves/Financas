@@ -619,6 +619,7 @@ private fun QuoteSheet(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) {
         title = stringResource(R.string.inv_quote_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeQuote,
+        error = viewModel.quoteError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(stringResource(R.string.lanc_cancel), viewModel::closeQuote, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -632,7 +633,6 @@ private fun QuoteSheet(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) {
                 color = palette["zinc-600"],
                 fontSize = 14.sp,
             )
-            AlertMessage(viewModel.quoteError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.inv_quote_field), hint = stringResource(R.string.inv_quote_hint)) {
                 br.financas.app.ui.lancamentos.AmountInput(viewModel.quoteText, viewModel::changeQuote, stringResource(R.string.inv_quote_field))
             }
@@ -650,6 +650,7 @@ private fun RedeemSheetView(sheet: RedeemSheet, viewModel: PosicaoViewModel) {
         title = stringResource(R.string.inv_redeem_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeRedeem,
+        error = viewModel.redeemError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(cancel, viewModel::closeRedeem, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -663,7 +664,6 @@ private fun RedeemSheetView(sheet: RedeemSheet, viewModel: PosicaoViewModel) {
                 color = palette["zinc-600"],
                 fontSize = 14.sp,
             )
-            AlertMessage(viewModel.redeemError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             Field(
                 stringResource(R.string.inv_redeem_amount),
                 hint = stringResource(if (sheet.asset.lots.size > 1) R.string.inv_redeem_hint_grouped else R.string.inv_redeem_hint_single),

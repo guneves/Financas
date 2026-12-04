@@ -48,6 +48,7 @@ import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.ConfirmDialog
 import br.financas.app.ui.components.DateField
 import br.financas.app.ui.components.EmptyState
+import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
@@ -99,7 +100,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
                 if (viewModel.operations.offline) AlertMessage(viewModel.operations.offlineText, AlertTone.WARNING, dismiss)
                 AlertMessage(viewModel.operations.error, AlertTone.WARNING, dismiss)
                 AlertMessage(viewModel.dataError, AlertTone.WARNING, dismiss, onDismiss = viewModel::dismissError)
-                if (viewModel.queued > 0) AlertMessage(stringResource(R.string.inv_operations_queued, viewModel.queued), AlertTone.INFO, dismiss)
+                if (viewModel.queued > 0) AlertMessage(InvestCounts.operationsQueued(viewModel.queued), AlertTone.INFO, dismiss)
             }
         }
         viewModel.portfolio.value?.realizedResult?.takeIf { it.operationCount > 0 }?.let { realized ->
@@ -110,7 +111,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
                     lead = SummaryValue(
                         stringResource(R.string.inv_realized_after_tax),
                         signedOrMasked(after, hidden),
-                        stringResource(R.string.inv_realized_count, realized.operationCount),
+                        InvestCounts.realized(realized.operationCount),
                         loss = !hidden && after.signum() < 0,
                     ),
                     figures = listOf(
@@ -125,7 +126,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
         item(key = "list-title") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_operacoes_title), stringResource(R.string.inv_operations_list_description)) }
-                Badge(stringResource(R.string.inv_records, movements?.size ?: 0))
+                Badge(InvestCounts.records(movements?.size ?: 0))
             }
         }
         when {
@@ -274,13 +275,14 @@ private fun MovementCard(movement: OperationDto, viewModel: OperacoesViewModel) 
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.inv_result), color = palette["zinc-600"], fontSize = 12.sp)
-                        Text(signedOrMasked(movement.realizedProfit, hidden), color = if (hidden) palette.text else profitColor(palette, movement.realizedProfit), fontWeight = FontWeight.SemiBold)
+                        // Meia largura: com a fonte grande do sistema o valor encolhe, nao quebra no meio.
+                        FitText(signedOrMasked(movement.realizedProfit, hidden), maxSize = 16.sp, minSize = 11.sp, color = if (hidden) palette.text else profitColor(palette, movement.realizedProfit), fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.inv_result_base, moneyOrMasked(movement.realizedCostBasis, hidden)), color = palette["zinc-600"], fontSize = 12.sp)
                         Text(Operations.realizedDetail(view), color = palette["zinc-600"], fontSize = 12.sp)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.inv_realized_tax), color = palette["zinc-600"], fontSize = 12.sp)
-                        Text(moneyOrMasked(movement.realizedTaxAmount, hidden), color = palette.text, fontWeight = FontWeight.Medium)
+                        FitText(moneyOrMasked(movement.realizedTaxAmount, hidden), maxSize = 16.sp, minSize = 11.sp, color = palette.text, fontWeight = FontWeight.Medium)
                         Text(
                             stringResource(R.string.inv_result_after_tax, signedOrMasked(movement.realizedNetProfitAfterTax, hidden)),
                             color = if (hidden) palette["zinc-600"] else profitColor(palette, movement.realizedNetProfitAfterTax),
@@ -361,6 +363,7 @@ private fun EditSheetView(sheet: EditSheet, viewModel: OperacoesViewModel) {
         title = stringResource(R.string.inv_edit_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeEdit,
+        error = viewModel.editError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(cancel, viewModel::closeEdit, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -370,7 +373,6 @@ private fun EditSheetView(sheet: EditSheet, viewModel: OperacoesViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.inv_edit_asset, form.tickerOrName), color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(viewModel.editError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             if (!fixed) {
                 Field(stringResource(R.string.inv_launch_quantity)) {
                     AppTextField(form.quantity, { viewModel.changeEdit(form.copy(quantity = it)) }, keyboardType = KeyboardType.Decimal)
@@ -426,6 +428,7 @@ private fun CorporateSheet(form: CorporateForm, viewModel: OperacoesViewModel) {
         title = stringResource(R.string.inv_corporate_title),
         sheetState = sheetState,
         onDismiss = viewModel::closeCorporate,
+        error = viewModel.corporateError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(cancel, viewModel::closeCorporate, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -435,7 +438,6 @@ private fun CorporateSheet(form: CorporateForm, viewModel: OperacoesViewModel) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(Operations.CORPORATE_HINTS[form.actionType].orEmpty(), color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(viewModel.corporateError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             SegmentedChoice(
                 items = Operations.CORPORATE_TYPES.map { SelectOption(it.first, it.second) },
                 value = form.actionType,

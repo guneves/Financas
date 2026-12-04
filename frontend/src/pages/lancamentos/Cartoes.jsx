@@ -17,7 +17,6 @@ import {
 } from '../../components/ui'
 import { formatCurrency, formatSignedCurrency } from '../../lib/format'
 import { formatDateBR, formatInvoiceLabel } from './helpers'
-import ProjectionHeader from './ProjectionHeader'
 import AttachmentsSheet from '../../components/AttachmentsSheet'
 import CardShareSheet from './CardShareSheet'
 import CardRefundSheet from './CardRefundSheet'
@@ -86,10 +85,7 @@ export default function Cartoes() {
     dataError,
     setDataError,
     fetchData,
-    balance,
     cards,
-    projectedBalanceGlobal,
-    projectedBalanceNextMonth,
     accountName,
     categoryOptionsFor,
   } = useLancamentos()
@@ -422,12 +418,7 @@ export default function Cartoes() {
         onChanged={fetchData}
       />
 
-      <ProjectionHeader
-        balance={balance}
-        projectedBalanceNextMonth={projectedBalanceNextMonth}
-        projectedBalanceGlobal={projectedBalanceGlobal}
-      />
-
+      {/* Sem "Saldo em contas" e projecoes aqui: e o topo do Extrato (como no APK). */}
       {loading || invoicesQuery.isPending ? (
         <Panel className="overflow-clip">
           <ListSkeleton rows={4} />

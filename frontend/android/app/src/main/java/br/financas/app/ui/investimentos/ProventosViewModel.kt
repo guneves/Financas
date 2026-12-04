@@ -58,6 +58,18 @@ data class ProceedsFilters(
 data class ProceedSheet(val editing: ProceedDto?, val form: ProceedsForm.Form, val assetQuery: String = "", val pickerOpen: Boolean = true)
 
 /**
+ * O Calendario de Proventos recolhido: so os [PREVIEW] proximos eventos, para o resumo e os filtros
+ * nao sumirem embaixo da lista; "Ver todos (N)" abre o resto. Com ate [PREVIEW], nada a abrir.
+ */
+object ProceedsCalendar {
+    const val PREVIEW = 3
+
+    fun <T> visible(events: List<T>, expanded: Boolean): List<T> = if (expanded) events else events.take(PREVIEW)
+
+    fun canExpand(total: Int): Boolean = total > PREVIEW
+}
+
+/**
  * Investimentos › Proventos nativo (15-investimentos-proventos.md): resumo, calendario,
  * recebimentos por mes/ano, por ativo, filtros e historico, quatro leituras com a copia guardada.
  * O provento novo leva client_id e vai para a fila sem conexao; editar, excluir e "Atualizar"

@@ -129,6 +129,7 @@
     <string name="home_attention_title">Precisa de atenção · %1$d</string>
     <string name="home_attention_dismiss">Dispensar avisos</string>
     <string name="home_attention_dismissed">Avisos dispensados. Eles continuam no sino, no topo da tela.</string>
+    <string name="home_waiting_link">Ver no Extrato</string>
     <string name="home_run_recurring">Lançar</string>
     <string name="home_flow_title">Fluxo de caixa</string>
     <string name="home_flow_description">Receitas e despesas dos últimos 12 meses.</string>
@@ -256,6 +257,8 @@
     <string name="extrato_filtering">Filtrando…</string>
     <string name="extrato_invested">Investido %1$s</string>
     <string name="extrato_redeemed">Resgatado %1$s</string>
+    <string name="extrato_total_in">Entrou %1$s</string>
+    <string name="extrato_total_out">Saiu %1$s</string>
     <string name="extrato_search">Descrição ou categoria</string>
     <string name="extrato_filters">Filtros</string>
     <string name="extrato_filters_count">Filtros (%1$d)</string>
@@ -322,6 +325,7 @@
     <string name="extrato_delete_message">O saldo da conta é recalculado.</string>
     <string name="extrato_delete_confirm">Excluir</string>
     <string name="extrato_delete_failed">Não foi possível excluir a transação.</string>
+    <string name="extrato_deleted">Lançamento excluído.</string>
     <string name="extrato_undo">Desfazer pagamento</string>
     <string name="extrato_undo_title">Desfazer “%1$s”?</string>
     <string name="extrato_undo_message">O pagamento sai do extrato, o valor volta para o saldo da conta e a fatura fica em aberto de novo em Cartões. O débito automático não a paga outra vez: pague pelo app do banco — o Open Finance registra o pagamento.</string>
@@ -499,7 +503,10 @@
     <string name="orc_over_many">%1$d categorias estouraram neste mês.</string>
     <string name="orc_lines_failed">Não foi possível carregar os lançamentos.</string>
     <string name="orc_no_lines">Nenhum lançamento neste mês.</string>
-    <string name="orc_lines_count">%1$d lançamento(s)</string>
+    <plurals name="orc_lines_count">
+        <item quantity="one">%1$d lançamento</item>
+        <item quantity="other">%1$d lançamentos</item>
+    </plurals>
     <string name="orc_lines_total">Total %1$s</string>
     <string name="orc_card">Cartão</string>
     <string name="orc_your_part_of">sua parte de %1$s</string>
@@ -533,7 +540,10 @@
         <item quantity="one">Lançar %1$d pendente</item>
         <item quantity="other">Lançar %1$d pendentes</item>
     </plurals>
-    <string name="rec_run_done">%1$d lançamento(s) gerado(s) até %2$s.</string>
+    <plurals name="rec_run_done">
+        <item quantity="one">%1$d lançamento gerado até %2$s.</item>
+        <item quantity="other">%1$d lançamentos gerados até %2$s.</item>
+    </plurals>
     <string name="rec_run_nothing">Nada pendente: todos os lançamentos recorrentes já estão em dia.</string>
     <string name="rec_run_failed">Não foi possível gerar os lançamentos.</string>
     <string name="rec_load_failed">Não foi possível carregar os lançamentos recorrentes.</string>
@@ -553,7 +563,10 @@
     <string name="rec_status_active">Ativa</string>
     <string name="rec_status_paused">Pausada</string>
     <string name="rec_status_finished">Encerrada</string>
-    <string name="rec_pending_badge">%1$d pendente(s)</string>
+    <plurals name="rec_pending_badge">
+        <item quantity="one">%1$d pendente</item>
+        <item quantity="other">%1$d pendentes</item>
+    </plurals>
     <string name="rec_type_income">Receita</string>
     <string name="rec_type_expense">Despesa</string>
     <string name="rec_paused_since">pausada desde %1$s</string>
@@ -594,7 +607,10 @@
     <string name="rec_delete_message">Os lançamentos já gerados continuam no extrato.</string>
     <string name="rec_delete_confirm">Excluir</string>
     <string name="rec_deleted">Recorrência excluída.</string>
-    <string name="rec_deleted_kept">Recorrência excluída. %1$d lançamento(s) já gerado(s) foram mantidos.</string>
+    <plurals name="rec_deleted_kept">
+        <item quantity="one">Recorrência excluída. %1$d lançamento já gerado foi mantido.</item>
+        <item quantity="other">Recorrência excluída. %1$d lançamentos já gerados foram mantidos.</item>
+    </plurals>
     <string name="rec_delete_failed">Não foi possível excluir a recorrência.</string>
     <string name="rec_forecast_title">Próximos 90 dias</string>
     <string name="rec_forecast_description">Projeção; nada aqui está no extrato ainda.</string>
@@ -719,7 +735,8 @@
     <string name="ajustes_archived_badge">Arquivada</string>
 
     <string name="ajustes_contas_description">Saldo de cada conta. Transferências entre elas não contam como receita nem despesa. As operações de investimento saem da conta da carteira (tipo Corretora).</string>
-    <string name="ajustes_accounts_badge">%1$d conta(s)</string>
+    <string name="ajustes_accounts_badge">%1$d contas</string>
+    <string name="ajustes_accounts_badge_one">%1$d conta</string>
     <string name="ajustes_accounts_failed">Não foi possível carregar as contas.</string>
     <string name="ajustes_no_accounts_title">Nenhuma conta</string>
     <string name="ajustes_no_accounts_message">Cadastre a primeira conta para começar.</string>
@@ -766,7 +783,8 @@
     <string name="ajustes_reactivate_failed">Não foi possível reativar a conta.</string>
 
     <string name="ajustes_cartoes_description">Crédito, débito ou os dois. Compras e faturas do crédito ficam em Lançamentos › Cartões.</string>
-    <string name="ajustes_cards_badge">%1$d cartão(ões)</string>
+    <string name="ajustes_cards_badge">%1$d cartões</string>
+    <string name="ajustes_cards_badge_one">%1$d cartão</string>
     <string name="ajustes_cards_failed">Não foi possível carregar os cartões.</string>
     <string name="ajustes_no_cards_title">Nenhum cartão</string>
     <string name="ajustes_no_cards_message">Cadastre um cartão para lançar compras no crédito ou no débito.</string>
@@ -801,7 +819,11 @@
     <string name="ajustes_card_delete_failed">Não foi possível excluir o cartão.</string>
 
     <string name="ajustes_categorias_description">Renomear leva o nome novo para os lançamentos, compras no cartão, recorrências e regras dela. Arquivar não apaga histórico.</string>
-    <string name="ajustes_categories_badge">%1$d ativa(s)</string>
+    <string name="ajustes_categories_badge">%1$d ativas</string>
+    <string name="ajustes_categories_badge_one">%1$d ativa</string>
+    <string name="ajustes_categories_expense">Despesas</string>
+    <string name="ajustes_categories_income">Receitas</string>
+    <string name="ajustes_categories_both">Despesas e receitas</string>
     <string name="ajustes_categories_failed">Não foi possível carregar as categorias.</string>
     <string name="ajustes_no_categories_title">Nenhuma categoria</string>
     <string name="ajustes_no_categories_message">Crie a primeira categoria acima.</string>
@@ -1111,13 +1133,10 @@
     <string name="inv_operacoes_title">Operações</string>
     <string name="inv_operacoes_description">Compras, vendas e resgates, com resultado e IR.</string>
     <string name="inv_operations_failed">Não foi possível carregar o histórico de operações.</string>
-    <string name="inv_operations_queued">%1$d operação(ões) guardada(s) neste aparelho, à espera do servidor. Elas entram aqui quando chegarem.</string>
     <string name="inv_operations_list_description">Compras e vendas da sua carteira.</string>
-    <string name="inv_records">%1$d registro(s)</string>
     <string name="inv_operations_empty_title">Nenhum histórico encontrado.</string>
     <string name="inv_operations_empty_message">As compras, vendas e resgates registrados aparecem aqui.</string>
     <string name="inv_realized_after_tax">Resultado pós-IR</string>
-    <string name="inv_realized_count">%1$d venda(s) e resgate(s) com resultado</string>
     <string name="inv_realized_profit">Lucro/prejuízo realizado</string>
     <string name="inv_realized_profit_hint">Antes do IR</string>
     <string name="inv_realized_tax">IR estimado</string>
@@ -1203,14 +1222,12 @@
     <string name="inv_proceeds_refresh">Atualizar proventos</string>
     <string name="inv_proceeds_syncing">Atualizando proventos…</string>
     <string name="inv_proceeds_sync_failed">Não foi possível buscar os proventos agora.</string>
-    <string name="inv_proceeds_queued">%1$d provento(s) guardado(s) neste aparelho, à espera do servidor. Eles entram aqui quando chegarem.</string>
     <string name="inv_proceed_register">Registrar provento</string>
     <string name="inv_proceed_edit">Editar provento</string>
     <string name="inv_proceed_delete">Excluir provento</string>
     <string name="inv_proceed_actions">Ações do provento de %1$s</string>
     <string name="inv_proceed_asset_fallback">ativo</string>
     <string name="inv_proceeds_net">Líquido no período</string>
-    <string name="inv_proceeds_net_hint">%1$d evento(s) · bruto %2$s</string>
     <string name="inv_proceeds_yoc">Yield on cost</string>
     <string name="inv_proceeds_yoc_hint">Líquido / custo elegível</string>
     <string name="inv_proceeds_scheduled">Agendado</string>
@@ -1219,17 +1236,16 @@
     <string name="inv_proceeds_tax_hint">Retido na fonte</string>
     <string name="inv_calendar_title">Calendário</string>
     <string name="inv_calendar_description">Proventos registrados com pagamento nos próximos 180 dias.</string>
-    <string name="inv_events_count">%1$d evento(s)</string>
     <string name="inv_calendar_empty_title">Nenhum pagamento agendado</string>
     <string name="inv_calendar_empty_filtered">Nenhum provento futuro para o ativo ou tipo filtrado. A agenda mostra os proventos registrados com data de pagamento futura.</string>
     <string name="inv_calendar_empty_message">A agenda mostra os proventos registrados com data de pagamento futura. Quando um provento for anunciado, registre-o com a data de pagamento.</string>
+    <string name="inv_calendar_show_all">Ver todos (%1$d)</string>
+    <string name="inv_calendar_show_less">Mostrar menos</string>
     <string name="inv_receipts_month">Recebimentos por mês</string>
     <string name="inv_receipts_year">Recebimentos por ano</string>
     <string name="inv_receipts_description">Total líquido agrupado por pagamento.</string>
     <string name="inv_by_asset_title">Por ativo</string>
     <string name="inv_by_asset_description">Líquido no período, últimos 12 meses e yield on cost de cada ativo.</string>
-    <string name="inv_assets_count">%1$d ativo(s)</string>
-    <string name="inv_by_asset_line">%1$d evento(s) · 12m %2$s · YOC %3$s</string>
     <string name="inv_by_asset_share">%1$s do total</string>
     <string name="inv_filters_title">Filtros</string>
     <string name="inv_filters_summary">%1$s a %2$s</string>
@@ -1311,7 +1327,7 @@
     <string name="inv_sectors_failed">Não foi possível calcular a alocação por setor.</string>
     <string name="inv_aloc_empty_title">Carteira vazia</string>
     <string name="inv_aloc_empty_message">Registre uma compra em Operações para ver a alocação.</string>
-    <string name="inv_aloc_no_targets">Sem metas por classe ainda. Em “Definir metas”, diga quanto quer em cada classe; a tela passa a mostrar o desvio e a sugerir o aporte.</string>
+    <string name="inv_aloc_no_targets">Sem metas por classe ainda. Defina no computador (Investir › Alocação › Definir metas); aqui a tela passa a mostrar o desvio e a sugerir o aporte.</string>
     <string name="inv_aloc_concentration_one">Um ativo passa de %1$s da carteira: %2$s.</string>
     <string name="inv_aloc_concentration_many">%1$d ativos passam de %2$s da carteira: %3$s.</string>
     <string name="inv_aloc_concentration_tail">Uma queda forte em um deles pesa na carteira inteira.</string>

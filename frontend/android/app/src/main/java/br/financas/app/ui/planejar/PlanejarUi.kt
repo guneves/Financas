@@ -198,7 +198,7 @@ fun SummaryPanel(lead: SummaryValue, figures: List<SummaryValue>) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(lead.label, color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                FitText(text = lead.value, maxSize = 30.sp, minSize = 20.sp, color = color(lead))
+                FitText(text = lead.value, maxSize = 30.sp, minSize = 16.sp, color = color(lead))
                 if (lead.hint != null) Text(lead.hint, color = palette.muted, fontSize = 12.sp)
             }
             figures.chunked(2).forEach { row ->
@@ -206,7 +206,7 @@ fun SummaryPanel(lead: SummaryValue, figures: List<SummaryValue>) {
                     row.forEach { item ->
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(item.label, color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            FitText(text = item.value, maxSize = 18.sp, minSize = 12.sp, color = color(item), fontWeight = FontWeight.Bold)
+                            FitText(text = item.value, maxSize = 18.sp, minSize = 10.sp, color = color(item), fontWeight = FontWeight.Bold)
                             if (item.hint != null) Text(item.hint, color = palette.muted, fontSize = 11.sp, maxLines = 2)
                         }
                     }
@@ -215,6 +215,16 @@ fun SummaryPanel(lead: SummaryValue, figures: List<SummaryValue>) {
             }
         }
     }
+}
+
+/**
+ * Embaixo de um campo de dinheiro: o que foi digitado, em reais ("20000000" -> "R$ 20.000.000,00"),
+ * para um zero a mais aparecer antes de gravar. Some quando o digitado ja e o formatado.
+ */
+@Composable
+fun TypedMoneyEcho(typed: String) {
+    val echo = PlanejarLogic.typedMoneyEcho(typed) ?: return
+    FitText(text = echo, maxSize = 14.sp, minSize = 10.sp, color = LocalPalette.current["zinc-600"], fontWeight = FontWeight.SemiBold)
 }
 
 /** O BudgetProgressBar: a barra de 0 a 100% na cor do estado (OK emerald, perto amber, estourou rose). */

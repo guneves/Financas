@@ -9,7 +9,8 @@ import { attentionApi, budgetsApi, homeApi } from './dataApi'
 import { useOutbox } from './outbox'
 import { applyPendingToHome } from './outboxRules'
 import { useQuery } from './queries'
-import { addDismissed } from './attentionRules'
+import { addDismissed, withWaiting } from './attentionRules'
+import { useReviewQueue } from './reviewQueue'
 
 const DISMISSED_KEY = '@financeMVP:attentionDismissed'
 const NO_ITEMS = []
@@ -69,8 +70,12 @@ export function useHome() {
   return { ...query, data }
 }
 
-// Os avisos de agora (o sino e os cartoes do Inicio).
+// Os avisos de agora (o sino e os cartoes do Inicio): os do servidor e, quando
+// algo nao gravou sozinho, "N movimentos esperam voce decidir" (o `waiting` da
+// mesma leitura de GET /api/review que o Extrato usa).
 export function useAttentionItems() {
   const query = useQuery({ queryKey: ['atencao'], queryFn: () => attentionApi.list() })
-  return query.data?.items || NO_ITEMS
+  const { waiting } = useReviewQueue()
+  const items = query.data?.items || NO_ITEMS
+  return useMemo(() => withWaiting(items, waiting), [items, waiting])
 }

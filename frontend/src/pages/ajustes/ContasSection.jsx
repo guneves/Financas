@@ -223,9 +223,11 @@ export default function ContasSection() {
           <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200">
             {accounts.map((account) => (
               <div key={account.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 font-medium text-zinc-900">
-                    <span className="truncate">{account.name}</span>
+                {/* O nome fica com o espaco que sobra e quebra em ate 2 linhas: cortado
+                    em "Conta Princi…" no celular, com o saldo tendo folga. */}
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-zinc-900">
+                    <span className="line-clamp-2 min-w-0 break-words">{account.name}</span>
                     {account.is_default ? <Badge>Padrão</Badge> : null}
                     {account.id === portfolioAccountId ? <Badge>Carteira</Badge> : null}
                   </p>
@@ -265,8 +267,8 @@ export default function ContasSection() {
             <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200">
               {archivedAccounts.map((account) => (
                 <div key={account.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-zinc-500">{account.name}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 break-words font-medium text-zinc-500">{account.name}</p>
                     <p className="text-sm text-zinc-500">{ACCOUNT_TYPE_LABELS[account.type] || account.type}</p>
                   </div>
                   <IconButton

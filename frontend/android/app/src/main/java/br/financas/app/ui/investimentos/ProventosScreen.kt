@@ -12,6 +12,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -58,7 +62,10 @@ import br.financas.app.ui.planejar.SummaryValue
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
-/** Investimentos › Proventos nativo (15-investimentos-proventos.md): o calendario primeiro, filtros que recolhem. */
+/**
+ * Investimentos › Proventos nativo (15-investimentos-proventos.md): o resumo primeiro (como a web), o
+ * periodo logo embaixo dele, a agenda recolhida nos proximos eventos, depois grafico, por ativo e historico.
+ */
 @Composable
 fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (InvestimentosTab) -> Unit) {
     val dismiss = stringResource(R.string.lanc_dismiss)
@@ -91,16 +98,15 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
                 if (viewModel.proceeds.offline) AlertMessage(viewModel.proceeds.offlineText, AlertTone.WARNING, dismiss)
                 AlertMessage(viewModel.proceeds.error, AlertTone.DANGER, dismiss)
                 AlertMessage(viewModel.error, AlertTone.DANGER, dismiss, onDismiss = viewModel::dismissError)
-                if (viewModel.queued > 0) AlertMessage(stringResource(R.string.inv_proceeds_queued, viewModel.queued), AlertTone.INFO, dismiss)
+                if (viewModel.queued > 0) AlertMessage(InvestCounts.proceedsQueued(viewModel.queued), AlertTone.INFO, dismiss)
             }
         }
-        item(key = "calendar") { CalendarPanel(viewModel) }
         item(key = "summary") {
             SummaryPanel(
                 lead = SummaryValue(
                     stringResource(R.string.inv_proceeds_net),
                     moneyOrMasked(summary?.netAmount, hidden),
-                    stringResource(R.string.inv_proceeds_net_hint, summary?.eventCount ?: 0, moneyOrMasked(summary?.grossAmount, hidden)),
+                    InvestCounts.proceedsNetHint(summary?.eventCount ?: 0, moneyOrMasked(summary?.grossAmount, hidden)),
                 ),
                 figures = listOf(
                     SummaryValue(stringResource(R.string.inv_proceeds_yoc), formatPercent(summary?.yieldOnCostPercent), stringResource(R.string.inv_proceeds_yoc_hint)),
@@ -109,13 +115,15 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
                 ),
             )
         }
+        // O periodo e o status mudam o resumo: ficam logo embaixo dele, antes da agenda.
+        item(key = "filters") { FiltersPanel(viewModel) }
+        item(key = "calendar") { CalendarPanel(viewModel) }
         if (!summary?.byMonth.isNullOrEmpty()) item(key = "chart") { ReceiptsPanel(viewModel) }
         if (!summary?.byAsset.isNullOrEmpty()) item(key = "by-asset") { ByAssetPanel(viewModel) }
-        item(key = "filters") { FiltersPanel(viewModel) }
         item(key = "history-title") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_proceeds_history), stringResource(R.string.inv_proceeds_history_description)) }
-                Badge(stringResource(R.string.inv_records, proceeds?.size ?: 0))
+                Badge(InvestCounts.records(proceeds?.size ?: 0))
             }
         }
         when {
@@ -135,11 +143,12 @@ private fun CalendarPanel(viewModel: ProventosViewModel) {
     val palette = LocalPalette.current
     val events = viewModel.calendar.value.orEmpty()
     val filtered = viewModel.filters.assetId.isNotEmpty() || viewModel.filters.proceedsType.isNotEmpty()
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_calendar_title), stringResource(R.string.inv_calendar_description)) }
-                Badge(stringResource(R.string.inv_events_count, events.size))
+                Badge(InvestCounts.events(events.size))
             }
             if (events.isEmpty()) {
                 EmptyState(
@@ -147,7 +156,7 @@ private fun CalendarPanel(viewModel: ProventosViewModel) {
                     stringResource(if (filtered) R.string.inv_calendar_empty_filtered else R.string.inv_calendar_empty_message),
                 )
             } else {
-                events.take(8).forEach { item ->
+                ProceedsCalendar.visible(events, expanded).forEach { item ->
                     HorizontalDivider(color = palette.border)
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row {
@@ -156,6 +165,14 @@ private fun CalendarPanel(viewModel: ProventosViewModel) {
                         }
                         Text("${item.asset?.ticker.orEmpty()} - ${moneyOrMasked(item.netAmount, viewModel.hidden)}", color = palette["zinc-600"], fontSize = 13.sp)
                     }
+                }
+                if (ProceedsCalendar.canExpand(events.size)) {
+                    AppButton(
+                        if (expanded) stringResource(R.string.inv_calendar_show_less) else stringResource(R.string.inv_calendar_show_all, events.size),
+                        { expanded = !expanded },
+                        Modifier.fillMaxWidth(),
+                        variant = ButtonVariant.SUBTLE,
+                    )
                 }
             }
         }
@@ -189,7 +206,7 @@ private fun ReceiptsPanel(viewModel: ProventosViewModel) {
                 Column(Modifier.fillMaxWidth().background(palette["zinc-50"], RoundedCornerShape(12.dp)).padding(12.dp)) {
                     Text(if (year) key else monthLabel(key), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     DetailFigure(stringResource(R.string.inv_liquido), moneyOrMasked(net, hidden))
-                    Text(stringResource(R.string.inv_events_count, count), color = palette.muted, fontSize = 12.sp)
+                    Text(InvestCounts.events(count), color = palette.muted, fontSize = 12.sp)
                 }
             }
         }
@@ -205,7 +222,7 @@ private fun ByAssetPanel(viewModel: ProventosViewModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_by_asset_title), stringResource(R.string.inv_by_asset_description)) }
-                Badge(stringResource(R.string.inv_assets_count, items.size))
+                Badge(InvestCounts.assets(items.size))
             }
             items.forEach { item ->
                 HorizontalDivider(color = palette.border)
@@ -213,7 +230,7 @@ private fun ByAssetPanel(viewModel: ProventosViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text(item.ticker.orEmpty(), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(
-                            stringResource(R.string.inv_by_asset_line, item.eventCount, moneyOrMasked(item.net12m, hidden), formatPercent(item.yieldOnCostPercent)),
+                            InvestCounts.byAssetLine(item.eventCount, moneyOrMasked(item.net12m, hidden), formatPercent(item.yieldOnCostPercent)),
                             color = palette["zinc-600"],
                             fontSize = 12.sp,
                         )
@@ -345,6 +362,7 @@ private fun ProceedSheetView(sheet: ProceedSheet, viewModel: ProventosViewModel)
         title = stringResource(if (editing) R.string.inv_proceed_edit else R.string.inv_proceed_register),
         sheetState = sheetState,
         onDismiss = viewModel::closeSheet,
+        error = viewModel.sheetError,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(cancel, viewModel::closeSheet, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
@@ -354,7 +372,6 @@ private fun ProceedSheetView(sheet: ProceedSheet, viewModel: ProventosViewModel)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.inv_proceed_sheet_description), color = palette["zinc-600"], fontSize = 14.sp)
-            AlertMessage(viewModel.sheetError, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             Field(stringResource(R.string.inv_proceed_type), hint = ProceedsRules.TYPE_HINTS[form.proceedsType]) {
                 SelectField(form.proceedsType, ProceedsRules.PROCEEDS_TYPES.map { SelectOption(it.value, it.label) }, viewModel::changeType)
             }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -163,9 +165,12 @@ fun ListSkeleton(rows: Int = 3, modifier: Modifier = Modifier) {
     }
 }
 
-/** O EmptyState da web: o titulo e, se houver, a explicacao. */
+/** A acao opcional do [EmptyState] (ex.: "Tentar de novo" quando a lista nao carregou). */
+data class EmptyStateAction(val label: String, val onClick: () -> Unit)
+
+/** O EmptyState da web: o titulo, se houver a explicacao e, se houver, um botao ([action]). */
 @Composable
-fun EmptyState(title: String, message: String? = null, modifier: Modifier = Modifier) {
+fun EmptyState(title: String, message: String? = null, modifier: Modifier = Modifier, action: EmptyStateAction? = null) {
     val palette = LocalPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -181,6 +186,9 @@ fun EmptyState(title: String, message: String? = null, modifier: Modifier = Modi
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = palette.text, textAlign = TextAlign.Center)
             if (!message.isNullOrEmpty()) {
                 Text(message, style = MaterialTheme.typography.bodyMedium, color = palette.muted, textAlign = TextAlign.Center)
+            }
+            if (action != null) {
+                AppButton(action.label, action.onClick, Modifier.padding(top = 8.dp), ButtonVariant.SECONDARY)
             }
         }
     }
@@ -209,7 +217,8 @@ fun Panel(
 
 /**
  * O FitValue da web: um valor grande que encolhe para caber na linha, em vez de ser cortado.
- * Comeca em [maxSize] e desce ate [minSize]; abaixo disso, corta.
+ * Comeca em [maxSize] e desce ate [minSize]; abaixo disso, corta ([overflow] = Clip) ou poe
+ * reticencias ([overflow] = Ellipsis: um titulo nunca quebra no meio da palavra).
  */
 @Composable
 fun FitText(
@@ -219,19 +228,25 @@ fun FitText(
     color: Color,
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.ExtraBold,
+    overflow: TextOverflow = TextOverflow.Clip,
+    style: TextStyle = LocalTextStyle.current,
 ) {
     var size by remember(text, maxSize) { mutableStateOf(maxSize) }
+    val ellipsis = overflow == TextOverflow.Ellipsis
     Text(
         text = text,
         color = color,
         fontSize = size,
         fontWeight = fontWeight,
         maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
+        // Com reticencias a linha quebra (e passa de maxLines) em vez de vazar para o lado.
+        softWrap = ellipsis,
+        overflow = overflow,
+        style = style,
         modifier = modifier,
         onTextLayout = { layout ->
-            if (layout.didOverflowWidth && size.value > minSize.value) {
+            val overflowed = if (ellipsis) layout.hasVisualOverflow else layout.didOverflowWidth
+            if (overflowed && size.value > minSize.value) {
                 size = (size.value - 2f).coerceAtLeast(minSize.value).sp
             }
         },

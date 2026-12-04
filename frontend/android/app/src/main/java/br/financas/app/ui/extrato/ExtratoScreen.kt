@@ -41,11 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -191,7 +194,9 @@ private fun LazyListScope.contasView(viewModel: ExtratoViewModel, onTab: (Lancam
     item(key = "alerts") { ContasAlerts(viewModel) }
     // Gravar sozinho (045): a confirmacao e automatica; no alto, so o que nao gravou sozinho.
     item(key = "waiting") { WaitingPanel(viewModel) }
-    item(key = "header") {
+    // Com busca ou filtro, o saldo (e as projecoes) sai: os resultados comecam logo abaixo da
+    // busca, mesmo com o teclado aberto ("Limpar filtros" o traz de volta).
+    if (!viewModel.filtersActive) item(key = "header") {
         val header = viewModel.header
         if (header != null) {
             ProjectionHeader(header.first, header.second, header.third, viewModel.hidden, estimated = viewModel.balanceEstimated)
@@ -267,10 +272,12 @@ private fun StatementPanelHeader(viewModel: ExtratoViewModel) {
         ) {
             if (viewModel.filtersActive) {
                 val totals = viewModel.totals
-                GainBadge(formatSignedCurrency(totals.income, 1))
-                Badge(formatSignedCurrency(totals.expense, -1))
+                val hidden = viewModel.hidden
+                // Com rotulo ("Entrou"/"Saiu"): dois valores soltos nao diziam o que eram.
+                GainBadge(stringResource(R.string.extrato_total_in, moneyOrMasked(totals.income.abs(), hidden)))
+                Badge(stringResource(R.string.extrato_total_out, moneyOrMasked(totals.expense.abs(), hidden)))
                 if (totals.investment.abs() >= java.math.BigDecimal("0.005")) {
-                    val text = formatSignedCurrency(totals.investment, 0)
+                    val text = if (hidden) HomeLogic.MASKED_CURRENCY else formatSignedCurrency(totals.investment, 0)
                     Badge(
                         if (totals.investment.signum() > 0) stringResource(R.string.extrato_invested, text) else stringResource(R.string.extrato_redeemed, text),
                     )
@@ -298,10 +305,24 @@ private fun GainBadge(text: String) {
     }
 }
 
+/** Tira o foco do campo e fecha o teclado (a tecla Buscar/OK da busca). */
+@Composable
+private fun rememberCloseKeyboard(): () -> Unit {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return remember(focus, keyboard) {
+        {
+            keyboard?.hide()
+            focus.clearFocus()
+        }
+    }
+}
+
 @Composable
 private fun FiltersBlock(viewModel: ExtratoViewModel) {
     val palette = LocalPalette.current
     val filters = viewModel.filters
+    val closeKeyboard = rememberCloseKeyboard()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(AppIcons.Search, contentDescription = null, tint = palette.muted, modifier = Modifier.size(20.dp))
@@ -310,6 +331,9 @@ private fun FiltersBlock(viewModel: ExtratoViewModel) {
                 onValueChange = { viewModel.changeFilters(filters.copy(q = it.take(100))) },
                 placeholder = stringResource(R.string.extrato_search),
                 modifier = Modifier.weight(1f),
+                // Buscar no teclado: so fecha o teclado (a busca ja roda a cada tecla).
+                imeAction = ImeAction.Search,
+                onImeAction = closeKeyboard,
             )
             val hiddenCount = ExtratoRules.countHiddenFilters(filters)
             AppButton(
@@ -573,6 +597,8 @@ private fun LazyListScope.investmentsView(viewModel: ExtratoViewModel, onOpenWeb
                     onValueChange = viewModel::changeInvQuery,
                     placeholder = stringResource(R.string.extrato_inv_search),
                     modifier = Modifier.weight(1f),
+                    imeAction = ImeAction.Search,
+                    onImeAction = rememberCloseKeyboard(),
                 )
             }
             SegmentedChoice(

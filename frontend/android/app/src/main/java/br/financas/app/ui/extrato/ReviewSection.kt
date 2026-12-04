@@ -3,6 +3,7 @@ package br.financas.app.ui.extrato
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +31,7 @@ import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.theme.LocalPalette
 
 /**
@@ -46,7 +48,9 @@ fun WaitingPanel(viewModel: ExtratoViewModel) {
         Column {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.review_waiting_title), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(ReviewRules.waitingNoticeText(maxOf(items.size, viewModel.reviewWaiting)), color = palette.muted, fontSize = 13.sp)
+                // Neutro: o motivo de cada um esta na linha dele (outra moeda, uma ponta so, Gravar
+                // sozinho desligado...); o texto antigo culpava sempre a cotacao do dia.
+                Text(HomeLogic.waitingNotice(maxOf(items.size, viewModel.reviewWaiting)), color = palette.muted, fontSize = 13.sp)
             }
             items.forEach { item ->
                 HorizontalDivider(color = palette["zinc-100"])
@@ -64,7 +68,7 @@ private fun WaitingItemRow(item: InboxItemDto, viewModel: ExtratoViewModel) {
     val sign = InboxRules.amountSign(item.rule)
     val fixes = ReviewRules.waitingFixes(item)
     val computer = ReviewRules.waitingNeedsComputer(item)
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(ReviewRules.waitingTitle(item), color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -99,31 +103,35 @@ private fun WaitingItemRow(item: InboxItemDto, viewModel: ExtratoViewModel) {
         }
         if (computer) {
             AlertMessage(stringResource(R.string.review_waiting_computer), AlertTone.INFO, stringResource(R.string.lanc_dismiss))
-        } else {
-            val missing = viewModel.waitingMissing(item)
-            AppButton(
-                text = stringResource(R.string.review_waiting_record),
-                onClick = { viewModel.recordWaiting(item) },
-                enabled = !busy && missing.isEmpty(),
-                loading = viewModel.waitingBusy == item.id,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ReviewRules.waitingCanBeSingle(item)) {
+        // Uma linha so: Gravar (o principal) e Descartar (discreto) lado a lado.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!computer) {
+                val missing = viewModel.waitingMissing(item)
                 AppButton(
-                    text = stringResource(if (ReviewRules.singleType(item) == "INCOME") R.string.review_waiting_as_income else R.string.review_waiting_as_expense),
-                    onClick = { viewModel.recordWaitingSingle(item) },
-                    variant = ButtonVariant.SECONDARY,
-                    enabled = !busy,
+                    text = stringResource(R.string.review_waiting_record),
+                    onClick = { viewModel.recordWaiting(item) },
+                    enabled = !busy && missing.isEmpty(),
+                    loading = viewModel.waitingBusy == item.id,
                     modifier = Modifier.weight(1f),
                 )
+            } else {
+                Spacer(Modifier.weight(1f))
             }
             AppButton(
                 text = stringResource(R.string.review_waiting_deny),
                 onClick = { viewModel.askDenyWaiting(item) },
                 variant = ButtonVariant.SUBTLE,
                 enabled = !busy,
+            )
+        }
+        if (ReviewRules.waitingCanBeSingle(item)) {
+            AppButton(
+                text = stringResource(if (ReviewRules.singleType(item) == "INCOME") R.string.review_waiting_as_income else R.string.review_waiting_as_expense),
+                onClick = { viewModel.recordWaitingSingle(item) },
+                variant = ButtonVariant.SUBTLE,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
