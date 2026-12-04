@@ -91,8 +91,9 @@ fun LancamentosTopBar(
 }
 
 /**
- * O ProjectionHeader da web (Extrato e Cartoes): "Saldo em contas" em destaque e as duas
- * projecoes. Sao saldos: somem no modo privado, e o vermelho de negativo some junto.
+ * O ProjectionHeader da web (so no Extrato): "Saldo em contas" em destaque e as duas projecoes,
+ * compacto para a lista comecar logo. Sao saldos: somem no modo privado, e o vermelho de
+ * negativo some junto.
  */
 @Composable
 fun ProjectionHeader(
@@ -105,15 +106,15 @@ fun ProjectionHeader(
     val palette = LocalPalette.current
     fun tone(value: BigDecimal) = if (!hidden && value.signum() < 0) palette.loss else palette.text
     Panel {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.lanc_balance), color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                FitText(text = moneyOrMasked(balance, hidden), maxSize = 30.sp, minSize = 20.sp, color = tone(balance))
-                Text(
-                    stringResource(if (estimated) R.string.lanc_balance_estimated else R.string.lanc_balance_confirmed),
-                    color = palette.muted,
-                    fontSize = 12.sp,
-                )
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
+                // "Movimentações confirmadas" ao lado do rotulo; a estimativa (mais longa) embaixo.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.lanc_balance), color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (!estimated) Text(stringResource(R.string.lanc_balance_confirmed), color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FitText(text = moneyOrMasked(balance, hidden), maxSize = 26.sp, minSize = 18.sp, color = tone(balance))
+                if (estimated) Text(stringResource(R.string.lanc_balance_estimated), color = palette.muted, fontSize = 12.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Figure(stringResource(R.string.lanc_projection_next), stringResource(R.string.lanc_projection_next_hint), moneyOrMasked(nextMonth, hidden), tone(nextMonth), Modifier.weight(1f))

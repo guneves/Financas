@@ -17,16 +17,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +60,7 @@ import br.financas.app.ui.charts.StackedBarChart
 import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AlertTone
 import br.financas.app.ui.components.AppButton
+import br.financas.app.ui.components.AppIcons
 import br.financas.app.ui.components.AppSheet
 import br.financas.app.ui.components.AppTextField
 import br.financas.app.ui.components.ButtonVariant
@@ -97,17 +102,17 @@ fun PosicaoScreen(viewModel: PosicaoViewModel, onBack: () -> Unit, onTab: (Inves
         item(key = "intro") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.inv_posicao_description), fontSize = 14.sp, color = palette["zinc-600"])
-                AppButton(stringResource(R.string.inv_register_operation), viewModel.launchSheet::openBuy, Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppButton(
-                        stringResource(R.string.inv_update_quotes),
-                        { viewModel.updatePrices() },
-                        Modifier.weight(1f),
-                        variant = ButtonVariant.SECONDARY,
-                        loading = viewModel.updatingPrices,
-                    )
-                    AppButton(stringResource(R.string.inv_export), viewModel.export::show, Modifier.weight(1f), variant = ButtonVariant.SECONDARY, enabled = assets.isNotEmpty())
-                }
+                // Atualizar todas as cotacoes ja em curso: o item some do menu e a linha diz o que roda.
+                val updatingAll = viewModel.updatingPrices && viewModel.updatingAssetId.isEmpty()
+                InvestActionsRow(
+                    primary = stringResource(R.string.inv_register_operation),
+                    onPrimary = viewModel.launchSheet::openBuy,
+                    more = listOfNotNull(
+                        MenuAction(stringResource(R.string.inv_update_quotes)) { viewModel.updatePrices() }.takeIf { !viewModel.updatingPrices },
+                        MenuAction(stringResource(R.string.inv_export), viewModel.export::show).takeIf { assets.isNotEmpty() },
+                    ),
+                    busy = if (updatingAll) stringResource(R.string.inv_updating_quotes) else null,
+                )
             }
         }
         item(key = "alerts") {
@@ -430,22 +435,31 @@ private fun GroupPanel(group: PortfolioView.Group<PortfolioAssetDto>, viewModel:
     val palette = LocalPalette.current
     val open = group.key in viewModel.openGroups
     val count = group.items.size
+    val state = stringResource(if (open) R.string.inv_group_open else R.string.inv_group_closed)
     Panel {
         Column {
+            // A linha inteira abre e fecha (56 dp); o chevron diz para que lado.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clickable { viewModel.toggleGroup(group.key) }
+                    .heightIn(min = 56.dp)
+                    .clickable(role = Role.Button) { viewModel.toggleGroup(group.key) }
+                    .semantics { stateDescription = state }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(if (open) "▾" else "▸", color = palette.muted, modifier = Modifier.padding(end = 8.dp))
-                Text(group.label.uppercase(), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Icon(
+                    AppIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = palette["zinc-600"],
+                    modifier = Modifier.size(20.dp).rotate(if (open) 0f else -90f),
+                )
+                Text(group.label.uppercase(), color = palette["zinc-700"], fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text(
                     stringResource(if (count == 1) R.string.inv_group_one else R.string.inv_group_many, count, moneyOrMasked(group.total, viewModel.hidden)),
-                    color = palette.muted,
-                    fontSize = 12.sp,
+                    color = palette["zinc-600"],
+                    fontSize = 13.sp,
                 )
             }
             if (open) {

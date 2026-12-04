@@ -17,7 +17,6 @@ import {
 import {
   BellRing,
   ChevronDown,
-  CheckCircle2,
   ChevronRight,
   Globe2,
   CreditCard,
@@ -28,14 +27,13 @@ import {
   Target,
   X,
 } from 'lucide-react'
-import { ccExpensesApi, recurringApi } from '../lib/dataApi'
+import { recurringApi } from '../lib/dataApi'
 import { dismissAttention, useAttentionItems, useDismissedAttention, useHome, useHomePanels, useInicioBudget } from '../lib/attention'
-import { invoiceMonthKey, invoicesAllClosed, overdueDetail as overdueDetailOf, undismissedItems } from '../lib/attentionRules'
+import { invoiceMonthKey, invoicesAllClosed, undismissedItems } from '../lib/attentionRules'
 import { AttentionCards } from '../components/Attention'
 import { useOutbox } from '../lib/outbox'
 import { ACCOUNT_KINDS, PENDING } from '../lib/outboxRules'
 import { invalidateServerData, queryErrorMessage } from '../lib/queries'
-import PayInvoiceSheet from '../components/PayInvoiceSheet'
 import {
   BUDGET_STATUS_LABELS,
   BUDGET_STATUS_TONES,
@@ -91,10 +89,6 @@ export default function Dashboard() {
   const privateAxis = usePrivateAxisFormatter(compactAxis)
   const chartAnimation = useChartAnimation()
   const [dataError, setDataError] = useState('')
-  const [isPayingCurrentInvoice, setIsPayingCurrentInvoice] = useState(false)
-  // Pagamento aguardando confirmacao no sheet: { title, description, invoices, total }.
-  const [payRequest, setPayRequest] = useState(null)
-  const [payError, setPayError] = useState('')
   const [isRunningRecurring, setIsRunningRecurring] = useState(false)
 
   // Queries independentes: uma que falha nao derruba as outras. Tudo vem
@@ -205,22 +199,6 @@ export default function Dashboard() {
   // Os meses delas: com cartoes de ciclos diferentes, pode ser mais de um.
   const nextInvoiceMonths = useMemo(() => [...new Set(nextInvoices.map(invoiceMonthKey))].sort(), [nextInvoices])
 
-  // So fatura fechada pode ser paga (o servidor recusa as outras). Uma por
-  // cartao: cada uma vira um pagamento proprio.
-  const payableInvoices = useMemo(() => nextInvoices
-    .filter((invoice) => invoice.payable)
-    // O total do pagamento: o credito de uma fatura anterior abate (payment_total).
-    .map(({ card_id, invoice_month, invoice_year, total, payment_total }) => ({ card_id, invoice_month, invoice_year, total: payment_total ?? total })), [nextInvoices])
-
-  const payableTotal = payableInvoices.reduce((acc, invoice) => acc + invoice.total, 0)
-
-  // "Precisa de atencao" so cobra fatura vencida: passou do dia do vencimento
-  // e continua em aberto (services/attention.py).
-  const overdueItem = attention.find((item) => item.kind === 'INVOICE_OVERDUE')
-  const overdueInvoices = overdueItem?.invoices || NO_ITEMS
-  const overdueTotal = overdueItem?.total || 0
-  const overdueDetail = overdueDetailOf(overdueInvoices)
-
   const shownAttention = useMemo(() => undismissedItems(attention, dismissedAttention), [attention, dismissedAttention])
 
   const nextClosingDate = home?.next_closing_date || null
@@ -228,59 +206,6 @@ export default function Dashboard() {
   // "Parcelamentos abertos": uma linha por compra, na ordem da proxima fatura.
   const installments = panels?.installments || NO_ITEMS
   const installmentTotal = panels?.installments_total || 0
-
-  const handlePayCurrentMonthInvoice = () => {
-    if (payableInvoices.length === 0 || payableTotal <= 0) return
-    setPayError('')
-    setPayRequest({
-      title: payableInvoices.length === 1 ? 'Pagar fatura' : 'Pagar faturas',
-      description: payableInvoices.length === 1
-        ? 'A fatura fechada que vence a seguir.'
-        : `${payableInvoices.length} faturas fechadas, a próxima de cada cartão.`,
-      invoices: payableInvoices,
-      total: payableTotal,
-    })
-  }
-
-  const handlePayOverdueInvoices = () => {
-    if (overdueInvoices.length === 0) return
-    setPayError('')
-    setPayRequest({
-      title: overdueInvoices.length === 1 ? 'Pagar fatura vencida' : `Pagar ${overdueInvoices.length} faturas vencidas`,
-      description: overdueDetail,
-      invoices: overdueInvoices,
-      total: overdueTotal,
-    })
-  }
-
-  // Um pedido por fatura. Sem conta escolhida, o servidor usa a do debito
-  // automatico de cada cartao ou a conta padrao.
-  const confirmPayInvoices = async (accountId) => {
-    if (!payRequest) return
-    setIsPayingCurrentInvoice(true)
-    setPayError('')
-    try {
-      for (const invoice of payRequest.invoices) {
-        await ccExpensesApi.payInvoice({
-          card_id: invoice.card_id,
-          invoice_month: invoice.invoice_month,
-          invoice_year: invoice.invoice_year,
-          account_id: accountId || undefined,
-        })
-      }
-      const paid = payRequest.invoices.length
-      setPayRequest(null)
-      toast(`${paid === 1 ? 'Fatura paga' : `${paid} faturas pagas`} — ${formatCurrency(payRequest.total)} debitado.`)
-      await fetchAllData()
-    } catch (error) {
-      console.warn('Erro ao pagar fatura:', error)
-      setPayError(error.message || 'Não foi possível pagar a fatura.')
-      // Algumas faturas podem ter sido pagas antes do erro.
-      await fetchAllData()
-    } finally {
-      setIsPayingCurrentInvoice(false)
-    }
-  }
 
   // Esqueleto ate as movimentacoes chegarem: sem elas os numeros de cima
   // piscariam zerados.
@@ -304,19 +229,6 @@ export default function Dashboard() {
         <AlertMessage tone="danger" message={`Movimentações indisponíveis no momento. Detalhe: ${dataError}`} />
       ) : null}
 
-
-      <PayInvoiceSheet
-        open={Boolean(payRequest)}
-        onClose={() => setPayRequest(null)}
-        title={payRequest?.title}
-        description={payRequest?.description}
-        total={payRequest?.total || 0}
-        accounts={accounts}
-        allowPerCard
-        saving={isPayingCurrentInvoice}
-        error={payError}
-        onConfirm={confirmPayInvoices}
-      />
 
       {pendingInBalance ? (
         <AlertMessage
@@ -345,11 +257,8 @@ export default function Dashboard() {
           <NextInvoiceTile
             total={nextInvoiceTotal}
             closingDate={nextClosingDate}
-            payable={payableInvoices.length > 0}
             invoices={nextInvoices}
             expenses={nextInvoiceItems}
-            paying={isPayingCurrentInvoice}
-            onPay={handlePayCurrentMonthInvoice}
             label={nextInvoiceMonths.length === 1
               ? `Fatura de ${monthLabel(nextInvoiceMonths[0])}`
               : nextInvoiceMonths.length > 1 ? 'Próximas faturas' : 'Próxima fatura'}
@@ -361,9 +270,6 @@ export default function Dashboard() {
         items={shownAttention}
         onRunRecurring={handleRunRecurring}
         isRunningRecurring={isRunningRecurring}
-        onPayInvoice={handlePayOverdueInvoices}
-        isPayingInvoice={isPayingCurrentInvoice}
-        onPayPayable={handlePayCurrentMonthInvoice}
       />
 
       <div className="stagger grid grid-cols-1 gap-5 xl:grid-cols-5">
@@ -835,10 +741,12 @@ function MonthSummary({ income, expense, invested, redeemed, reserved = 0, unres
   )
 }
 
-function NextInvoiceTile({ total, closingDate, payable, label, invoices, expenses, paying, onPay }) {
+function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
   // "Fechada" no topo so quando todas fecharam: com um cartao fechado e outro
   // aberto, o topo mostra quando o aberto fecha e a linha do fechado leva o selo.
   const allClosed = invoicesAllClosed(invoices)
+  // O app nao paga fatura (dono, 2026-12-03): com uma fechada, so o lembrete.
+  const anyClosed = invoices.some((invoice) => invoice.payable)
   return (
     <Panel className="space-y-3 p-5 sm:p-6">
       <Link to="/lancamentos/cartoes" className="flex items-center gap-4">
@@ -869,10 +777,8 @@ function NextInvoiceTile({ total, closingDate, payable, label, invoices, expense
           ))}
         </ul>
       ) : null}
-      {payable ? (
-        <Button type="button" onClick={onPay} loading={paying} icon={CheckCircle2} className="w-full">
-          Pagar fatura
-        </Button>
+      {anyClosed ? (
+        <p className="text-xs text-zinc-500">Pague pelo app do banco — o Open Finance registra o pagamento.</p>
       ) : null}
     </Panel>
   )
@@ -1082,9 +988,6 @@ function NeedsAttention({
   items,
   onRunRecurring,
   isRunningRecurring,
-  onPayInvoice,
-  isPayingInvoice,
-  onPayPayable,
 }) {
   if (items.length === 0) return null
   const dismiss = () => {
@@ -1104,8 +1007,6 @@ function NeedsAttention({
       <AttentionCards
         items={items}
         actions={{
-          INVOICE_OVERDUE: <Button type="button" size="sm" icon={CheckCircle2} loading={isPayingInvoice} onClick={onPayInvoice}>Pagar</Button>,
-          INVOICE_PAYABLE: <Button type="button" size="sm" icon={CheckCircle2} loading={isPayingInvoice} onClick={onPayPayable}>Pagar</Button>,
           RECURRING: <Button type="button" size="sm" icon={Repeat} loading={isRunningRecurring} onClick={onRunRecurring}>Lançar</Button>,
         }}
       />

@@ -49,6 +49,7 @@ import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,7 +58,6 @@ import java.math.BigDecimal
 /** Investimentos › Alocacao nativo, so leitura e a divisao do aporte (16-…, A). */
 @Composable
 fun AlocacaoScreen(viewModel: AlocacaoViewModel, onBack: () -> Unit, onTab: (InvestimentosTab) -> Unit) {
-    val palette = LocalPalette.current
     val dismiss = stringResource(R.string.lanc_dismiss)
     val data = viewModel.allocation.value
     PlanejarScaffold(
@@ -68,10 +68,7 @@ fun AlocacaoScreen(viewModel: AlocacaoViewModel, onBack: () -> Unit, onTab: (Inv
         },
     ) {
         item(key = "intro") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.inv_aloc_description), fontSize = 14.sp, color = palette["zinc-600"])
-                Text(stringResource(R.string.inv_aloc_edit_hint), fontSize = 12.sp, color = palette.muted)
-            }
+            HowItWorks(stringResource(R.string.inv_aloc_description) + "\n\n" + stringResource(R.string.inv_aloc_edit_hint))
         }
         item(key = "alerts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,7 +259,7 @@ private fun SectorsPanel(viewModel: AlocacaoViewModel) {
     val colors = colorIndices.map { seriesColor(it) }
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelTitle(stringResource(R.string.inv_aloc_sectors), stringResource(R.string.inv_aloc_sectors_description))
+            PanelTitle(stringResource(R.string.inv_aloc_sectors), stringResource(R.string.inv_aloc_sectors_short))
             ClassSelect(viewModel.sectorClass, viewModel::changeSectorClass)
             AlertMessage(viewModel.sectors.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
             when {
@@ -280,6 +277,7 @@ private fun SectorsPanel(viewModel: AlocacaoViewModel) {
                     sectors.forEachIndexed { index, sector -> SectorRow(sector, colors[index], viewModel) }
                 }
             }
+            HowItWorks(stringResource(R.string.inv_aloc_sectors_description))
         }
     }
 }

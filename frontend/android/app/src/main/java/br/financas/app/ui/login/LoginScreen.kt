@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -17,13 +19,24 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +44,9 @@ import br.financas.app.R
 import br.financas.app.ui.components.AlertMessage
 import br.financas.app.ui.components.AlertTone
 import br.financas.app.ui.components.AppButton
+import br.financas.app.ui.components.AppIcons
 import br.financas.app.ui.components.AppTextField
+import br.financas.app.ui.components.ButtonVariant
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.theme.LocalPalette
@@ -39,12 +54,25 @@ import br.financas.app.ui.theme.LocalPalette
 /**
  * Entrar (00-shell.md, "Login"): e-mail e senha, o erro do servidor como chegou. [expired]: a
  * sessao caiu por um 401, e a fila do aparelho continua guardada.
+ *
+ * O cartao fica no alto, nao centrado: centrado, ele pulava quando o teclado abria e o toque caia
+ * no campo errado. Com a chave de acesso remoto ja guardada, o formulario e so e-mail e senha (o
+ * Enter da senha entra); "Trocar chave de acesso" abre o campo da chave.
  */
 @Composable
 fun LoginScreen(viewModel: LoginViewModel, expired: Boolean, onSignedIn: () -> Unit) {
     val palette = LocalPalette.current
-    Box(
-        contentAlignment = Alignment.Center,
+    val keyboard = LocalSoftwareKeyboardController.current
+    val keyFocus = remember { FocusRequester() }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    val submit: () -> Unit = {
+        keyboard?.hide()
+        viewModel.submit(onSignedIn)
+    }
+    val showKeyField = viewModel.showKeyField
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
@@ -53,6 +81,7 @@ fun LoginScreen(viewModel: LoginViewModel, expired: Boolean, onSignedIn: () -> U
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
+        Spacer(Modifier.height(32.dp))
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -84,27 +113,75 @@ fun LoginScreen(viewModel: LoginViewModel, expired: Boolean, onSignedIn: () -> U
                         )
                     }
                     Field(stringResource(R.string.login_password)) {
+                        val eyeLabel = stringResource(if (showPassword) R.string.login_hide_password else R.string.login_show_password)
                         AppTextField(
                             value = viewModel.password,
                             onValueChange = { viewModel.password = it },
                             password = true,
+                            passwordVisible = showPassword,
+                            // Com o campo da chave a seguir, Proximo vai a ele; senao o Enter entra.
+                            imeAction = if (showKeyField) ImeAction.Next else ImeAction.Done,
+                            onImeAction = if (showKeyField) ({ focusOn(keyFocus) }) else submit,
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) AppIcons.EyeOff else AppIcons.Eye,
+                                        contentDescription = eyeLabel,
+                                        tint = palette["zinc-700"],
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
                         )
                     }
-                    Field(stringResource(R.string.device_key_label), hint = stringResource(R.string.device_key_hint)) {
-                        AppTextField(
-                            value = viewModel.deviceKey,
-                            onValueChange = { viewModel.deviceKey = it },
-                            password = true,
-                        )
+                    if (showKeyField) {
+                        // "Trocar chave" acabou de abrir o campo: o foco vai a ele para colar.
+                        if (viewModel.hasStoredKey) {
+                            LaunchedEffect(Unit) { focusOn(keyFocus) }
+                        }
+                        Field(stringResource(R.string.device_key_label), hint = stringResource(R.string.device_key_hint)) {
+                            AppTextField(
+                                value = viewModel.deviceKey,
+                                onValueChange = { viewModel.deviceKey = it },
+                                password = true,
+                                focusRequester = keyFocus,
+                                imeAction = ImeAction.Done,
+                                onImeAction = submit,
+                            )
+                        }
                     }
                     AppButton(
                         stringResource(R.string.login_submit),
-                        { viewModel.submit(onSignedIn) },
+                        submit,
                         Modifier.fillMaxWidth(),
                         loading = viewModel.busy,
                     )
+                    if (viewModel.keyKnown && !showKeyField) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                stringResource(R.string.device_key_stored),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AppButton(
+                                stringResource(R.string.device_key_change),
+                                { viewModel.editingKey = true },
+                                variant = ButtonVariant.SUBTLE,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** Passa o foco ao campo; um campo que ainda nao esta na tela e ignorado. */
+private fun focusOn(target: FocusRequester) {
+    try {
+        target.requestFocus()
+    } catch (ignored: IllegalStateException) {
+        // Ainda nao composto.
     }
 }

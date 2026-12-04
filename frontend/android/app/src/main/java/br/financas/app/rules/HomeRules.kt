@@ -4,7 +4,7 @@
 // - blockedRecurringMessage: frontend/src/lib/transactions.js (transactions.test.js);
 // - budgetStatus: components/BudgetProgress.jsx, a regra de budget_status() do servidor
 //   (services/budgets.py) para o total do mes — aqui em decimal exato, como no servidor;
-// - os textos do Dashboard.jsx que dependem de numero (faturas, orcamento, pagamento, recorrentes).
+// - os textos do Dashboard.jsx que dependem de numero (faturas, orcamento, recorrentes).
 // Testes: HomeRulesTest.kt. Puro: nada de Android nem de Compose.
 package br.financas.app.rules
 
@@ -122,17 +122,6 @@ object HomeRules {
         months.size > 1 -> "Próximas faturas"
         else -> "Próxima fatura"
     }
-
-    fun payableTitle(count: Int): String = if (count == 1) "Pagar fatura" else "Pagar faturas"
-
-    fun payableDescription(count: Int): String =
-        if (count == 1) "A fatura fechada que vence a seguir." else "$count faturas fechadas, a próxima de cada cartão."
-
-    fun overdueTitle(count: Int): String = if (count == 1) "Pagar fatura vencida" else "Pagar $count faturas vencidas"
-
-    /** O toast depois de pagar: "Fatura paga — R$ X debitado." */
-    fun paidNotice(count: Int, total: BigDecimal?): String =
-        "${if (count == 1) "Fatura paga" else "$count faturas pagas"} — ${formatCurrency(total)} debitado."
 
     /** O toast de "Lançar"; [created] 0 e o "nada pendente" (tom info). */
     fun recurringNotice(created: Int): String =

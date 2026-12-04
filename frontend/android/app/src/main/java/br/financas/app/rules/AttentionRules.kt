@@ -85,7 +85,8 @@ object AttentionRules {
         )
         INVOICE_PAYABLE -> AttentionText(
             title = "Fatura fechada: ${formatCurrency(item.total)}",
-            detail = "O pagamento já está liberado.",
+            // Paga-se no app do banco (dono 2026-12-03); o Open Finance da a baixa.
+            detail = "Pague pelo app do banco — o Open Finance registra o pagamento.",
         )
         AUTOPAY_SHORTFALL -> AttentionText(
             title = "Débito automático sem saldo: faltam ${privateMoney(item.missing)}",

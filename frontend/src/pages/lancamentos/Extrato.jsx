@@ -445,7 +445,7 @@ function ExtratoContas({ viewSwitch }) {
   const handleUndoInvoicePayment = async (transaction) => {
     if (!(await confirmAction({
       title: `Desfazer "${transaction.description || transaction.category}"?`,
-      message: 'O pagamento sai do extrato, o valor volta para o saldo da conta e a fatura fica em aberto de novo em Cartões. O débito automático não a paga outra vez: pague-a pelo botão Pagar.',
+      message: 'O pagamento sai do extrato, o valor volta para o saldo da conta e a fatura fica em aberto de novo em Cartões. O débito automático não a paga outra vez: pague pelo app do banco — o Open Finance registra o pagamento.',
       confirmLabel: 'Desfazer pagamento',
     }))) return
     try {

@@ -68,7 +68,7 @@ test('o texto de cada aviso, com os numeros do servidor', () => {
   })
   assert.deepEqual(attentionText({ kind: 'INVOICE_PAYABLE', total: 80 }), {
     title: `Fatura fechada: R$${NBSP}80,00`,
-    detail: 'O pagamento já está liberado.',
+    detail: 'Pague pelo app do banco — o Open Finance registra o pagamento.',
   })
   assert.deepEqual(attentionText({ kind: 'RECURRING', count: 1 }), { title: '1 recorrência vencida', detail: '' })
   assert.deepEqual(attentionText({ kind: 'RECURRING', count: 4 }), { title: '4 recorrências vencidas', detail: '' })

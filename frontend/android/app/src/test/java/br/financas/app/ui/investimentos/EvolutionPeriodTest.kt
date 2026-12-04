@@ -195,6 +195,24 @@ class EvolutionPeriodTest {
         waitForChart(60)
     }
 
+    /** O topo e os grupos de Posicao: um botao so antes dos numeros, o resto no "⋯"; o grupo abre pela linha. */
+    @Test
+    fun atualizarEExportarFicamNoMenuEOGrupoAbrePelaLinha() {
+        compose.setContent { FinancasTheme(dark = false) { PosicaoScreen(PosicaoViewModel(app), onBack = {}, onTab = {}) } }
+        waitForChart(12)
+
+        // Fechado, o grupo so diz quantas posicoes; tocar na linha abre as posicoes.
+        assertEquals(0, compose.onAllNodes(hasContentDescription("Mais ações para PETR4")).fetchSemanticsNodes().size)
+        tap("AÇÕES")
+        waitUntilExists(hasContentDescription("Mais ações para PETR4"))
+
+        assertEquals(0, compose.onAllNodes(hasText("Atualizar cotações")).fetchSemanticsNodes().size)
+        compose.onNode(hasContentDescription("Mais ações")).performClick()
+        compose.waitForIdle()
+        waitUntilExists(hasText("Atualizar cotações"))
+        waitUntilExists(hasText("Exportar"))
+    }
+
     private fun tap(label: String) {
         compose.onNodeWithText(label).performClick()
         compose.waitForIdle()

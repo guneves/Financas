@@ -1,7 +1,7 @@
 // Porte: mudou um, muda o outro, com um teste de cada lado.
 // Par: frontend/src/lib/cardPurchase.js (purchaseInstallments, refundPrefillAmount; testes em
 // cardPurchase.test.js), formatInvoiceLabel de pages/lancamentos/helpers.js e as regras inline de
-// pages/lancamentos/Cartoes.jsx (getInvoiceStatus, paymentHint, a conta sugerida, os textos de
+// pages/lancamentos/Cartoes.jsx (getInvoiceStatus, invoiceHint, os textos de
 // excluir), CardRefundSheet.jsx (a mensagem do estorno) e CardShareSheet.jsx (o total e a divisao
 // atual, em centavos), lib/cardPurchaseEdit.js (purchaseEditPayload) e lib/cardGroups.js (os
 // cartoes so com debito). Aqui: CardRulesTest.kt. As faturas, o total, "Próxima", fechada/paga e
@@ -11,7 +11,6 @@ package br.financas.app.rules
 
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
-import br.financas.app.data.AccountDto
 import br.financas.app.data.CardInvoiceDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.InvoiceCardDto
@@ -70,31 +69,20 @@ object CardRules {
         else -> InvoiceStatus.OPEN
     }
 
-    /** Por que o Pagar esta (ou nao) ali, numa linha; null sem nada a dizer. */
-    fun paymentHint(invoice: CardInvoiceDto, autopayAccountId: String?, future: Boolean = false): String? {
+    /** O aviso de quem paga a fatura do app do banco (o app nao paga fatura; dono, 2026-12-03). */
+    const val PAY_AT_BANK = "Pague pelo app do banco — o Open Finance registra o pagamento."
+
+    /**
+     * Uma linha sob a fatura (invoiceHint da web): o credito, o fechamento, o debito automatico ou,
+     * numa fechada sem ele, que se paga pelo banco; null sem nada a dizer.
+     */
+    fun invoiceHint(invoice: CardInvoiceDto, autopayAccountId: String?): String? {
         if (invoice.total.signum() < 0) return "O crédito do estorno abate a próxima fatura"
-        if (!invoice.closed) {
-            val closing = invoice.closingDate
-            if (closing.isNullOrEmpty()) return "Pagamento liberado após o fechamento"
-            return if (future) "Fecha em ${formatDateBR(closing)}" else "Fecha em ${formatDateBR(closing)} · pagamento liberado depois"
-        }
+        if (!invoice.closed) return invoice.closingDate?.takeIf { it.isNotEmpty() }?.let { "Fecha em ${formatDateBR(it)}" }
         if (!autopayAccountId.isNullOrEmpty() && !invoice.dueDate.isNullOrEmpty()) {
             return "Débito automático em ${formatDateBR(invoice.dueDate)}"
         }
-        return null
-    }
-
-    /** O Pagar: so numa fatura fechada e sem credito (o servidor confere de novo). */
-    fun canPay(invoice: CardInvoiceDto): Boolean = invoice.payable
-
-    /**
-     * A conta sugerida no sheet: a do debito automatico do cartao, se ativa; senao a padrao;
-     * senao a primeira ativa — a mesma que o servidor usa sem account_id.
-     */
-    fun suggestedPayAccountId(accounts: List<AccountDto>, autopayAccountId: String?): String {
-        val active = accounts.filter { !it.isArchived }
-        if (!autopayAccountId.isNullOrEmpty() && active.any { it.id == autopayAccountId }) return autopayAccountId
-        return (active.firstOrNull { it.isDefault } ?: active.firstOrNull())?.id.orEmpty()
+        return PAY_AT_BANK
     }
 
     /** A fatura marcada "Próxima" pelo servidor e o cartao dela; null sem nenhuma. */
@@ -147,12 +135,6 @@ object CardRules {
     fun refundNotice(amount: BigDecimal, invoiceMonth: Int?, invoiceYear: Int?): String {
         val invoice = if (invoiceMonth != null && invoiceYear != null) " na fatura ${formatInvoiceLabel(invoiceMonth, invoiceYear)}" else ""
         return "Estorno de ${formatCurrency(amount)} lançado$invoice."
-    }
-
-    /** O toast do pagamento: "... paga — R$ X saiu de <conta>." ou "... foi debitado." */
-    fun paidNotice(cardName: String, invoice: CardInvoiceDto, accountName: String?): String {
-        val payer = if (accountName != null) " saiu de $accountName" else " foi debitado"
-        return "Fatura $cardName ${formatInvoiceLabel(invoice.invoiceMonth, invoice.invoiceYear)} paga — ${formatCurrency(invoice.total)}$payer."
     }
 
     /** O total da compra inteira e a divisao atual, para "De quem é?" (somas em centavos). */

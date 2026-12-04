@@ -62,8 +62,8 @@ fun CalculadoraScreen(viewModel: CalculadoraViewModel, onBack: () -> Unit, onTab
         },
     ) {
         item(key = "intro") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.inv_calc_description), fontSize = 14.sp, color = palette["zinc-600"])
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.inv_calc_description), fontSize = 14.sp, color = palette["zinc-600"], modifier = Modifier.weight(1f))
                 AppButton(stringResource(R.string.inv_clear), viewModel::clear, variant = ButtonVariant.SECONDARY)
             }
         }

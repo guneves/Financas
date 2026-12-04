@@ -232,14 +232,9 @@ export const ccExpensesApi = {
     method: 'DELETE',
     body: JSON.stringify({ ids })
   }),
-  // Paga uma fatura fechada: debita a conta e baixa os itens de uma vez.
-  // O servidor recusa (409) uma fatura que ainda nao fechou.
-  payInvoice: (payload) => apiFetch('/api/cc-expenses/pay-invoice', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  }),
   // Desfaz um pagamento de fatura (037): o lancamento sai e os itens reabrem.
-  // O debito automatico nao paga essa fatura de novo; ela volta ao Pagar.
+  // O debito automatico nao paga essa fatura de novo: o dono a paga pelo app
+  // do banco e o Open Finance registra (o app nao paga fatura, dono 2026-12-03).
   undoPayment: (transactionId) => apiFetch(`/api/cc-expenses/payments/${transactionId}`, { method: 'DELETE' })
 }
 

@@ -44,6 +44,7 @@ import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -85,7 +86,7 @@ fun RentabilidadeScreen(viewModel: RentabilidadeViewModel, onBack: () -> Unit, o
     ) {
         item(key = "intro") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.inv_rent_description), fontSize = 14.sp, color = palette["zinc-600"])
+                HowItWorks(stringResource(R.string.inv_rent_description))
                 ClassSelect(viewModel.assetClass, viewModel::changeClass)
                 PeriodChips(ReturnsRules.PERIODS, viewModel.months, viewModel::changeMonths)
             }
@@ -171,10 +172,9 @@ private fun ReturnsChartPanel(data: ReturnsDto, classLabel: String?, viewModel: 
     fun colorOf(code: String) = palette[ReturnsRules.BENCHMARK_COLORS[code] ?: "zinc-400"]
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelTitle(
-                stringResource(R.string.inv_rent_chart_title),
-                stringResource(R.string.inv_rent_chart_description, shortMonthLabel(data.comparison?.baseMonth)),
-            )
+            val baseMonth = shortMonthLabel(data.comparison?.baseMonth)
+            val footnotes = ReturnsFootnotes.of(comparisons)
+            PanelTitle(stringResource(R.string.inv_rent_chart_title), stringResource(R.string.inv_rent_chart_short, baseMonth))
             // Os cartoes: o total de cada indice no periodo e o liga/desliga da linha dele.
             comparisons.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -239,9 +239,13 @@ private fun ReturnsChartPanel(data: ReturnsDto, classLabel: String?, viewModel: 
                     }
                 }
             }
-            comparisons.filter { it.code != "CDI" && !it.note.isNullOrEmpty() }.forEach { item ->
-                Text("${item.label}: ${item.note}", color = palette.muted, fontSize = 12.sp)
+            // O que falta num indice a vista fica curto e a vista; o resto, no "Como funciona".
+            if (footnotes.inline.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    footnotes.inline.forEach { Text(it, color = palette.muted, fontSize = 11.sp, lineHeight = 14.sp) }
+                }
             }
+            HowItWorks((listOf(stringResource(R.string.inv_rent_chart_description, baseMonth)) + footnotes.more).joinToString("\n\n"))
         }
     }
 }

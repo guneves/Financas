@@ -58,6 +58,7 @@ import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.home.HomeLogic
 import br.financas.app.ui.lancamentos.moneyOrMasked
+import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.PlanejarScaffold
 import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
@@ -86,10 +87,11 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
         item(key = "intro") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.inv_operacoes_description), fontSize = 14.sp, color = palette["zinc-600"])
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppButton(stringResource(R.string.inv_register_operation), viewModel.launchSheet::openBuy, Modifier.weight(1f))
-                    AppButton(stringResource(R.string.inv_export), viewModel.export::show, variant = ButtonVariant.SECONDARY, enabled = !movements.isNullOrEmpty())
-                }
+                InvestActionsRow(
+                    primary = stringResource(R.string.inv_register_operation),
+                    onPrimary = viewModel.launchSheet::openBuy,
+                    more = listOfNotNull(MenuAction(stringResource(R.string.inv_export), viewModel.export::show).takeIf { !movements.isNullOrEmpty() }),
+                )
             }
         }
         item(key = "alerts") {
@@ -149,7 +151,7 @@ private fun AportesPanel(viewModel: OperacoesViewModel) {
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_aportes_title), stringResource(R.string.inv_aportes_description)) }
+                Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_aportes_title), stringResource(R.string.inv_aportes_short)) }
                 AppButton(stringResource(if (viewModel.aportesOpen) R.string.inv_hide else R.string.inv_show), viewModel::toggleAportes, variant = ButtonVariant.SUBTLE)
             }
             if (!viewModel.aportesOpen) return@Column
@@ -201,6 +203,7 @@ private fun AportesPanel(viewModel: OperacoesViewModel) {
                     }
                 }
             }
+            HowItWorks(stringResource(R.string.inv_aportes_description))
         }
     }
 }

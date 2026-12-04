@@ -2,7 +2,6 @@ package br.financas.app.ui.home
 
 import br.financas.app.data.AccountDto
 import br.financas.app.data.ApiJson
-import br.financas.app.data.AttentionDto
 import br.financas.app.data.HomeDto
 import br.financas.app.data.HomeMonthDto
 import br.financas.app.data.HomeSummaryDto
@@ -87,49 +86,9 @@ class HomeLogicTest {
     )
 
     @Test
-    fun theNextInvoicesGiveTheMonthsAndThePayableRequest() {
+    fun theNextInvoicesGiveTheMonths() {
         val invoices = listOf(invoice("nu", 11, true, "300"), invoice("itau", 12, false, "200"), invoice("bb", 11, true, "50.5"))
         assertEquals(listOf("2026-11", "2026-12"), HomeLogic.nextInvoiceMonths(invoices))
-        val request = HomeLogic.payableRequest(invoices)!!
-        assertEquals("Pagar faturas", request.title)
-        assertEquals("2 faturas fechadas, a próxima de cada cartão.", request.description)
-        assertEquals(listOf("nu", "bb"), request.invoices.map { it.cardId })
-        assertEquals(0, money("350.5").compareTo(request.total))
-        assertNull(HomeLogic.payableRequest(listOf(invoice("itau", 12, false, "200"))))
-        assertNull(HomeLogic.payableRequest(listOf(invoice("nu", 11, true, "0"))))
-    }
-
-    @Test
-    fun theOverdueRequestPaysEveryOverdueInvoice() {
-        val json = """
-            {"today":"2026-10-20","items":[{"key":"fatura-vencida:nu|2026-10","kind":"INVOICE_OVERDUE","tone":"danger",
-             "total":420.5,"item_count":4,"invoices":[
-               {"card_id":"nu","card_name":"Nubank","invoice_month":10,"invoice_year":2026,"due_date":"2026-10-10","total":400.5,"count":3},
-               {"card_id":"bb","card_name":"Ourocard","invoice_month":10,"invoice_year":2026,"due_date":"2026-10-15","total":20,"count":1}]}]}
-        """.trimIndent()
-        val item = ApiJson.decodeFromString(AttentionDto.serializer(), json).items.single()
-        val request = HomeLogic.overdueRequest(item)!!
-        assertEquals("Pagar 2 faturas vencidas", request.title)
-        assertEquals("2 faturas · a mais antiga venceu em 10/10/2026", request.description)
-        assertEquals(listOf(10, 10), request.invoices.map { it.invoiceMonth })
-        assertEquals(0, money("420.5").compareTo(request.total))
-        assertNull(HomeLogic.overdueRequest(null))
-    }
-
-    @Test
-    fun thePaySheetAccountLabelsAndShortfall() {
-        val view = HomeLogic.view(home, emptyList())
-        val main = view.accounts.first { it.id == "main" }
-        val corr = view.accounts.first { it.id == "corr" }
-        assertEquals("Itaú (padrão) · R$${nbsp}1.000,00", HomeLogic.accountOptionLabel(main, hidden = false))
-        assertEquals("Itaú (padrão)", HomeLogic.accountOptionLabel(main, hidden = true))
-        assertEquals("Corretora", HomeLogic.accountOptionLabel(corr, hidden = false))
-        assertTrue(HomeLogic.shortfall(main, money("1000.01")))
-        assertFalse(HomeLogic.shortfall(main, money("1000")))
-        assertFalse(HomeLogic.shortfall(corr, money("99999")))
-        assertFalse(HomeLogic.shortfall(null, money("1")))
-        assertEquals("O saldo de Itaú (R$${nbsp}1.000,00) não cobre a fatura; a conta ficará negativa.", HomeLogic.shortfallText(main, false))
-        assertEquals("O saldo de Itaú não cobre a fatura; a conta ficará negativa.", HomeLogic.shortfallText(main, true))
     }
 
     @Test
@@ -183,12 +142,17 @@ class HomeLogicTest {
     }
 
     @Test
-    fun thePayRequestDebitsThePaymentTotal() {
-        // Uma fatura anterior em credito (estorno) abate o pagamento da seguinte: o Pagar
-        // mostra e soma o que sai da conta, nao so as linhas da fatura.
-        val withCredit = invoice("bb", 12, true, "100").copy(paymentTotal = money("70"))
-        val request = HomeLogic.payableRequest(listOf(withCredit, invoice("nu", 12, true, "50")))!!
-        assertEquals(listOf(money("70"), money("50")), request.invoices.map { it.total })
-        assertEquals(0, request.total.compareTo(money("120")))
+    fun thePaceIsRoseOnlyWellAboveTheAverage() {
+        // O caso da tela: R$ 18,07 acima de R$ 414,14 no dia 3 (4,4%) e ambar, nao rosa.
+        assertEquals(PaceTone.ABOVE, HomeLogic.paceTone(money("432.21"), money("414.14")))
+        // 10% exatos ainda e ambar; passou de 10%, rosa.
+        assertEquals(PaceTone.ABOVE, HomeLogic.paceTone(money("110"), money("100")))
+        assertEquals(PaceTone.ALARM, HomeLogic.paceTone(money("110.01"), money("100")))
+        // Abaixo e na media (menos de meio centavo).
+        assertEquals(PaceTone.BELOW, HomeLogic.paceTone(money("90"), money("100")))
+        assertEquals(PaceTone.ON_AVERAGE, HomeLogic.paceTone(money("100.004"), money("100")))
+        assertEquals(PaceTone.ON_AVERAGE, HomeLogic.paceTone(money("0"), money("0")))
+        // Sem media nao ha base para o alarme.
+        assertEquals(PaceTone.ABOVE, HomeLogic.paceTone(money("50"), money("0")))
     }
 }

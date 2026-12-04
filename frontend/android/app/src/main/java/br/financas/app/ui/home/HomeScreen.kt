@@ -166,13 +166,14 @@ fun HomeScreen(
                     item(key = "skeleton") { ListSkeleton(rows = 4) }
                 } else {
                     item(key = "hero") { BalanceHero(view, hidden, onOpenWeb) }
-                    item(key = "summary") { MonthSummary(view.summary, hidden, onOpenWeb) }
-                    item(key = "invoice") {
-                        NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), viewModel.paying, viewModel::openPayPayable, onOpenWeb)
-                    }
+                    // O urgente primeiro (dono 2026-12-03): logo abaixo do saldo, antes do resumo.
                     val shown = viewModel.shownAttention
                     if (shown.isNotEmpty()) {
                         item(key = "attention") { NeedsAttention(shown, viewModel, onOpenWeb) }
+                    }
+                    item(key = "summary") { MonthSummary(view.summary, hidden, onOpenWeb) }
+                    item(key = "invoice") {
+                        NextInvoiceTile(home, viewModel.panels?.nextInvoiceItems.orEmpty(), onOpenWeb)
                     }
                     item(key = "flow") { CashFlowPanel(view, onOpenWeb) }
                     val panels = viewModel.panels
@@ -193,7 +194,6 @@ fun HomeScreen(
         }
     }
 
-    viewModel.payRequest?.let { request -> PayInvoiceSheet(request, viewModel, view?.accounts.orEmpty()) }
     if (viewModel.bellOpen) AttentionBellSheet(viewModel, onOpenWeb)
 }
 
@@ -519,8 +519,6 @@ private fun MonthSummary(summary: HomeSummary, hidden: Boolean, onOpenWeb: (Stri
 private fun NextInvoiceTile(
     home: HomeDto,
     items: List<NextInvoiceItemDto>,
-    paying: Boolean,
-    onPay: () -> Unit,
     onOpenWeb: (String) -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -562,8 +560,9 @@ private fun NextInvoiceTile(
                     closedBadge = invoice.payable && !allClosed,
                 )
             }
+            // Fatura se paga no app do banco (dono 2026-12-03): no lugar do "Pagar fatura", so a dica.
             if (payable) {
-                AppButton(stringResource(R.string.home_invoices_pay), onPay, Modifier.fillMaxWidth(), loading = paying)
+                Text(stringResource(R.string.home_invoices_pay_at_bank), color = palette.muted, fontSize = 13.sp)
             }
         }
     }
@@ -667,38 +666,31 @@ private fun AttentionCard(item: br.financas.app.data.AttentionItemDto, viewModel
     val palette = LocalPalette.current
     val text = attentionTextOf(item, viewModel.hidden)
     val link = br.financas.app.rules.AttentionRules.attentionLink(item.kind)
-    // Tres tipos tem uma acao na propria tela no lugar do link (a web: `actions` de AttentionCards).
-    val hasAction = item.kind in ACTION_KINDS
+    // So a recorrencia tem acao na propria tela ("Lançar"); fatura se paga no banco (dono
+    // 2026-12-03), entao fatura vencida ou fechada leva a "Ver faturas" como os outros avisos.
+    val recurring = item.kind == br.financas.app.rules.AttentionRules.RECURRING
     Panel {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
             ToneIcon(item.kind, item.tone)
-            Column {
-                Text(text.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                if (text.detail.isNotEmpty()) {
-                    Text(text.detail, color = palette["zinc-600"], fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-                } else if (hasAction && link != null) {
-                    // A recorrencia: o botao e "Lançar", o link fica no detalhe.
-                    LinkText(link.label) { onOpenWeb(link.route) }
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
+                    Text(text.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    if (text.detail.isNotEmpty()) {
+                        Text(text.detail, color = palette["zinc-600"], fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    } else if (recurring && link != null) {
+                        // A recorrencia: o botao e "Lançar", o link fica no detalhe.
+                        LinkText(link.label) { onOpenWeb(link.route) }
+                    }
                 }
-            }
-            when (item.kind) {
-                br.financas.app.rules.AttentionRules.INVOICE_OVERDUE ->
-                    AppButton(stringResource(R.string.home_pay), onClick = viewModel::openPayOverdue, loading = viewModel.paying)
-                br.financas.app.rules.AttentionRules.INVOICE_PAYABLE ->
-                    AppButton(stringResource(R.string.home_pay), onClick = viewModel::openPayPayable, loading = viewModel.paying)
-                br.financas.app.rules.AttentionRules.RECURRING ->
+                if (recurring) {
                     AppButton(stringResource(R.string.home_run_recurring), onClick = viewModel::runRecurring, loading = viewModel.runningRecurring)
-                else -> link?.let { target -> LinkText(target.label) { onOpenWeb(target.route) } }
+                } else {
+                    link?.let { target -> LinkText(target.label) { onOpenWeb(target.route) } }
+                }
             }
         }
     }
 }
-
-private val ACTION_KINDS = setOf(
-    br.financas.app.rules.AttentionRules.INVOICE_OVERDUE,
-    br.financas.app.rules.AttentionRules.INVOICE_PAYABLE,
-    br.financas.app.rules.AttentionRules.RECURRING,
-)
 
 /** O texto de um aviso, com o saldo e o que falta mascarados no modo privado. */
 private fun attentionTextOf(item: br.financas.app.data.AttentionItemDto, hidden: Boolean) =

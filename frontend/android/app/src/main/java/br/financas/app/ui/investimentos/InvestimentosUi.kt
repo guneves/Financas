@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,7 +29,10 @@ import br.financas.app.outbox.Outbox
 import br.financas.app.outbox.OutboxStore
 import br.financas.app.outbox.OutboxWorker
 import br.financas.app.rules.ProceedsRules
+import br.financas.app.ui.components.AppButton
+import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.NativeTopBar
+import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.components.TopTab
@@ -86,6 +90,28 @@ fun profitColor(palette: Palette, value: BigDecimal?): Color = when {
     value.signum() > 0 -> palette["emerald-700"]
     value.signum() < 0 -> palette.loss
     else -> palette.muted
+}
+
+/**
+ * O topo das abas que registram algo (Posicao, Operacoes, Proventos): o botao principal ocupa a
+ * linha e as acoes de vez em quando (Atualizar, Exportar) ficam no "⋯" ao lado, para os numeros
+ * virem logo. [busy] e a linha do que esta rodando (o giro que o botao mostrava).
+ */
+@Composable
+fun InvestActionsRow(primary: String, onPrimary: () -> Unit, more: List<MenuAction>, busy: String? = null) {
+    val palette = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(primary, onPrimary, Modifier.weight(1f))
+            OverflowMenu(more, stringResource(R.string.inv_page_actions), enabled = more.isNotEmpty())
+        }
+        if (busy != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.muted)
+                Text(busy, color = palette.muted, fontSize = 13.sp)
+            }
+        }
+    }
 }
 
 /** "+1,23%" com a cor de ganho/perda. */
