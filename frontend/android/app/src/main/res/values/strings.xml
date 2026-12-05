@@ -137,7 +137,7 @@
     <string name="home_run_recurring">Lançar</string>
     <string name="home_flow_title">Fluxo de caixa</string>
     <string name="home_flow_description">Receitas e despesas dos últimos 12 meses.</string>
-    <string name="home_flow_description_investment">Receitas, despesas e investimentos (aportes menos resgates) dos últimos 12 meses.</string>
+    <string name="home_flow_description_investment">Receitas, despesas e investimentos (aportes menos resgates, Reserva incluída) dos últimos 12 meses.</string>
     <string name="home_flow_card_note">Compras no cartão entram no mês da compra; pagamento de fatura e transferências entre contas não entram.</string>
     <string name="home_flow_others_note">O que foi de outras pessoas fica à parte.</string>
     <string name="home_avg_income">Média de receitas</string>
@@ -154,6 +154,10 @@
     <string name="home_tip_expense">Despesas</string>
     <string name="home_tip_invested">Investido</string>
     <string name="home_tip_redeemed">Resgatado</string>
+    <string name="home_tip_part_invested">Aportes na carteira</string>
+    <string name="home_tip_part_redeemed">Resgates da carteira</string>
+    <string name="home_tip_part_reserved">Guardado na Reserva</string>
+    <string name="home_tip_part_unreserved">Resgatado da Reserva</string>
     <string name="home_tip_others_paid">Pago por outras pessoas</string>
     <string name="home_tip_others_received">Recebido de outras pessoas</string>
     <string name="home_tip_net">Resultado</string>

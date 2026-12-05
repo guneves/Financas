@@ -1,5 +1,6 @@
 // Port: mudou um, muda o outro, com um teste de cada lado.
-// Par: frontend/src/lib/homeFlow.js (homeFlow.test.js) — flowPoint, flowSummary, savingsRateText —
+// Par: frontend/src/lib/homeFlow.js (homeFlow.test.js) — flowPoint, investmentBreakdown, flowSummary,
+// savingsRateText —
 // e frontend/src/lib/chartFormat.js (chartFormat.test.js) — compactAxis. Aqui: HomeFlowTest.kt,
 // os mesmos casos. Dinheiro em BigDecimal (o JS soma em ponto flutuante; os valores do servidor
 // ja vem em centavos, entao so um empate exato numa media pode arredondar diferente).
@@ -17,10 +18,17 @@ data class FlowPoint(
     val income: BigDecimal,
     /** A despesa abaixo do zero. */
     val expense: BigDecimal,
-    /** Aporte menos resgate, com o sinal trocado: abaixo do zero o mes investiu. */
+    /**
+     * Aporte menos resgate da carteira MAIS guardado menos resgatado da Reserva (dono, 2026-12-05),
+     * com o sinal trocado: abaixo do zero o mes investiu. O `net` do servidor desconta as duas, e as
+     * barras somam o mesmo que a linha do resultado.
+     */
     val investment: BigDecimal,
     val invested: BigDecimal,
     val redeemed: BigDecimal,
+    /** A Reserva (o Tesouro Reserva) guardada e resgatada no mes; 0 num servidor antigo. */
+    val reserved: BigDecimal = BigDecimal.ZERO,
+    val unreserved: BigDecimal = BigDecimal.ZERO,
     /** Recebido de outras pessoas menos o pago por elas. */
     val others: BigDecimal,
     val othersPaid: BigDecimal,
@@ -28,6 +36,11 @@ data class FlowPoint(
     val net: BigDecimal,
     val balance: BigDecimal,
 )
+
+/** Uma parte bruta do "Investido" do mes, sempre positiva (o investmentBreakdown do JS). */
+data class InvestmentPart(val kind: Kind, val amount: BigDecimal) {
+    enum class Kind(val reserve: Boolean) { INVESTED(false), REDEEMED(false), RESERVED(true), UNRESERVED(true) }
+}
 
 /** As medias de "Fluxo de caixa" (o flowSummary do JS). [savingsRate] null = sem receita. */
 data class FlowSummary(
@@ -57,9 +70,13 @@ object HomeFlow {
         label = br.financas.app.core.shortMonthLabel(month.month),
         income = month.income,
         expense = fromCents(-cents(month.expense)),
-        investment = fromCents(-(cents(month.invested) - cents(month.redeemed))),
+        investment = fromCents(
+            -((cents(month.invested) - cents(month.redeemed)) + (cents(month.reserved) - cents(month.unreserved))),
+        ),
         invested = month.invested,
         redeemed = month.redeemed,
+        reserved = month.reserved,
+        unreserved = month.unreserved,
         others = fromCents(cents(month.othersReceived) - cents(month.othersPaid)),
         othersPaid = month.othersPaid,
         othersReceived = month.othersReceived,
@@ -67,7 +84,25 @@ object HomeFlow {
         balance = month.balance,
     )
 
-    private fun hasInvestment(point: FlowPoint) = point.invested.signum() != 0 || point.redeemed.signum() != 0
+    private fun hasInvestment(point: FlowPoint) =
+        point.invested.signum() != 0 || point.redeemed.signum() != 0 ||
+            point.reserved.signum() != 0 || point.unreserved.signum() != 0
+
+    /**
+     * O detalhe do "Investido" do mes, na ordem em que aparece: as partes brutas que nao sao zero.
+     * Vazio quando a unica parte ja e o proprio "Investido" (so aportes, por exemplo); com a Reserva
+     * no mes o detalhe aparece sempre, para ela nao sumir na soma.
+     */
+    fun investmentBreakdown(point: FlowPoint): List<InvestmentPart> {
+        val parts = listOf(
+            InvestmentPart.Kind.INVESTED to point.invested,
+            InvestmentPart.Kind.REDEEMED to point.redeemed,
+            InvestmentPart.Kind.RESERVED to point.reserved,
+            InvestmentPart.Kind.UNRESERVED to point.unreserved,
+        ).map { (kind, value) -> InvestmentPart(kind, fromCents(kotlin.math.abs(cents(value)))) }
+            .filter { it.amount.signum() != 0 }
+        return if (parts.size < 2 && parts.none { it.kind.reserve }) emptyList() else parts
+    }
 
     private fun hasOthers(point: FlowPoint) = point.othersPaid.signum() != 0 || point.othersReceived.signum() != 0
 

@@ -6,6 +6,7 @@ package br.financas.app.rules
 import br.financas.app.rules.HomeFlow.compactAxis
 import br.financas.app.rules.HomeFlow.flowPoint
 import br.financas.app.rules.HomeFlow.flowSummary
+import br.financas.app.rules.HomeFlow.investmentBreakdown
 import br.financas.app.rules.HomeFlow.savingsRateText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +30,8 @@ class HomeFlowTest {
         othersReceived: String = "0",
         net: String = "0",
         balance: String = "0",
+        reserved: String = "0",
+        unreserved: String = "0",
     ) = HomeMonth(
         month = key,
         income = money(income),
@@ -39,7 +42,13 @@ class HomeFlowTest {
         othersReceived = money(othersReceived),
         net = money(net),
         balance = money(balance),
+        reserved = money(reserved),
+        unreserved = money(unreserved),
     )
+
+    private fun parts(point: FlowPoint) = investmentBreakdown(point).map { it.kind to it.amount.stripTrailingZeros().toPlainString() }
+
+    private fun bars(point: FlowPoint) = point.income + point.expense + point.investment + point.others
 
     private fun assertMoney(expected: String, actual: BigDecimal) =
         assertEquals("esperado $expected, veio $actual", 0, money(expected).compareTo(actual))
@@ -72,6 +81,67 @@ class HomeFlowTest {
         assertEquals(0, empty.others.signum())
         assertMoney("250.25", flowPoint(month("2026-02", invested = "100", redeemed = "350.25")).investment)
         assertMoney("80.1", flowPoint(month("2026-02", othersReceived = "80.1")).others)
+    }
+
+    // node: 'a Reserva guardada soma ao investido: as barras fecham com o resultado'
+    @Test
+    fun theSavedReserveAddsToInvestedSoTheBarsMatchTheResult() {
+        val point = flowPoint(
+            month("2026-11", income = "4733.09", expense = "1713.72", invested = "2628.33", reserved = "1400", net = "-1008.96"),
+        )
+        assertMoney("-4028.33", point.investment)
+        assertMoney("1400", point.reserved)
+        assertMoney("0", point.unreserved)
+        assertMoney(point.net.toPlainString(), bars(point))
+        assertEquals(
+            listOf(InvestmentPart.Kind.INVESTED to "2628.33", InvestmentPart.Kind.RESERVED to "1400"),
+            parts(point),
+        )
+    }
+
+    // node: 'o resgate da Reserva abate o investido do mes'
+    @Test
+    fun aReserveRedemptionReducesTheMonthsInvestment() {
+        val point = flowPoint(month("2026-12", income = "0.02", expense = "383.18", invested = "500", unreserved = "400.02", net = "-483.14"))
+        assertMoney("-99.98", point.investment)
+        assertMoney(point.net.toPlainString(), bars(point))
+        assertEquals(
+            listOf(InvestmentPart.Kind.INVESTED to "500", InvestmentPart.Kind.UNRESERVED to "400.02"),
+            parts(point),
+        )
+        val only = flowPoint(month("2026-12", unreserved = "400.02"))
+        assertMoney("400.02", only.investment)
+        assertEquals(listOf(InvestmentPart.Kind.UNRESERVED to "400.02"), parts(only))
+    }
+
+    // node: 'o detalhe do investido: some quando a unica parte e o proprio investido'
+    @Test
+    fun theBreakdownHidesWhenTheOnlyPartIsTheInvestedItself() {
+        assertEquals(emptyList<Any>(), parts(flowPoint(month("2026-10", invested = "300"))))
+        assertEquals(emptyList<Any>(), parts(flowPoint(month("2026-10"))))
+        assertEquals(
+            listOf(InvestmentPart.Kind.INVESTED to "300", InvestmentPart.Kind.REDEEMED to "100"),
+            parts(flowPoint(month("2026-10", invested = "300", redeemed = "100"))),
+        )
+        // Um servidor antigo, sem os campos da Reserva (o DTO os poe em 0), desenha como antes.
+        val old = flowPoint(month("2026-10", invested = "300", net = "-300"))
+        assertMoney("-300", old.investment)
+        assertMoney("0", old.reserved)
+    }
+
+    // node: 'so a Reserva no periodo ja liga a serie de investimento e entra na media'
+    @Test
+    fun onlyTheReserveAlreadyTurnsOnTheInvestmentSeries() {
+        val summary = flowSummary(
+            listOf(
+                flowPoint(month("2026-11", income = "1000", reserved = "1400")),
+                flowPoint(month("2026-12", unreserved = "400")),
+            ),
+        )
+        assertTrue(summary.hasInvestment)
+        assertTrue(summary.hasData)
+        assertMoney("500", summary.avgInvestment)
+        assertMoney("100", summary.savingsRate!!)
     }
 
     // node: 'as medias contam so os meses com movimento'
