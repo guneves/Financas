@@ -25,7 +25,7 @@ from datetime import date as date_type
 
 from services import inbox, open_finance_invoices
 from money import rounded_money, to_cents
-from source_types import INVESTMENT_CASH_SOURCE_TYPE
+from source_types import BALANCE_YIELD_SOURCE_TYPE, INVESTMENT_CASH_SOURCE_TYPE
 
 MATCH_DAYS = 3
 MAX_LISTED = 50
@@ -174,6 +174,8 @@ def _conflicts(conn, current_user_id, of_account):
 def _account_rows(conn, current_user_id, account_id, date_from, date_to):
     # O caixa de uma operacao corresponde ao bruto do pregao, que fica fora daqui. O
     # deposito em dolar a Wise manda em outra gaveta (a "BRL", nao usada): tambem.
+    # O rendimento que o app gravou pelo saldo (services/balance_yield.py) nunca
+    # tem linha no banco: fora, senao voltaria como diferenca a cada pull.
     rows = conn.execute(
         """
         SELECT id, date, description, created_at,
@@ -189,11 +191,12 @@ def _account_rows(conn, current_user_id, account_id, date_from, date_to):
               SELECT id FROM accounts WHERE user_id = ? AND type = 'BROKERAGE'
           ))
           AND NOT (type = 'TRANSFER' AND transfer_account_id = ? AND transfer_amount IS NOT NULL)
+          AND COALESCE(source_type, '') <> ?
         ORDER BY date, id
         """,
         (
             account_id, account_id, current_user_id, account_id, account_id, date_from, date_to,
-            INVESTMENT_CASH_SOURCE_TYPE, current_user_id, account_id,
+            INVESTMENT_CASH_SOURCE_TYPE, current_user_id, account_id, BALANCE_YIELD_SOURCE_TYPE,
         ),
     ).fetchall()
     return [

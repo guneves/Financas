@@ -177,6 +177,23 @@ def test_a_small_rest_is_yield_only_without_yield_lines(client, user, tmp_path):
     assert btg_verdict == "Veredito: diferença sem explicação: +R$ 0,38"
 
 
+def test_yield_the_app_recorded_by_the_balance_is_not_app_only(client, user, tmp_path):
+    # services/balance_yield.py gravou os 0,38 (BALANCE_YIELD): sem linha no
+    # banco de proposito; como na Conferencia, nao e "so no app" e a conta bate.
+    world = World(user)
+    wise, wise_of = world.account("Wise", 100.0, 100.38, currency="USD")
+    world.row(wise, "INCOME", 0.38, "2026-12-05", "Rendimento Wise", source_type="BALANCE_YIELD",
+              source_id=f"{wise}:2026-12")
+    sent = world.row(wise, "EXPENSE", 10.0, "2026-11-26", "Transfer sent")
+    world.line(wise_of, -1000, "2026-11-26", "Transfer sent", target=sent)
+    world.row(wise, "INCOME", 10.0, "2026-11-20", "Money added")
+    world.line(wise_of, 1000, "2026-11-20", "Money added")
+    result = world.run(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Diferença:        US$ 0,00" in result.stdout
+    assert _verdicts(result.stdout) == ["Veredito: bate"]
+
+
 def test_a_bank_line_missing_in_the_app_is_unexplained(client, user, tmp_path):
     world = World(user)
     account, of_account = world.account("Corretora", 0.0, -180.70, kind="BROKERAGE")

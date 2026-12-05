@@ -69,6 +69,9 @@ MAX_LISTED = 15
 # source_types.py (copiados: o script nao importa o que o app importa).
 CC_AUTOPAY = "CC_AUTOPAY"
 INVESTMENT_CASH = "INVESTMENT_TRANSACTION"
+# O rendimento que o app grava pelo saldo (services/balance_yield.py): nunca tem
+# linha no banco; a Conferencia o deixa fora do "so no app", aqui tambem.
+BALANCE_YIELD = "BALANCE_YIELD"
 
 YIELD_WORDS = re.compile(r"REND|JUROS|INTEREST|REMUNERA", re.IGNORECASE)
 # A aplicacao automatica do BB (migracao 046, services/inbox_rules.is_auto_invest()).
@@ -349,6 +352,7 @@ def reconcile(conn, user_id, account, today, cards):
     value_gaps = []
     loose_rows = []
     exchange = []
+    yields = []
     for row in rows:
         if row["id"] in linked:
             gap = sum(line["cents"] for line in linked[row["id"]]) - row["cents"]
@@ -360,6 +364,8 @@ def reconcile(conn, user_id, account, today, cards):
             operations[1] += row["cents"]
         elif row["exchange"]:
             exchange.append(row)
+        elif row["source_type"] == BALANCE_YIELD:
+            yields.append(row)
         else:
             loose_rows.append(row)
 
@@ -379,7 +385,7 @@ def reconcile(conn, user_id, account, today, cards):
 
     report.update(
         autopays=autopays, newer=newer, awaiting=awaiting, bank_only=bank_only, app_only=app_only,
-        value_gaps=value_gaps, exchange=exchange, operations=operations if operations[0] != operations[1] else None,
+        value_gaps=value_gaps, exchange=exchange, yields=yields, operations=operations if operations[0] != operations[1] else None,
     )
 
     # O que se explica (esperado) e o que e diferenca de movimento (o dono resolve).
@@ -478,6 +484,10 @@ def print_report(report, today):
         print("  Esperando no Aprovar:")
         for line in report["awaiting"][:MAX_LISTED]:
             print(_line(line, currency))
+    if report.get("yields"):
+        total = sum(row["cents"] for row in report["yields"])
+        print(f"  Rendimento que o app já lançou pelo saldo (sem linha no banco): {len(report['yields'])}, "
+              f"{money_text(total, currency, signed=True)}")
     if report["exchange"]:
         total = sum(row["cents"] for row in report["exchange"])
         print(f"  Entradas de câmbio sem linha nesta conta (a Pluggy as lista noutra gaveta): "

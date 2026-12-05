@@ -38,6 +38,7 @@ from dates import parse_iso_date
 from db import get_db, new_id, row_to_dict, utc_timestamp
 from money import rounded_money
 from services import (
+    balance_yield,
     conflict_resolution,
     inbox,
     open_finance_auto,
@@ -415,6 +416,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
     removed = 0
     orphans_removed = 0
     resolved = {}
+    yielded = {}
     auto = None
     crypto = {}
     today_text = _day_text(today)
@@ -524,13 +526,16 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             # Os conflitos que se resolvem sozinhos (automation-prompt 1.4): o
             # valor do banco passado o prazo, a linha sumida pela prova do saldo.
             resolved = conflict_resolution.resolve(conn, current_user_id, of_item_id, today)
+            # O rendimento que o feed nao manda (a Wise): o que sobra no saldo do
+            # banco com a Conferencia sem nada em aberto (services/balance_yield.py).
+            yielded = balance_yield.record(conn, current_user_id, of_item_id, today)
     if open_finance_investments.recorded_any(investments) or crypto.get("recorded") or crypto.get("fees") or reserve_recorded:
         realized_results.refresh_realized_results(current_user_id)
     logger.info(
         "Open Finance: pull",
         extra={"user_id": current_user_id, "item": of_item_id, "status": pluggy_item.get("status"), **counts,
                "removed": removed, "removed_orphans": orphans_removed, "auto_recorded": auto,
-               "resolved_conflicts": resolved},
+               "resolved_conflicts": resolved, "balance_yield": yielded},
     )
     result = {"status": pluggy_item.get("status"), "counts": counts, "removed": removed,
               "removed_orphans": orphans_removed}
