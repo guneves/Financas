@@ -431,6 +431,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
         # ingest(); so o que ninguem sucedeu some depois.
         missing = {}
         unreal = {}
+        held_back = set()
         for pluggy_account_id, (date_from, transactions) in pulled.items():
             account = row_to_dict(conn.execute(
                 "SELECT * FROM open_finance_accounts WHERE user_id = ? AND pluggy_account_id = ?",
@@ -454,6 +455,9 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
                         account_currency=account["currency"], today=today_text,
                     )
                 except open_finance_inbox.Skip as skip:
+                    # Uma linha que o banco ja conta mas a Pluggy ainda nao lista
+                    # como movimento: o saldo desta conta nao vira rendimento agora.
+                    held_back.add(account["id"])
                     key = {
                         open_finance_inbox.STATUS_SKIPPED_PENDING: "skipped_pending",
                         open_finance_inbox.STATUS_SKIPPED_FUTURE: "skipped_future",
@@ -528,7 +532,7 @@ def _sync_item_locked(current_user_id, of_item_id, today, history_from, record=T
             resolved = conflict_resolution.resolve(conn, current_user_id, of_item_id, today)
             # O rendimento que o feed nao manda (a Wise): o que sobra no saldo do
             # banco com a Conferencia sem nada em aberto (services/balance_yield.py).
-            yielded = balance_yield.record(conn, current_user_id, of_item_id, today)
+            yielded = balance_yield.record(conn, current_user_id, of_item_id, today, held_back=held_back)
     if open_finance_investments.recorded_any(investments) or crypto.get("recorded") or crypto.get("fees") or reserve_recorded:
         realized_results.refresh_realized_results(current_user_id)
     logger.info(
