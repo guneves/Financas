@@ -33,6 +33,7 @@ curva de sempre (a cotacao gravada pela atualizacao do BCB): `valuation`
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from datetime import date, datetime, timedelta
 
 import tesouro_client
@@ -168,11 +169,21 @@ def purchase_pu(series, purchase_date, metadata):
     return pu
 
 
+# As unidades exatas da compra: `treasury_units` (digitada, ou da Pluggy) e
+# `tesouro_units` (a importacao do investidor10, com o PU pago ao lado). Sem
+# elas, a estimativa pelo PU do arquivo no dia da compra errava ate 0,0155
+# titulo por lote (a compra liquida pelo PU do dia util seguinte): 47,59 no
+# Renda+ do dono contra 47,56 da BTG (2026-12-05).
+UNIT_KEYS = ("treasury_units", "tesouro_units")
+
+
 def lot_units(series, lot):
     """Quantos titulos a compra comprou (antes dos resgates), ou None."""
-    typed = safe_float((lot["metadata"] or {}).get("treasury_units"), None)
-    if typed is not None and typed > 0:
-        return typed
+    metadata = lot["metadata"] or {}
+    for key in UNIT_KEYS:
+        typed = safe_float(metadata.get(key), None)
+        if typed is not None and typed > 0:
+            return typed
     if series is None or lot["purchase_date"] is None:
         return None
     pu = purchase_pu(series, lot["purchase_date"], lot["metadata"])
@@ -318,6 +329,45 @@ def finish_lots(lots, today):
         lot["income_tax"] = income_tax
         lot["net"] = lot["gross"] - lot["custody"] - iof - income_tax
     return lots
+
+
+def broker_quotes(conn, current_user_id):
+    """{(tipo, vencimento): (dia, PU)} dos titulos do Tesouro que a corretora
+    marcou (open_finance_positions, pela Pluggy): o PU do dia que ela informou."""
+    quotes = {}
+    for row in conn.execute(
+        """
+        SELECT name, unit_value, position_date, raw FROM open_finance_positions
+        WHERE user_id = ? AND subtype = 'TREASURY' AND status = 'ACTIVE' AND quantity > 0 AND unit_value > 0
+        """,
+        (current_user_id,),
+    ).fetchall():
+        try:
+            raw = json.loads(row["raw"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        title_type = tesouro_client.title_type_from_name(row["name"])
+        due = parse_iso_date(str(raw.get("dueDate") or "")[:10])
+        day = parse_iso_date(str(row["position_date"] or "")[:10])
+        if title_type is None or due is None or day is None:
+            continue
+        key = (title_type, due.date())
+        if key not in quotes or day.date() > quotes[key][0]:
+            quotes[key] = (day.date(), float(row["unit_value"]))
+    return quotes
+
+
+def user_prices(current_user_id, prices="auto"):
+    """Os precos do Tesouro para este usuario: os do arquivo e, num dia que ele
+    ainda nao tem, o PU que a corretora marcou (dono, 2026-12-05;
+    tesouro_client.QuotedPrices)."""
+    if prices == "auto":
+        prices = tesouro_client.get_prices()
+    if prices is None or current_user_id is None:
+        return prices
+    with get_db() as conn:
+        quotes = broker_quotes(conn, current_user_id)
+    return tesouro_client.QuotedPrices(prices, quotes) if quotes else prices
 
 
 def build_treasury_positions(lot_entries, today=None, prices="auto"):
@@ -516,6 +566,7 @@ def finish_treasury_refresh(current_user_id, investments, pending, fixed_income_
         prices = None
     if prices is None:
         return result
+    prices = user_prices(current_user_id, prices)
 
     today = local_now()
     valued_ids = set()
@@ -539,7 +590,7 @@ def finish_treasury_refresh(current_user_id, investments, pending, fixed_income_
                 transaction_id=inv["id"],
                 source="tesouro",
                 metadata={
-                    "provider": "tesouro_transparente",
+                    "provider": "tesouro_transparente" if row and row["sell_rate"] is not None else "corretora",
                     "price_date": row["date"].isoformat() if row else None,
                     "market_pu": row["sell_pu"] if row else None,
                     "market_rate": row["sell_rate"] if row else None,

@@ -16,7 +16,10 @@ mercado" (comparado ao extrato da BTG).
   mesmo valor no vencimento; o resgate tira titulos da compra;
 - sem o arquivo, a posicao agrupa do mesmo jeito, pela curva;
 - a evolucao e a rentabilidade usam o mesmo PU, e "Atualizar cotacoes" grava
-  o valor de mercado como cotacao (fonte "tesouro").
+  o valor de mercado como cotacao (fonte "tesouro");
+- o PU que a corretora marcou (Pluggy) num dia que o arquivo ainda nao tem e o
+  de hoje (dono, 2026-12-05): o arquivo chega 1 a 2 dias uteis atrasado;
+- as unidades da importacao (`tesouro_units`) valem como as digitadas.
 """
 
 from datetime import date, datetime, timedelta
@@ -375,6 +378,102 @@ class TestTheOtherScreens:
         assert [item["source"] for item in updated] == ["tesouro"]
         assert updated[0]["price"] == pytest.approx(1200.00)
         assert not [item for item in response.get_json()["failed_assets"] if item.get("investment_id") == first]
+
+
+RENDA_DUE = date(2084, 12, 15)
+
+
+def broker_position(user, day, pu, *, name="Tesouro Renda+ Aposentadoria Extra (NTNB1)",
+                    due="2084-12-15T03:00:00.000Z", status="ACTIVE", quantity=42.79):
+    """Uma posicao do Tesouro como a Pluggy grava (open_finance_investments)."""
+    import json
+    import uuid
+    db = importlib.import_module("db")
+    item_id = f"it-{uuid.uuid4().hex[:8]}"
+    with db.get_db() as conn:
+        conn.execute("INSERT INTO open_finance_items (id, user_id, pluggy_item_id) VALUES (?, ?, ?)",
+                     (item_id, user["id"], item_id))
+        conn.execute(
+            """
+            INSERT INTO open_finance_positions
+            (id, user_id, of_item_id, pluggy_investment_id, code, name, pluggy_type, subtype, quantity, unit_value,
+             balance, status, position_date, raw)
+            VALUES (?, ?, ?, ?, 'BRSTNCNAP088', ?, 'FIXED_INCOME', 'TREASURY', ?, ?, ?, ?, ?, ?)
+            """,
+            (uuid.uuid4().hex, user["id"], item_id, uuid.uuid4().hex, name, quantity, pu, quantity * pu, status,
+             day.isoformat(), json.dumps({"dueDate": due, "name": name})),
+        )
+
+
+class TestTheBrokerPrice:
+    """O arquivo do Tesouro tem o Renda+ ate anteontem; a BTG marcou ontem."""
+
+    FILE_DAY = TODAY - timedelta(days=2)
+
+    @pytest.fixture()
+    def late_file(self, tesouro):
+        loaded = tesouro.parse_prices_csv("\n".join([
+            HEADER,
+            row("Tesouro Renda+ Aposentadoria Extra", RENDA_DUE, D1, 6.90, 7.02, 180.00, 179.00),
+            row("Tesouro Renda+ Aposentadoria Extra", RENDA_DUE, self.FILE_DAY, 6.80, 6.92, 216.50, 215.95),
+        ]) + "\n")
+        tesouro.set_prices(loaded)
+        return loaded
+
+    def test_a_newer_broker_price_is_todays_price(self, client, user, late_file):
+        auth = user["headers"]
+        buy(client, auth, "Tesouro Renda+ Aposentadoria Extra 2065", 7500.00, D1, rate=0.069, treasury_units=42.79)
+        broker_position(user, TODAY - timedelta(days=1), 204.10)
+        snapshot = portfolio(client, auth)
+        [position] = treasury_assets(snapshot)
+        assert position["current_price"] == pytest.approx(204.10)
+        assert position["current_value"] == pytest.approx(42.79 * 204.10, abs=0.01)
+        assert position["treasury"]["price_date"] == (TODAY - timedelta(days=1)).isoformat()
+        # A evolucao termina no mesmo bruto, e "Atualizar cotacoes" grava o mesmo valor.
+        response = client.get("/api/investments/history", headers=auth, query_string={"months": 3})
+        assert response.get_json()["evolution"][-1]["patrimonioBruto"] == pytest.approx(
+            snapshot["current_balance"], abs=0.01,
+        )
+        response = client.post("/api/investments/update-prices", headers=auth, json={})
+        assert response.status_code == 200, response.get_json()
+        prices = [item["price"] for item in response.get_json()["updated_assets"] if item.get("source") == "tesouro"]
+        assert prices == [pytest.approx(42.79 * 204.10, abs=0.01)]
+
+    def test_an_older_or_same_day_broker_price_keeps_the_file(self, client, user, late_file):
+        auth = user["headers"]
+        buy(client, auth, "Tesouro Renda+ Aposentadoria Extra 2065", 7500.00, D1, rate=0.069, treasury_units=42.79)
+        broker_position(user, self.FILE_DAY, 204.10)
+        broker_position(user, self.FILE_DAY - timedelta(days=3), 150.00)
+        [position] = treasury_assets(portfolio(client, auth))
+        assert position["current_price"] == pytest.approx(215.95)
+        assert position["treasury"]["price_date"] == self.FILE_DAY.isoformat()
+
+    def test_another_users_broker_price_is_not_read(self, client, user, other_user, late_file):
+        buy(client, user["headers"], "Tesouro Renda+ Aposentadoria Extra 2065", 7500.00, D1, rate=0.069,
+            treasury_units=42.79)
+        broker_position(other_user, TODAY - timedelta(days=1), 204.10)
+        broker_position(user, TODAY - timedelta(days=1), 99.0, status="TOTAL_WITHDRAWAL", quantity=0)
+        [position] = treasury_assets(portfolio(client, user["headers"]))
+        assert position["current_price"] == pytest.approx(215.95)
+
+    def test_quoted_prices_never_change_the_shared_file(self, tesouro, late_file):
+        quoted = tesouro.QuotedPrices(late_file, {(tesouro.RENDA_MAIS, RENDA_DUE): (TODAY, 204.10)})
+        series = quoted.find_title("Tesouro Renda+ Aposentadoria Extra 2065")
+        assert series.market_pu(TODAY) == pytest.approx(204.10)
+        assert series.market_pu(self.FILE_DAY) == pytest.approx(215.95)
+        assert late_file.find_title("Tesouro Renda+ Aposentadoria Extra 2065").market_pu(TODAY) == pytest.approx(215.95)
+        assert quoted.fetched_at == late_file.fetched_at
+
+
+class TestTheImportedUnits:
+    def test_imported_units_win_over_the_estimate(self, client, auth, prices):
+        """Do real (2026-12-05): o lote do investidor10 guarda 4,37 titulos a
+        171,84; a estimativa pelo PU do arquivo no dia da compra dava 4,3855."""
+        buy(client, auth, "Tesouro Renda+ Aposentadoria Extra 2065", 750.94, D1, rate=0.069,
+            tesouro_units=4.37, tesouro_unit_price=171.84)
+        [position] = treasury_assets(portfolio(client, auth))
+        assert position["quantity"] == pytest.approx(4.37)
+        assert position["current_value"] == pytest.approx(4.37 * 215.95, abs=0.01)
 
 
 class TestTheDownload:
