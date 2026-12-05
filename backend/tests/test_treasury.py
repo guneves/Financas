@@ -60,6 +60,15 @@ def prices_csv(extra_rows=()):
     return "\n".join(rows) + "\n"
 
 
+@pytest.fixture(autouse=True)
+def same_day(monkeypatch):
+    """O app le o relogio na hora; TODAY e de quando o arquivo foi importado. Uma
+    suite que passa da meia-noite (a CI de 2026-12-05 00:02 UTC) via a compra
+    "de 10 dias" com 11 e errava custodia e IOF: o app fica no TODAY daqui."""
+    dates = importlib.import_module("dates")
+    monkeypatch.setattr(dates, "now_source", lambda: datetime.combine(TODAY, datetime.min.time()).replace(hour=12))
+
+
 @pytest.fixture()
 def tesouro(app_module):
     module = importlib.import_module("tesouro_client")
