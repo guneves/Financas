@@ -71,7 +71,7 @@ import { MASKED_CURRENCY, usePrivateAxisFormatter, usePrivateFormatter, useValue
 import { accountBalanceBrl, activeAccounts, bankingAccounts, blockedRecurringMessage, isCardRefund } from '../lib/transactions'
 import { toast } from '../lib/toast'
 import { GLOBAL_ACCOUNT_LABEL, globalAccounts, withoutGlobal } from '../lib/globalAccount'
-import { flowPoint, flowSummary as flowSummaryOf, savingsRateText } from '../lib/homeFlow'
+import { flowPoint, flowSummary as flowSummaryOf, investmentBreakdown, savingsRateText } from '../lib/homeFlow'
 import { countText } from '../lib/plural'
 
 // Meses anteriores que formam a media do "Ritmo de gastos" (PACE_MONTHS em
@@ -294,7 +294,7 @@ export default function Dashboard() {
             title={<PanelLink to="/lancamentos/extrato">Fluxo de caixa</PanelLink>}
             description={[
               flowSummary.hasInvestment
-                ? 'Receitas, despesas e investimentos (aportes menos resgates) dos últimos 12 meses.'
+                ? 'Receitas, despesas e investimentos (aportes menos resgates, Reserva incluída) dos últimos 12 meses.'
                 : 'Receitas e despesas dos últimos 12 meses.',
               'Compras no cartão entram no mês da compra; pagamento de fatura e transferências entre contas não entram.',
               flowSummary.hasOthers ? 'O que foi de outras pessoas fica à parte.' : '',
@@ -1037,15 +1037,22 @@ function NeedsAttention({
 // em modulo; o resultado mantem o sinal. A serie de investimento e liquida:
 // abaixo do zero o mes investiu, acima resgatou, e o rotulo diz qual dos dois.
 // Outras pessoas tambem e liquida: abaixo do zero o dono pagou mais por elas
-// do que recebeu delas.
+// do que recebeu delas. O investimento inclui a Reserva (dono, 2026-12-05);
+// logo abaixo dele vem o detalhe (aportes, resgates, Reserva guardada e
+// resgatada), para a soma das linhas fechar com o resultado.
 function FlowTooltip({ payload, ...props }) {
   const money = usePrivateFormatter(formatCurrency)
-  const rows = payload?.map((item) => {
-    if (item.dataKey === 'net' || item.value === null || item.value === undefined) return item
+  const rows = payload?.flatMap((item) => {
+    if (item.dataKey === 'net' || item.value === null || item.value === undefined) return [item]
     const redeemed = item.dataKey === 'investment' && item.value > 0
     const othersBack = item.dataKey === 'others' && item.value > 0
     const dataKey = redeemed ? 'redeemed' : othersBack ? 'othersBack' : item.dataKey
-    return { ...item, dataKey, value: Math.abs(Number(item.value)) }
+    const row = { ...item, dataKey, value: Math.abs(Number(item.value)) }
+    if (item.dataKey !== 'investment') return [row]
+    const details = investmentBreakdown(item.payload).map((part) => ({
+      dataKey: `part-${part.key}`, name: part.key, value: part.value, detail: true,
+    }))
+    return [row, ...details]
   })
   return (
     <ChartTooltip
@@ -1060,6 +1067,10 @@ function FlowTooltip({ payload, ...props }) {
         others: 'Pago por outras pessoas',
         othersBack: 'Recebido de outras pessoas',
         net: 'Resultado',
+        'part-invested': 'Aportes na carteira',
+        'part-redeemed': 'Resgates da carteira',
+        'part-reserved': 'Guardado na Reserva',
+        'part-unreserved': 'Resgatado da Reserva',
       }}
       labelFormatter={(_, items) => monthLabel(items?.[0]?.payload?.key)}
     />

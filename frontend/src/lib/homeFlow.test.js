@@ -2,7 +2,7 @@
 // Os mesmos casos estao em android/.../rules/HomeFlowTest.kt.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { flowPoint, flowSummary, savingsRateText } from './homeFlow.js'
+import { flowPoint, flowSummary, investmentBreakdown, savingsRateText } from './homeFlow.js'
 
 const month = (key, values = {}) => ({
   month: key,
@@ -38,6 +38,65 @@ test('mes vazio nao vira -0; resgate maior que aporte fica acima do zero', () =>
   assert.ok(Object.is(empty.others, 0))
   assert.equal(flowPoint(month('2026-02', { invested: 100, redeemed: 350.25 })).investment, 250.25)
   assert.equal(flowPoint(month('2026-02', { others_received: 80.1 })).others, 80.1)
+})
+
+// Os dois meses do dono que mostraram o defeito (2026-12-05): o resultado do
+// servidor ja descontava a Reserva, as barras nao.
+test('a Reserva guardada soma ao investido: as barras fecham com o resultado', () => {
+  const point = flowPoint(month('2026-11', {
+    income: 4733.09, expense: 1713.72, invested: 2628.33, reserved: 1400, net: -1008.96,
+  }))
+  assert.equal(point.investment, -4028.33)
+  assert.equal(point.reserved, 1400)
+  assert.equal(point.unreserved, 0)
+  const bars = Math.round((point.income + point.expense + point.investment + point.others) * 100) / 100
+  assert.equal(bars, point.net)
+  assert.deepEqual(investmentBreakdown(point), [
+    { key: 'invested', value: 2628.33 },
+    { key: 'reserved', value: 1400 },
+  ])
+})
+
+test('o resgate da Reserva abate o investido do mes', () => {
+  const point = flowPoint(month('2026-12', {
+    income: 0.02, expense: 383.18, invested: 500, unreserved: 400.02, net: -483.14,
+  }))
+  assert.equal(point.investment, -99.98)
+  const bars = Math.round((point.income + point.expense + point.investment + point.others) * 100) / 100
+  assert.equal(bars, point.net)
+  assert.deepEqual(investmentBreakdown(point), [
+    { key: 'invested', value: 500 },
+    { key: 'unreserved', value: 400.02 },
+  ])
+  // So o resgate da Reserva: acima do zero, e o detalhe diz de onde veio.
+  const only = flowPoint(month('2026-12', { unreserved: 400.02 }))
+  assert.equal(only.investment, 400.02)
+  assert.deepEqual(investmentBreakdown(only), [{ key: 'unreserved', value: 400.02 }])
+})
+
+test('o detalhe do investido: some quando a unica parte e o proprio investido', () => {
+  assert.deepEqual(investmentBreakdown(flowPoint(month('2026-10', { invested: 300 }))), [])
+  assert.deepEqual(investmentBreakdown(flowPoint(month('2026-10'))), [])
+  assert.deepEqual(investmentBreakdown(flowPoint(month('2026-10', { invested: 300, redeemed: 100 }))), [
+    { key: 'invested', value: 300 },
+    { key: 'redeemed', value: 100 },
+  ])
+  // Um servidor antigo, sem os campos da Reserva, desenha como antes.
+  const old = flowPoint({ month: '2026-10', income: 0, expense: 0, invested: 300, redeemed: 0, others_paid: 0, others_received: 0, net: -300, balance: 0 })
+  assert.equal(old.investment, -300)
+  assert.equal(old.reserved, 0)
+})
+
+test('so a Reserva no periodo ja liga a serie de investimento e entra na media', () => {
+  const summary = flowSummary([
+    flowPoint(month('2026-11', { income: 1000, reserved: 1400 })),
+    flowPoint(month('2026-12', { unreserved: 400 })),
+  ])
+  assert.equal(summary.hasInvestment, true)
+  assert.equal(summary.hasData, true)
+  assert.equal(summary.avgInvestment, 500)
+  // A taxa de poupanca nao muda: o que foi guardado conta como poupado.
+  assert.equal(summary.savingsRate, 100)
 })
 
 test('as medias contam so os meses com movimento', () => {

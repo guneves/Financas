@@ -40,6 +40,7 @@ import br.financas.app.rules.AttentionRules
 import br.financas.app.rules.FlowPoint
 import br.financas.app.rules.HomeFlow
 import br.financas.app.rules.HomeRules
+import br.financas.app.rules.InvestmentPart
 import br.financas.app.ui.charts.AreaLineChart
 import br.financas.app.ui.charts.BarColumn
 import br.financas.app.ui.charts.StackedBarChart
@@ -141,9 +142,23 @@ private fun FlowDetail(point: FlowPoint, hasInvestment: Boolean, hasOthers: Bool
         stringResource(R.string.home_tip_income) to money(point.income),
         stringResource(R.string.home_tip_expense) to money(point.expense.abs()),
     )
+    // O "Investido" inclui a Reserva (dono, 2026-12-05); logo abaixo vem o detalhe recuado
+    // (aportes, resgates, Reserva guardada e resgatada), para a soma fechar com o resultado.
+    val details = mutableSetOf<Int>()
     if (hasInvestment) {
         val redeemed = point.investment.signum() > 0
         lines += stringResource(if (redeemed) R.string.home_tip_redeemed else R.string.home_tip_invested) to money(point.investment.abs())
+        HomeFlow.investmentBreakdown(point).forEach { part ->
+            details += lines.size
+            lines += stringResource(
+                when (part.kind) {
+                    InvestmentPart.Kind.INVESTED -> R.string.home_tip_part_invested
+                    InvestmentPart.Kind.REDEEMED -> R.string.home_tip_part_redeemed
+                    InvestmentPart.Kind.RESERVED -> R.string.home_tip_part_reserved
+                    InvestmentPart.Kind.UNRESERVED -> R.string.home_tip_part_unreserved
+                },
+            ) to money(part.amount)
+        }
     }
     if (hasOthers) {
         val back = point.others.signum() > 0
@@ -153,10 +168,17 @@ private fun FlowDetail(point: FlowPoint, hasInvestment: Boolean, hasOthers: Bool
     Surface(shape = RoundedCornerShape(12.dp), color = palette.background) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(monthLabel(point.key), color = palette.text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            lines.forEach { (label, value) ->
-                Row {
-                    Text(label, color = palette["zinc-600"], fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text(value, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            lines.forEachIndexed { index, (label, value) ->
+                if (index in details) {
+                    Row(Modifier.padding(start = 12.dp)) {
+                        Text(label, color = palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(value, color = palette["zinc-600"], fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                    }
+                } else {
+                    Row {
+                        Text(label, color = palette["zinc-600"], fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(value, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
                 }
             }
         }

@@ -102,6 +102,16 @@ export function ChartTooltip({
         {rows.map((item) => {
           const color = item.color || item.payload?.fill || item.stroke
           const value = absolute ? Math.abs(Number(item.value)) : item.value
+          // Linha de detalhe (`detail: true`): a parte da linha de cima, recuada,
+          // menor e sem a bolinha da serie.
+          if (item.detail) {
+            return (
+              <div key={item.dataKey || item.name} className="flex items-center justify-between gap-4 pl-[18px] text-xs">
+                <span className="text-zinc-500">{names[item.dataKey] || names[item.name] || item.name}</span>
+                <span className="font-medium tabular text-zinc-600">{valueFormatter(value)}</span>
+              </div>
+            )
+          }
           return (
             <div key={item.dataKey || item.name} className="flex items-center justify-between gap-4">
               <span className="flex items-center gap-2 text-zinc-600">
