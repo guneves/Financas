@@ -38,6 +38,7 @@ from services.treasury import (
     build_treasury_positions,
     is_treasury_title,
     lot_payload,
+    user_prices,
 )
 from validators import safe_float
 from applog import get_logger
@@ -300,14 +301,15 @@ def portfolio_month_positions(
     return valued
 
 
-def iter_portfolio_months(investments_data, historical_prices, months_back, index_series=None):
+def iter_portfolio_months(investments_data, historical_prices, months_back, index_series=None, treasury_prices="auto"):
     """(inicio do mes, posicoes no fim do mes) dos ultimos `months_back` meses.
 
     E o laco da evolucao; a rentabilidade (services/returns.py) le as posicoes
     uma a uma daqui, para as duas sairem da mesma avaliacao."""
     current_month_key = month_key(local_now())
     movement_dates = [investment_movement_date(investment) for investment in investments_data]
-    treasury_prices = tesouro_client.get_prices()
+    if treasury_prices == "auto":
+        treasury_prices = tesouro_client.get_prices()
     for month_start in portfolio_evolution_months(months_back):
         yield month_start, portfolio_month_positions(
             investments_data, historical_prices, month_start, index_series, current_month_key, movement_dates,
@@ -315,7 +317,8 @@ def iter_portfolio_months(investments_data, historical_prices, months_back, inde
         )
 
 
-def build_portfolio_evolution(investments_data, historical_prices, months_back, index_series=None):
+def build_portfolio_evolution(investments_data, historical_prices, months_back, index_series=None,
+                              treasury_prices="auto"):
     """Patrimonio mes a mes. `index_series` (CDI/IPCA, de fixed_income.index_history)
     corrige a renda fixa nos meses passados; sem ele, eles ficam no custo.
 
@@ -325,7 +328,7 @@ def build_portfolio_evolution(investments_data, historical_prices, months_back, 
     evolution = []
 
     for month_start, positions in iter_portfolio_months(
-        investments_data, historical_prices, months_back, index_series,
+        investments_data, historical_prices, months_back, index_series, treasury_prices,
     ):
         # Cada linha no centavo, como a Posicao a mostra (o Tesouro: o titulo
         # inteiro), e o total e a soma delas: o mes atual bate com o card Carteira.
@@ -560,7 +563,8 @@ TREASURY_QUOTE_FRESH_DAYS = 4
 
 
 def treasury_quote(position, entries):
-    """A "cotacao" do titulo: o PU do arquivo do Tesouro, ou a da curva (BCB)."""
+    """A "cotacao" do titulo: o PU do arquivo do Tesouro (ou o da corretora, num
+    dia que o arquivo ainda nao tem), ou a da curva (BCB)."""
     if position["valuation"] != "MARKET" or not position.get("price_date"):
         return entries[0].get("quote") or {}
     price_day = parse_iso_date(position["price_date"])
@@ -570,7 +574,10 @@ def treasury_quote(position, entries):
         "id": None,
         "source": "tesouro",
         "quoted_at": f"{position['price_date']}T00:00:00Z",
-        "metadata": {"provider": "tesouro_transparente", "market_rate": position.get("market_rate")},
+        "metadata": {
+            "provider": "corretora" if position.get("price_from_broker") else "tesouro_transparente",
+            "market_rate": position.get("market_rate"),
+        },
         "age_hours": round(age_days * 24, 2) if age_days is not None else None,
         "stale_after_hours": TREASURY_QUOTE_FRESH_DAYS * 24,
         "status": status,
@@ -814,7 +821,7 @@ def build_portfolio_snapshot(current_user_id):
             "fx_rate_today": data.get("fx_rate_today") if data.get("currency", "BRL") != "BRL" else None,
         })
 
-    for position in build_treasury_positions(treasury_entries):
+    for position in build_treasury_positions(treasury_entries, prices=user_prices(current_user_id)):
         processed_assets.append(treasury_position_payload(position, paid_proceeds, claimed_proceeds_assets))
 
     # Os totais e a distribuicao somam as linhas como saem (ja no centavo): o

@@ -187,6 +187,8 @@ class TitleSeries:
         self.maturity = maturity
         self.days = array("i")
         self.columns = {field: array("d") for field in self.FIELDS}
+        # O dia da linha que veio da corretora (with_row), nao do arquivo.
+        self.quoted_day = None
 
     def append(self, day, values):
         self.days.append(day.toordinal())
@@ -232,6 +234,19 @@ class TitleSeries:
         """A linha que vale para uma compra em `day`: a do proprio dia, ou a
         anterior (fim de semana, feriado); antes da primeira, a primeira."""
         return self.row_on_or_before(day) or self.row_on_or_after(day)
+
+    def with_row(self, day, values):
+        """Uma copia com mais uma linha em `day`, se ela e mais nova que a ultima
+        do arquivo; senao, a propria serie (o arquivo ja chegou a esse dia)."""
+        day = _as_date(day)
+        if day is None or (self.days and day.toordinal() <= self.days[-1]):
+            return self
+        copy = TitleSeries(self.title_type, self.maturity)
+        copy.days = array("i", self.days)
+        copy.columns = {field: array("d", column) for field, column in self.columns.items()}
+        copy.append(day, values)
+        copy.quoted_day = day
+        return copy
 
     def daily_values(self, start, end):
         """[(data, PU de mercado)] das datas base em [start, end)."""
@@ -304,6 +319,46 @@ class TreasuryPrices:
 
     def age_seconds(self, now=None):
         return max((now if now is not None else time.time()) - self.fetched_at, 0.0)
+
+
+class QuotedPrices:
+    """Os precos do arquivo e, por cima, o PU que a corretora marcou num dia que
+    o arquivo ainda nao tem (dono, 2026-12-05).
+
+    O arquivo do Tesouro Transparente chega com 1 a 2 dias uteis de atraso; a
+    BTG (pela Pluggy) marca o titulo com o PU de venda do dia. No Renda+ 2065 um
+    dia de taxa valia ~R$ 490 (181,15 do arquivo em 03/12 contra 170,78 da BTG
+    em 04/12). `quotes`: {(tipo, vencimento): (dia, PU)} ou (dia, PU, taxa de
+    venda em %), a taxa que reproduz o PU (services.treasury.implied_sell_rate;
+    sem ela a "Taxa de mercado hoje" sumia nesses dias). So acrescenta a linha
+    do dia mais novo; o passado continua o do arquivo."""
+
+    def __init__(self, prices, quotes):
+        self.prices = prices
+        self.quotes = dict(quotes or {})
+        self._quoted = {}
+
+    def __getattr__(self, name):
+        return getattr(self.prices, name)
+
+    def _quoted_series(self, series):
+        if series is None:
+            return None
+        quote = self.quotes.get((series.title_type, series.maturity))
+        if not quote:
+            return series
+        key = (series.title_type, series.maturity)
+        if key not in self._quoted:
+            day, pu = quote[0], quote[1]
+            sell_rate = quote[2] if len(quote) > 2 else None
+            self._quoted[key] = series.with_row(day, {"sell_pu": pu, "base_pu": pu, "sell_rate": sell_rate})
+        return self._quoted[key]
+
+    def find_title(self, name):
+        return self._quoted_series(self.prices.find_title(name))
+
+    def find_by_maturity(self, title_type, maturity):
+        return self._quoted_series(self.prices.find_by_maturity(title_type, maturity))
 
 
 def parse_prices_csv(text, fetched_at=None):

@@ -55,7 +55,7 @@ from services.inbox_rules import (
     relevant_guesses,
     self_keys,
 )
-from source_types import INVESTMENT_SOURCE_TYPES, MONTH_SUMMARY_SOURCE_TYPE
+from source_types import BALANCE_YIELD_SOURCE_TYPE, INVESTMENT_SOURCE_TYPES, MONTH_SUMMARY_SOURCE_TYPE
 
 PENDING = "PENDING"
 
@@ -620,8 +620,12 @@ def existing_rows(conn, current_user_id, *, entry_type, direction, cents, date_t
             SELECT id, date, type, source_type, account_id, transfer_account_id FROM transactions
             WHERE user_id = ? AND date BETWEEN ? AND ?
               AND CAST(ROUND(amount * 100) AS INTEGER) = ?
+              AND COALESCE(source_type, '') <> ?
         """
-        params = [current_user_id, start, end, cents]
+        # O rendimento gravado pelo saldo (services/balance_yield.py) nao e
+        # movimento de ninguem: uma linha que chegasse e o tomasse ficaria "so no
+        # banco" para sempre (a Conferencia deixa o rendimento de fora).
+        params = [current_user_id, start, end, cents, BALANCE_YIELD_SOURCE_TYPE]
         for row in conn.execute(sql, params).fetchall():
             if claimed_by == CLAIM_NOTIFY and (
                 candidate_kind(row) not in ("entry", "transfer") or row["source_type"] in NOT_A_NOTICE_SOURCES

@@ -46,6 +46,11 @@ INVESTMENT_SOURCE_TYPES = (
 # source_id = '<conta>:<AAAA-MM>'.
 MONTH_SUMMARY_SOURCE_TYPE = "MONTH_SUMMARY"
 
+# O rendimento de uma conta que rende e cujo feed da Pluggy nao traz a linha (a
+# Wise, dono 2026-12-05; services/balance_yield.py): uma receita por conta e mes,
+# somando o que o saldo do banco subiu sem movimento. source_id = '<conta>:<AAAA-MM>'.
+BALANCE_YIELD_SOURCE_TYPE = "BALANCE_YIELD"
+
 # Pagamento de fatura: manual (pay-invoice) ou debito automatico (011,
 # source_id = '<cartao>:<AAAA-MM>').
 CC_INVOICE_PAYMENT_SOURCE_TYPE = "CC_INVOICE_PAYMENT"

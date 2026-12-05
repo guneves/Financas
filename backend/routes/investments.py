@@ -136,6 +136,7 @@ from services.treasury import (
     finish_treasury_refresh,
     redemption_parts,
     start_treasury_refresh,
+    user_prices,
 )
 from validators import (
     ValidationError,
@@ -1176,6 +1177,7 @@ def get_historical_portfolio(current_user_id):
             historical_prices,
             months_back,
             index_series,
+            user_prices(current_user_id),
         )
 
         return jsonify({

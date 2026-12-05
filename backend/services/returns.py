@@ -52,7 +52,7 @@ from services.portfolio import (
     position_value_today,
 )
 from services.prices import ticker_key
-from services.treasury import market_value_on
+from services.treasury import market_value_on, user_prices
 import tesouro_client
 from validators import safe_float
 
@@ -329,11 +329,12 @@ def position_value_on(position, day_end, is_today, prices, curve, day_key=None, 
     return applied
 
 
-def daily_group_values(investments, daily_prices, index_series, first_day, now):
+def daily_group_values(investments, daily_prices, index_series, first_day, now, treasury_prices="auto"):
     """[(AAAA-MM-DD, {group_key: valor bruto})] no fim de cada dia, de `first_day` a hoje."""
     today = datetime(now.year, now.month, now.day)
     prices = PriceHistory(daily_prices)
-    treasury_prices = tesouro_client.get_prices()
+    if treasury_prices == "auto":
+        treasury_prices = tesouro_client.get_prices()
     curve = FixedIncomeCurve(index_series, today.replace(hour=23, minute=59, second=59))
     # A data de cada movimentacao, lida uma vez (nao a cada dia do laco).
     ordered = sorted(
@@ -453,7 +454,9 @@ def build_investment_returns(
     current_month = datetime(now.year, now.month, 1)
     month_starts = [subtract_months(current_month, evaluated - 1 - index) for index in range(evaluated)]
     # O valor inicial do primeiro mes da conta e o fim do mes anterior a ele.
-    days = daily_group_values(investments, daily_prices, index_series, month_end(month_starts[0]), now)
+    days = daily_group_values(
+        investments, daily_prices, index_series, month_end(month_starts[0]), now, user_prices(current_user_id),
+    )
     flows, first_purchase = movement_flows(investments)
     income = fetch_period_income(current_user_id, investments, month_starts[1], now, asset_class)
 
