@@ -429,6 +429,7 @@ class TestTheBrokerPrice:
         assert position["current_price"] == pytest.approx(204.10)
         assert position["current_value"] == pytest.approx(42.79 * 204.10, abs=0.01)
         assert position["treasury"]["price_date"] == (TODAY - timedelta(days=1)).isoformat()
+        assert position["quote"]["metadata"]["provider"] == "corretora"
         # A evolucao termina no mesmo bruto, e "Atualizar cotacoes" grava o mesmo valor.
         response = client.get("/api/investments/history", headers=auth, query_string={"months": 3})
         assert response.get_json()["evolution"][-1]["patrimonioBruto"] == pytest.approx(
@@ -447,6 +448,51 @@ class TestTheBrokerPrice:
         [position] = treasury_assets(portfolio(client, auth))
         assert position["current_price"] == pytest.approx(215.95)
         assert position["treasury"]["price_date"] == self.FILE_DAY.isoformat()
+        assert position["quote"]["metadata"]["provider"] == "tesouro_transparente"
+
+    def test_a_buy_on_the_broker_day_is_priced_by_the_file(self, client, user, late_file):
+        """A linha da corretora so tem o PU de venda: uma compra sem unidades
+        nesse dia usa a ultima linha do arquivo (PU de compra, na taxa
+        contratada), como sem ela; com o PU de venda o Renda+ ganhava titulos e
+        pulava quando o arquivo chegava."""
+        auth = user["headers"]
+        broker_day = TODAY - timedelta(days=1)
+        buy(client, auth, "Tesouro Renda+ Aposentadoria Extra 2065", 1000.00, broker_day, rate=0.0685)
+        [plain] = treasury_assets(portfolio(client, auth))
+        assert plain["treasury"]["price_date"] == self.FILE_DAY.isoformat()
+        broker_position(user, broker_day, 204.10)
+        [quoted] = treasury_assets(portfolio(client, auth))
+        assert quoted["treasury"]["price_date"] == broker_day.isoformat()
+        assert quoted["quantity"] == pytest.approx(plain["quantity"])
+        assert quoted["current_value"] == pytest.approx(plain["quantity"] * 204.10, abs=0.01)
+        # Comprou a 6,85% com o arquivo em 6,80%: o PU de compra, ajustado, nao o de venda.
+        assert 1000.00 / 216.50 < quoted["quantity"] < 1000.00 / 204.10
+
+    def test_a_real_file_row_without_a_buy_price_is_kept(self, tesouro, treasury):
+        """So a linha da corretora volta para a anterior; uma linha do arquivo
+        sem PU de compra continua valendo pelo PU base."""
+        loaded = tesouro.parse_prices_csv("\n".join([
+            HEADER,
+            row("Tesouro Selic", date(2029, 3, 1), D1, 0.05, 0.07, 15000.00, 14990.00),
+            row("Tesouro Selic", date(2029, 3, 1), self.FILE_DAY, 0.05, 0.07, 0, 0, 17000.00),
+        ]) + "\n")
+        series = loaded.find_title("Tesouro Selic 2029")
+        assert treasury.purchase_pu(series, self.FILE_DAY, {}) == pytest.approx(17000.00)
+
+    def test_two_positions_of_a_title_on_the_same_day_take_the_larger(self, client, user, other_user, tesouro,
+                                                                    treasury, late_file):
+        """Duas contas com o mesmo titulo no mesmo dia: a de mais titulos, seja
+        qual for a ordem em que o SQLite as devolve."""
+        db = importlib.import_module("db")
+        day = TODAY - timedelta(days=1)
+        broker_position(user, day, 201.00, quantity=1.0)
+        broker_position(user, day, 204.10, quantity=42.79)
+        broker_position(other_user, day, 204.10, quantity=42.79)
+        broker_position(other_user, day, 201.00, quantity=1.0)
+        with db.get_db() as conn:
+            for owner in (user, other_user):
+                quotes = treasury.broker_quotes(conn, owner["id"])
+                assert quotes == {(tesouro.RENDA_MAIS, RENDA_DUE): (day, 204.10)}
 
     def test_another_users_broker_price_is_not_read(self, client, user, other_user, late_file):
         buy(client, user["headers"], "Tesouro Renda+ Aposentadoria Extra 2065", 7500.00, D1, rate=0.069,
@@ -519,6 +565,27 @@ class TestTheImpliedRate:
         assert treasury.implied_sell_rate(renda, self.BROKER_DAY, 0) is None
         assert treasury.implied_sell_rate(renda, self.BROKER_DAY, 1e9) is None
         assert treasury.implied_sell_rate(late_file.find_title("Tesouro IPCA+ 2045"), self.BROKER_DAY, 1e9) is None
+
+    def test_a_price_without_an_implied_rate_is_dropped(self, tesouro, treasury, late_file):
+        """Um PU que nenhuma taxa razoavel reproduz (o tipo lido errado, o PU de
+        outro titulo) nao vira a cotacao de hoje; o Selic, que nunca tem taxa
+        implicita, fica; um titulo que o arquivo nao tem, sai."""
+        ipca = (tesouro.IPCA, MATURITY)
+        selic = (tesouro.SELIC, date(2029, 3, 1))
+        renda = (tesouro.RENDA_MAIS, RENDA_DUE)
+        quotes = treasury.implied_quotes(late_file, {
+            # 1.200 no arquivo; 50.000 so a uma taxa abaixo de -10% a.a.
+            ipca: (self.BROKER_DAY, 50000.00),
+            selic: (self.BROKER_DAY, 16995.00),
+            renda: (self.BROKER_DAY, 204.10),
+            (tesouro.IPCA, date(2099, 5, 15)): (self.BROKER_DAY, 1000.00),
+        })
+        assert set(quotes) == {selic, renda}
+        assert quotes[selic] == (self.BROKER_DAY, 16995.00, None)
+        assert quotes[renda][2] is not None
+        quoted = tesouro.QuotedPrices(late_file, quotes)
+        assert quoted.find_title("Tesouro IPCA+ 2045").market_pu(self.BROKER_DAY) == pytest.approx(1200.00)
+        assert quoted.find_title("Tesouro Selic 2029").market_pu(self.BROKER_DAY) == pytest.approx(16995.00)
 
     def test_the_position_shows_the_implied_rate(self, client, user, treasury, late_file):
         auth = user["headers"]

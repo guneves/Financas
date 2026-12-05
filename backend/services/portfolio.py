@@ -563,7 +563,8 @@ TREASURY_QUOTE_FRESH_DAYS = 4
 
 
 def treasury_quote(position, entries):
-    """A "cotacao" do titulo: o PU do arquivo do Tesouro, ou a da curva (BCB)."""
+    """A "cotacao" do titulo: o PU do arquivo do Tesouro (ou o da corretora, num
+    dia que o arquivo ainda nao tem), ou a da curva (BCB)."""
     if position["valuation"] != "MARKET" or not position.get("price_date"):
         return entries[0].get("quote") or {}
     price_day = parse_iso_date(position["price_date"])
@@ -573,7 +574,10 @@ def treasury_quote(position, entries):
         "id": None,
         "source": "tesouro",
         "quoted_at": f"{position['price_date']}T00:00:00Z",
-        "metadata": {"provider": "tesouro_transparente", "market_rate": position.get("market_rate")},
+        "metadata": {
+            "provider": "corretora" if position.get("price_from_broker") else "tesouro_transparente",
+            "market_rate": position.get("market_rate"),
+        },
         "age_hours": round(age_days * 24, 2) if age_days is not None else None,
         "stale_after_hours": TREASURY_QUOTE_FRESH_DAYS * 24,
         "status": status,

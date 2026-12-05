@@ -147,8 +147,15 @@ def purchase_pu(series, purchase_date, metadata):
     O arquivo tem o PU de uma hora do dia; o dono comprou a outra taxa. Sem
     cupom, PU = VNA / (1 + taxa) ^ (du/252); no Renda+/Educa+ o PU e a soma dos
     pagamentos mensais descontados, entao a razao entre as duas somas (sem isso
-    o Renda+ do dono tinha 0,41 titulo a mais que a BTG, 2026-12-04)."""
+    o Renda+ do dono tinha 0,41 titulo a mais que a BTG, 2026-12-04).
+
+    A linha da corretora (QuotedPrices) so tem o PU de venda, sem taxa de
+    compra: uma compra nesse dia usa a ultima linha do arquivo, como antes de
+    ela existir (com o PU de venda, o Renda+ ganhava ~5% de titulos e pulava
+    quando o arquivo chegava)."""
     row = series.purchase_row(purchase_date)
+    if row is not None and row["date"] == getattr(series, "quoted_day", None):
+        row = series.row_on_or_before(row["date"] - timedelta(days=1))
     if row is None:
         return None
     pu = row["buy_pu"] or row["base_pu"] or row["sell_pu"]
@@ -333,11 +340,14 @@ def finish_lots(lots, today):
 
 def broker_quotes(conn, current_user_id):
     """{(tipo, vencimento): (dia, PU)} dos titulos do Tesouro que a corretora
-    marcou (open_finance_positions, pela Pluggy): o PU do dia que ela informou."""
+    marcou (open_finance_positions, pela Pluggy): o PU do dia que ela informou.
+    Duas posicoes do mesmo titulo no mesmo dia: a de mais titulos, depois o
+    maior id (nao a ordem em que o SQLite devolve)."""
     quotes = {}
+    ranks = {}
     for row in conn.execute(
         """
-        SELECT name, unit_value, position_date, raw FROM open_finance_positions
+        SELECT id, name, quantity, unit_value, position_date, raw FROM open_finance_positions
         WHERE user_id = ? AND subtype = 'TREASURY' AND status = 'ACTIVE' AND quantity > 0 AND unit_value > 0
         """,
         (current_user_id,),
@@ -352,7 +362,9 @@ def broker_quotes(conn, current_user_id):
         if title_type is None or due is None or day is None:
             continue
         key = (title_type, due.date())
-        if key not in quotes or day.date() > quotes[key][0]:
+        rank = (day.date(), float(row["quantity"]), str(row["id"]))
+        if key not in ranks or rank > ranks[key]:
+            ranks[key] = rank
             quotes[key] = (day.date(), float(row["unit_value"]))
     return quotes
 
@@ -404,11 +416,21 @@ def implied_sell_rate(series, day, pu):
 
 
 def implied_quotes(prices, quotes):
-    """Os PUs da corretora com a taxa implicita: {(tipo, vencimento): (dia, PU, taxa %)}."""
+    """Os PUs da corretora com a taxa implicita: {(tipo, vencimento): (dia, PU, taxa %)}.
+
+    Fora do Selic (que nao tem taxa implicita), um PU sem taxa e descartado: e
+    um PU que nenhuma taxa razoavel reproduz (o tipo do titulo lido errado, uma
+    posicao com o PU de outro titulo) ou de um dia que o arquivo ja tem. Um
+    titulo que o arquivo nao conhece, idem."""
     result = {}
     for key, (day, pu) in quotes.items():
         series = prices.find_by_maturity(*key)
-        result[key] = (day, pu, implied_sell_rate(series, day, pu))
+        if series is None:
+            continue
+        rate = implied_sell_rate(series, day, pu)
+        if rate is None and series.title_type != tesouro_client.SELIC:
+            continue
+        result[key] = (day, pu, rate)
     return result
 
 
@@ -499,6 +521,8 @@ def summarize_position(position, prices, today):
         "market_pu": latest["sell_pu"] or latest["base_pu"] if latest else None,
         "market_rate": latest["sell_rate"] / 100 if latest and latest["sell_rate"] is not None else None,
         "price_date": latest["date"].isoformat() if latest else None,
+        # O PU de hoje veio da corretora (QuotedPrices), nao do arquivo.
+        "price_from_broker": latest is not None and latest["date"] == getattr(series, "quoted_day", None),
         "valuation": valuation,
         "prices_fetched_at": prices.fetched_at if prices is not None else None,
     })
