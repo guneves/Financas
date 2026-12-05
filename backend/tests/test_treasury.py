@@ -465,6 +465,84 @@ class TestTheBrokerPrice:
         assert quoted.fetched_at == late_file.fetched_at
 
 
+class TestTheImpliedRate:
+    """A linha da corretora traz a taxa que reproduz o PU dela, para a "Taxa de
+    mercado hoje" nao sumir. Cada caso precifica o titulo numa taxa conhecida
+    com o mesmo modelo e a recupera."""
+
+    FILE_DAY = TODAY - timedelta(days=2)
+    BROKER_DAY = TODAY - timedelta(days=1)
+
+    @pytest.fixture()
+    def late_file(self, tesouro):
+        loaded = tesouro.parse_prices_csv("\n".join([
+            HEADER,
+            row("Tesouro Renda+ Aposentadoria Extra", RENDA_DUE, D1, 6.90, 7.02, 180.00, 179.00),
+            row("Tesouro Renda+ Aposentadoria Extra", RENDA_DUE, self.FILE_DAY, 6.80, 6.92, 216.50, 215.95),
+            row("Tesouro IPCA+", MATURITY, self.FILE_DAY, 6.30, 6.20, 1205.00, 1200.00),
+            row("Tesouro Prefixado", date(2031, 1, 1), self.FILE_DAY, 13.10, 13.22, 560.00, 557.00),
+            row("Tesouro Selic", date(2029, 3, 1), self.FILE_DAY, 0.05, 0.07, 17000.00, 16990.00),
+        ]) + "\n")
+        tesouro.set_prices(loaded)
+        return loaded
+
+    def renda_pu_at(self, treasury, series, rate):
+        payments = treasury.monthly_payments(series)
+        return 215.95 * (treasury.annuity_factor(payments, self.BROKER_DAY, rate)
+                         / treasury.annuity_factor(payments, self.FILE_DAY, 0.0692))
+
+    def zero_coupon_pu_at(self, treasury, series, rate):
+        last = series.latest()
+        years0 = treasury.business_years(self.FILE_DAY, series.maturity)
+        years1 = treasury.business_years(self.BROKER_DAY, series.maturity)
+        return last["sell_pu"] * (1 + last["sell_rate"] / 100) ** years0 / (1 + rate) ** years1
+
+    @pytest.mark.parametrize("rate", [0.0735, 0.0650, 0.0692])
+    def test_renda_mais_round_trips(self, tesouro, treasury, late_file, rate):
+        series = late_file.find_by_maturity(tesouro.RENDA_MAIS, RENDA_DUE)
+        pu = self.renda_pu_at(treasury, series, rate)
+        assert treasury.implied_sell_rate(series, self.BROKER_DAY, pu) == pytest.approx(rate * 100, abs=0.005)
+
+    @pytest.mark.parametrize("name, rate", [
+        ("Tesouro IPCA+ 2045", 0.0700), ("Tesouro IPCA+ 2045", 0.0580), ("Tesouro Prefixado 2031", 0.1395),
+    ])
+    def test_zero_coupon_round_trips(self, treasury, late_file, name, rate):
+        series = late_file.find_title(name)
+        pu = self.zero_coupon_pu_at(treasury, series, rate)
+        assert treasury.implied_sell_rate(series, self.BROKER_DAY, pu) == pytest.approx(rate * 100, abs=0.005)
+
+    def test_no_rate_for_selic_an_old_day_or_a_wild_price(self, treasury, late_file):
+        selic = late_file.find_title("Tesouro Selic 2029")
+        assert treasury.implied_sell_rate(selic, self.BROKER_DAY, 16995.00) is None
+        renda = late_file.find_title("Tesouro Renda+ Aposentadoria Extra 2065")
+        assert treasury.implied_sell_rate(renda, self.FILE_DAY, 210.00) is None
+        assert treasury.implied_sell_rate(renda, self.BROKER_DAY, 0) is None
+        assert treasury.implied_sell_rate(renda, self.BROKER_DAY, 1e9) is None
+        assert treasury.implied_sell_rate(late_file.find_title("Tesouro IPCA+ 2045"), self.BROKER_DAY, 1e9) is None
+
+    def test_the_position_shows_the_implied_rate(self, client, user, treasury, late_file):
+        auth = user["headers"]
+        buy(client, auth, "Tesouro Renda+ Aposentadoria Extra 2065", 7500.00, D1, rate=0.069, treasury_units=42.79)
+        series = late_file.find_title("Tesouro Renda+ Aposentadoria Extra 2065")
+        pu = self.renda_pu_at(treasury, series, 0.0735)
+        broker_position(user, self.BROKER_DAY, pu)
+        [position] = treasury_assets(portfolio(client, auth))
+        assert position["treasury"]["price_date"] == self.BROKER_DAY.isoformat()
+        assert position["treasury"]["market_rate"] == pytest.approx(0.0735, abs=0.00005)
+        # A cotacao gravada continua dizendo que o PU e da corretora.
+        response = client.post("/api/investments/update-prices", headers=auth, json={})
+        assert response.status_code == 200, response.get_json()
+        db = importlib.import_module("db")
+        with db.get_db() as conn:
+            [metadata] = [r["metadata"] for r in conn.execute(
+                "SELECT metadata FROM price_quotes WHERE user_id = ? AND source = 'tesouro'", (user["id"],),
+            )]
+        import json
+        metadata = json.loads(metadata)
+        assert metadata["provider"] == "corretora"
+        assert metadata["market_rate"] == pytest.approx(7.35, abs=0.005)
+
+
 class TestTheImportedUnits:
     def test_imported_units_win_over_the_estimate(self, client, auth, prices):
         """Do real (2026-12-05): o lote do investidor10 guarda 4,37 titulos a

@@ -187,6 +187,8 @@ class TitleSeries:
         self.maturity = maturity
         self.days = array("i")
         self.columns = {field: array("d") for field in self.FIELDS}
+        # O dia da linha que veio da corretora (with_row), nao do arquivo.
+        self.quoted_day = None
 
     def append(self, day, values):
         self.days.append(day.toordinal())
@@ -243,6 +245,7 @@ class TitleSeries:
         copy.days = array("i", self.days)
         copy.columns = {field: array("d", column) for field, column in self.columns.items()}
         copy.append(day, values)
+        copy.quoted_day = day
         return copy
 
     def daily_values(self, start, end):
@@ -325,8 +328,10 @@ class QuotedPrices:
     O arquivo do Tesouro Transparente chega com 1 a 2 dias uteis de atraso; a
     BTG (pela Pluggy) marca o titulo com o PU de venda do dia. No Renda+ 2065 um
     dia de taxa valia ~R$ 490 (181,15 do arquivo em 03/12 contra 170,78 da BTG
-    em 04/12). `quotes`: {(tipo, vencimento): (dia, PU)}. So acrescenta a
-    linha do dia mais novo; o passado continua o do arquivo."""
+    em 04/12). `quotes`: {(tipo, vencimento): (dia, PU)} ou (dia, PU, taxa de
+    venda em %), a taxa que reproduz o PU (services.treasury.implied_sell_rate;
+    sem ela a "Taxa de mercado hoje" sumia nesses dias). So acrescenta a linha
+    do dia mais novo; o passado continua o do arquivo."""
 
     def __init__(self, prices, quotes):
         self.prices = prices
@@ -344,8 +349,9 @@ class QuotedPrices:
             return series
         key = (series.title_type, series.maturity)
         if key not in self._quoted:
-            day, pu = quote
-            self._quoted[key] = series.with_row(day, {"sell_pu": pu, "base_pu": pu})
+            day, pu = quote[0], quote[1]
+            sell_rate = quote[2] if len(quote) > 2 else None
+            self._quoted[key] = series.with_row(day, {"sell_pu": pu, "base_pu": pu, "sell_rate": sell_rate})
         return self._quoted[key]
 
     def find_title(self, name):

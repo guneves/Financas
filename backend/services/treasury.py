@@ -357,6 +357,61 @@ def broker_quotes(conn, current_user_id):
     return quotes
 
 
+# Uma taxa implicita fora disto e um PU errado, nao uma taxa de mercado.
+IMPLIED_RATE_BOUNDS = (-0.10, 0.50)
+
+
+def implied_sell_rate(series, day, pu):
+    """A taxa de venda (em %, como no arquivo) que da o PU `pu` em `day`,
+    partindo da ultima linha do arquivo (dia d0, taxa r0, PU P0).
+
+    Sem cupom (IPCA+, prefixado): PU = VNA / (1 + r) ^ (du/252), e em 1 a 3
+    dias o VNA quase nao anda, entao (1 + r1) ^ (du1/252) = (P0/P1) x
+    (1 + r0) ^ (du0/252). Renda+/Educa+: PU = VNA x soma dos pagamentos
+    descontados, entao annuity_factor(d1, r1) = annuity_factor(d0, r0) x
+    P1/P0, por bissecao. Selic e o resto: None (do real, 2026-12-05: Renda+
+    2065 7,27% a 181,15 em 03/12, BTG 170,779 em 04/12 -> ~7,41%)."""
+    day = _as_date(day)
+    if series is None or day is None or not pu or pu <= 0:
+        return None
+    last = series.latest()
+    if last is None or last["date"] >= day or last["sell_rate"] is None or not last["sell_pu"]:
+        return None
+    rate0, pu0 = last["sell_rate"] / 100, last["sell_pu"]
+    if series.title_type in tesouro_client.ZERO_COUPON_TYPES and series.title_type != tesouro_client.SELIC:
+        years0 = business_years(last["date"], series.maturity)
+        years1 = business_years(day, series.maturity)
+        if years0 <= 0 or years1 <= 0:
+            return None
+        rate = ((pu0 / pu) * (1 + rate0) ** years0) ** (1 / years1) - 1
+        low, high = IMPLIED_RATE_BOUNDS
+        return rate * 100 if low <= rate <= high else None
+    payments = monthly_payments(series)
+    if not payments:
+        return None
+    target = annuity_factor(payments, last["date"], rate0) * pu / pu0
+    low, high = IMPLIED_RATE_BOUNDS
+    # O fator cai com a taxa: fora do intervalo, sem taxa.
+    if not annuity_factor(payments, day, high) <= target <= annuity_factor(payments, day, low):
+        return None
+    for _ in range(60):
+        middle = (low + high) / 2
+        if annuity_factor(payments, day, middle) > target:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2 * 100
+
+
+def implied_quotes(prices, quotes):
+    """Os PUs da corretora com a taxa implicita: {(tipo, vencimento): (dia, PU, taxa %)}."""
+    result = {}
+    for key, (day, pu) in quotes.items():
+        series = prices.find_by_maturity(*key)
+        result[key] = (day, pu, implied_sell_rate(series, day, pu))
+    return result
+
+
 def user_prices(current_user_id, prices="auto"):
     """Os precos do Tesouro para este usuario: os do arquivo e, num dia que ele
     ainda nao tem, o PU que a corretora marcou (dono, 2026-12-05;
@@ -367,7 +422,7 @@ def user_prices(current_user_id, prices="auto"):
         return prices
     with get_db() as conn:
         quotes = broker_quotes(conn, current_user_id)
-    return tesouro_client.QuotedPrices(prices, quotes) if quotes else prices
+    return tesouro_client.QuotedPrices(prices, implied_quotes(prices, quotes)) if quotes else prices
 
 
 def build_treasury_positions(lot_entries, today=None, prices="auto"):
@@ -590,7 +645,7 @@ def finish_treasury_refresh(current_user_id, investments, pending, fixed_income_
                 transaction_id=inv["id"],
                 source="tesouro",
                 metadata={
-                    "provider": "tesouro_transparente" if row and row["sell_rate"] is not None else "corretora",
+                    "provider": "tesouro_transparente" if row and row["date"] != series.quoted_day else "corretora",
                     "price_date": row["date"].isoformat() if row else None,
                     "market_pu": row["sell_pu"] if row else None,
                     "market_rate": row["sell_rate"] if row else None,
