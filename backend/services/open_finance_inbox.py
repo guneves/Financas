@@ -247,6 +247,13 @@ def place(conn, current_user_id, row, account, rules=None):
         return "unmapped"
     if row["movement"] == "INVOICE_PAYMENT":
         link = invoice_payment_link(conn, current_user_id, row, account) if account["type"] == "BANK" else None
+        if link:
+            # O dia do banco: o debito automatico do app cai no vencimento, o banco
+            # debita quando tem saldo (BB, 12/2026: venceu 05/12, saiu 07/12); no dia
+            # do app o saldo da conta ficaria negativo, coisa que o banco nunca foi.
+            conn.execute(
+                "UPDATE transactions SET date = ? WHERE id = ? AND user_id = ?", (row["date"], link, current_user_id),
+            )
         _update_row(
             conn, current_user_id, row["id"], role="INVOICE_PAYMENT", item_id=None,
             target_table="transactions" if link else None, target_id=link,

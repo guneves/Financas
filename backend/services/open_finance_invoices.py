@@ -455,8 +455,12 @@ def _record_one(conn, current_user_id, row, account, cards, claims):
     amount = rounded_money(int(row["amount_cents"]) / 100)
     kept = _kept_payment(conn, current_user_id, row, account)
     if kept:
+        # O valor e o dia do banco: o debito automatico do app cai no vencimento, o
+        # banco debita quando tem saldo (dia util seguinte, ou quando entra dinheiro);
+        # no dia do app o saldo da conta ficaria negativo, coisa que o banco nunca foi.
         conn.execute(
-            "UPDATE transactions SET amount = ? WHERE id = ? AND user_id = ?", (amount, kept["id"], current_user_id),
+            "UPDATE transactions SET amount = ?, date = ? WHERE id = ? AND user_id = ?",
+            (amount, row["date"], kept["id"], current_user_id),
         )
         _link(conn, current_user_id, row, kept["id"])
         return "linked"
