@@ -191,6 +191,33 @@ class TestPortabilityPair:
         [row] = world.transactions(mine)
         assert (row["type"], row["amount"]) == ("INCOME", 1680.0)
 
+    @pytest.mark.parametrize("together", [False, True])
+    def test_a_later_credit_of_the_same_value_is_income(self, world, monkeypatch, invoices_module, together):
+        """O repasse ja anulou um credito: outra entrada do mesmo valor nos dias
+        seguintes (o dono devolve o dinheiro ao Itau) e receita de verdade, nunca
+        a segunda metade do mesmo repasse (bug hunt 2026-12-08)."""
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        world.fake.add_tx(pluggy_account, salary(status="POSTED", tx_id="sal-p"), portability(tx_id="port-p"))
+        back = bank_tx(1680, "2026-12-01", "PIX RECEBIDO GUILHERME", category_id="05070000", tx_id="pix-back")
+        if together:
+            world.fake.add_tx(pluggy_account, back)
+        world.sync(item_id)
+        if not together:
+            pin_today(monkeypatch, invoices_module, date(2026, 12, 1))
+            world.fake.add_tx(pluggy_account, back)
+            world.sync(item_id)
+        world.sync(item_id)
+        with importlib.import_module("db").get_db() as conn:
+            roles = dict(conn.execute(
+                "SELECT pluggy_transaction_id, role FROM open_finance_transactions WHERE pluggy_transaction_id IN "
+                "('sal-p', 'port-p', 'pix-back')",
+            ).fetchall())
+        assert roles["sal-p"] == "COVERED" and roles["port-p"] == "COVERED"
+        assert roles["pix-back"] != "COVERED"
+        recorded = [row for row in world.transactions(mine) if row["amount"] == 1680.0]
+        pending = [item for item in world.pending() if item.get("amount") == 1680.0]
+        assert len(recorded) + len(pending) == 1
+
     def test_another_debit_of_the_same_value_is_not_portability(self, world, monkeypatch, invoices_module):
         item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
         world.fake.add_tx(pluggy_account, salary(status="POSTED"),

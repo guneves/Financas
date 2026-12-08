@@ -1287,10 +1287,34 @@ def _portability_partner(conn, current_user_id, row):
     ).fetchall()
     candidates = [row_to_dict(entry) for entry in candidates]
     if row["direction"] == "IN":
-        candidates = [entry for entry in candidates if is_portability_out(entry)]
+        candidates = [
+            entry for entry in candidates
+            if is_portability_out(entry) and not (
+                entry["role"] == "COVERED" and _portability_out_taken(conn, current_user_id, entry, row["id"])
+            )
+        ]
     if not candidates:
         return None
     return min(candidates, key=lambda entry: abs((date.fromisoformat(str(entry["date"])[:10]) - day).days))
+
+
+def _portability_out_taken(conn, current_user_id, out_row, except_id):
+    """O repasse "PORTABILIDADE" ja COVERED ja anulou um credito: outra entrada
+    COVERED da conta, do mesmo valor, ate PORTABILITY_DAYS dias dele, que nao e
+    a aplicacao automatica (a unica outra entrada COVERED de uma conta). Sem
+    isso, uma segunda entrada do mesmo valor (o dono devolvendo o dinheiro) era
+    engolida pelo mesmo repasse (bug hunt 2026-12-08)."""
+    day = date.fromisoformat(str(out_row["date"])[:10])
+    rows = conn.execute(
+        """
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND id NOT IN (?, ?) AND direction = 'IN' AND amount_cents = ?
+          AND date BETWEEN ? AND ? AND role = 'COVERED'
+        """,
+        (current_user_id, out_row["of_account_id"], out_row["id"], except_id, int(out_row["amount_cents"]),
+         (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
+    ).fetchall()
+    return any(not is_auto_invest_row(row_to_dict(entry)) for entry in rows)
 
 
 def portability_pass_through(conn, current_user_id, row):
@@ -1850,7 +1874,8 @@ def hand_over(conn, current_user_id, old, tx, account, seen_at=None):
         conn.execute(
             f"""
             UPDATE transactions SET source_id = ?
-            WHERE id = ? AND user_id = ? AND source_type IN (?, ?, ?) AND source_id = ?
+            WHERE id = ? AND user_id = ? AND source_type IN ({', '.join('?' for _ in PLUGGY_OWNED_SOURCE_TYPES)})
+              AND source_id = ?
             """,
             (tx["pluggy_transaction_id"], target_id, current_user_id, *PLUGGY_OWNED_SOURCE_TYPES,
              old["pluggy_transaction_id"]),
