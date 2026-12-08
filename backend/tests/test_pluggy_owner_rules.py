@@ -206,6 +206,23 @@ class TestKeptPayment:
         world.sync(item_id)
         assert len(self.payments(bank)) == 1
 
+    def test_the_autopay_takes_the_day_the_bank_debited(self, world, user):
+        # BB, 12/2026: autopay 550 on the due day (05/12), the bank debited on 07/12
+        # when money came in; on 05/12 the app's balance went negative, the bank's never.
+        item_id, made, bank = self.scene(world, user, 550, "2026-10-17")
+        world.fake.add_tx(made["bank"][0], bank_tx(-550, "2026-10-20", "Pagto cartão crédito", category_id="05100000"))
+        world.sync(item_id)
+        world.sync(item_id)
+        [payment] = self.payments(bank)
+        assert (payment["id"], payment["date"], payment["amount"]) == (self.kept, "2026-10-20", 550.0)
+
+    def test_the_near_autopay_takes_the_banks_day_and_amount(self, world, user):
+        item_id, made, bank = self.scene(world, user, 405.33, "2026-10-17")
+        world.fake.add_tx(made["bank"][0], bank_tx(-399.9, "2026-10-20", "CardBankslip", category_id="05100000"))
+        world.sync(item_id)
+        [payment] = self.payments(bank)
+        assert (payment["id"], payment["date"], payment["amount"]) == (self.kept, "2026-10-20", 399.9)
+
     def test_two_bank_payments_on_the_day_the_closest_takes_it(self, world, user):
         item_id, made, bank = self.scene(world, user, 500, "2026-10-20")
         world.fake.add_tx(made["bank"][0], bank_tx(-200, "2026-10-20", "CardBankslip", category_id="05100000"))
