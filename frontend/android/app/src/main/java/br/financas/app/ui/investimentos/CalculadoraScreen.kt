@@ -76,6 +76,18 @@ fun CalculadoraScreen(viewModel: CalculadoraViewModel, onBack: () -> Unit, onTab
                     Field(stringResource(R.string.inv_calc_monthly)) {
                         AppTextField(form.monthly, { viewModel.change(form.copy(monthly = it)) }, placeholder = "0,00", keyboardType = KeyboardType.Decimal)
                     }
+                    val lastContribution = ok
+                        ?.takeIf { it.input.monthlyGrowthPercent != 0.0 && it.input.monthly > 0 && it.input.months > 12 }
+                        ?.lastContribution
+                    val growthHint = if (lastContribution != null) {
+                        stringResource(R.string.inv_calc_growth_last, money(lastContribution))
+                    } else {
+                        stringResource(R.string.inv_calc_growth_hint)
+                    }
+                    Field(stringResource(R.string.inv_calc_growth_label), hint = growthHint) {
+                        // Sem o teclado decimal: o reajuste pode ser negativo e ele nao tem o sinal.
+                        AppTextField(form.monthlyGrowth, { viewModel.change(form.copy(monthlyGrowth = it)) }, placeholder = "Ex.: 10")
+                    }
                     Field(stringResource(R.string.inv_calc_timing)) {
                         SelectField(
                             form.timing,
@@ -189,6 +201,7 @@ private fun GrowthPanel(result: CompoundInterest.Result, withReal: Boolean, view
 @Composable
 private fun YearsList(result: CompoundInterest.Result, withReal: Boolean) {
     val palette = LocalPalette.current
+    val withGrowth = result.input.monthlyGrowthPercent != 0.0 && result.input.monthly > 0
     Panel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelTitle(stringResource(R.string.inv_calc_years_title), stringResource(R.string.inv_calc_years_description))
@@ -203,6 +216,7 @@ private fun YearsList(result: CompoundInterest.Result, withReal: Boolean) {
                         }
                         Text(label, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(stringResource(R.string.inv_calc_year_line, money(row.interestInYear), money(row.invested)), color = palette.muted, fontSize = 12.sp)
+                        if (withGrowth) Text(stringResource(R.string.inv_calc_year_contribution, money(row.contribution)), color = palette.muted, fontSize = 12.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(money(row.balance), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)

@@ -1394,6 +1394,10 @@
     <string name="inv_calc_description">Juros sobre juros, só simulação: nada é gravado.</string>
     <string name="inv_calc_initial">Valor inicial</string>
     <string name="inv_calc_monthly">Aporte mensal</string>
+    <string name="inv_calc_growth_label" formatted="false">Reajuste anual do aporte (%)</string>
+    <string name="inv_calc_growth_hint">Opcional: quanto o aporte mensal sobe a cada ano.</string>
+    <string name="inv_calc_growth_last">No último ano, o aporte fica em %1$s por mês.</string>
+    <string name="inv_calc_year_contribution">Aporte de %1$s por mês</string>
     <string name="inv_calc_timing">Aporte feito no</string>
     <string name="inv_calc_timing_end">Fim de cada mês</string>
     <string name="inv_calc_timing_start">Início de cada mês</string>

@@ -68,6 +68,7 @@ class CalculadoraViewModel(application: Application) : AndroidViewModel(applicat
                 periodUnit = json.optString("periodUnit", base.periodUnit),
                 timing = json.optString("timing", base.timing),
                 inflation = json.optString("inflation", base.inflation),
+                monthlyGrowth = json.optString("monthlyGrowth", base.monthlyGrowth),
             )
         }
 
@@ -81,6 +82,7 @@ class CalculadoraViewModel(application: Application) : AndroidViewModel(applicat
                 .put("periodUnit", form.periodUnit)
                 .put("timing", form.timing)
                 .put("inflation", form.inflation)
+                .put("monthlyGrowth", form.monthlyGrowth)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json.toString()).apply()
         }
     }
