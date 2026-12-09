@@ -9,6 +9,8 @@
 // A taxa anual vira mensal pela taxa equivalente, (1+ia) = (1+im)^12 — a mesma
 // conversao de services/goals.py (monthly_rate) —, nunca pela proporcional ia/12.
 // A inflacao entra pela relacao de Fisher: (1+real) = (1+nominal)/(1+inflacao).
+// Reajuste anual do aporte: o aporte mensal sobe g% a cada 12 meses — no ano k
+// (1, 2, ...) cada aporte e PMT·(1+g)^(k−1). Com g = 0 vale a serie uniforme acima.
 
 import { parseMoneyInput } from './monthlyPlan.js'
 
@@ -24,6 +26,7 @@ export const DEFAULT_FORM = {
   periodUnit: 'year', // 'year' | 'month'
   timing: 'end', // 'end' | 'start'
   inflation: '',
+  monthlyGrowth: '', // reajuste anual do aporte, em %; vazio e 0
 }
 
 // '1.234,56' do teclado brasileiro ou '1234.56' do input number. Vazio e null.
@@ -68,6 +71,7 @@ export function readForm(form) {
   const rate = parseNumber(form.rate) ?? 0
   const period = parseNumber(form.period)
   const inflation = parseNumber(form.inflation)
+  const growth = parseNumber(form.monthlyGrowth) ?? 0
 
   if (initial < 0 || monthly < 0) return { error: 'Valor inicial e aporte não podem ser negativos.' }
   if (rate <= -100) return { error: 'A taxa precisa ser maior que −100%.' }
@@ -75,6 +79,8 @@ export function readForm(form) {
   if (inflation !== null && (inflation <= -100 || inflation > MAX_RATE_PERCENT)) {
     return { error: 'Inflação fora do intervalo aceito.' }
   }
+  if (growth <= -100) return { error: 'O reajuste do aporte precisa ser maior que −100%.' }
+  if (growth > MAX_RATE_PERCENT) return { error: `O reajuste do aporte pode ir até ${MAX_RATE_PERCENT}%.` }
   if (period === null || period <= 0) return { error: 'Informe o período.' }
   const months = form.periodUnit === 'month' ? period : period * 12
   if (!Number.isInteger(months)) {
@@ -92,37 +98,47 @@ export function readForm(form) {
     annualRatePercent,
     timing: form.timing === 'start' ? 'start' : 'end',
     inflationPercent: inflation,
+    monthlyGrowthPercent: growth,
   }
 }
 
+// O aporte do mes (1, 2, ...): o mensal reajustado uma vez a cada 12 meses.
+export function contributionInMonth(monthly, month, monthlyGrowthPercent = 0) {
+  if (!monthlyGrowthPercent) return monthly
+  return monthly * (1 + monthlyGrowthPercent / 100) ** Math.floor((month - 1) / 12)
+}
+
 // Mes a mes. Cada linha: saldo, total aportado e juros acumulados no fim do mes
-// (e em reais de hoje, quando ha inflacao). A linha 0 e o valor inicial.
-export function compoundSchedule({ initial, monthly, months, monthlyRatePercent, timing = 'end', inflationPercent = null }) {
+// (e em reais de hoje, quando ha inflacao), e o aporte feito no mes (contribution).
+// A linha 0 e o valor inicial.
+export function compoundSchedule({ initial, monthly, months, monthlyRatePercent, timing = 'end', inflationPercent = null, monthlyGrowthPercent = 0 }) {
   const rate = monthlyRatePercent / 100
   const deflator = inflationPercent === null || inflationPercent === undefined
     ? null
     : (1 + inflationPercent / 100) ** (1 / 12)
-  const rows = [{ month: 0, balance: initial, invested: initial, interest: 0, interestInMonth: 0, real: deflator ? initial : null }]
+  const rows = [{ month: 0, balance: initial, invested: initial, interest: 0, interestInMonth: 0, contribution: 0, real: deflator ? initial : null }]
   let balance = initial
   let invested = initial
   for (let month = 1; month <= months; month += 1) {
-    if (timing === 'start') { balance += monthly; invested += monthly }
+    const contribution = contributionInMonth(monthly, month, monthlyGrowthPercent)
+    if (timing === 'start') { balance += contribution; invested += contribution }
     const interestInMonth = balance * rate
     balance += interestInMonth
-    if (timing !== 'start') { balance += monthly; invested += monthly }
+    if (timing !== 'start') { balance += contribution; invested += contribution }
     rows.push({
       month,
       balance,
       invested,
       interest: balance - invested,
       interestInMonth,
+      contribution,
       real: deflator ? balance / deflator ** month : null,
     })
   }
   return rows
 }
 
-// Forma fechada do valor futuro, para conferir a serie.
+// Forma fechada do valor futuro (aporte constante, sem reajuste), para conferir a serie.
 export function futureValue({ initial, monthly, months, monthlyRatePercent, timing = 'end' }) {
   const rate = monthlyRatePercent / 100
   const growth = (1 + rate) ** months
@@ -130,7 +146,8 @@ export function futureValue({ initial, monthly, months, monthlyRatePercent, timi
   return initial * growth + monthly * annuity * (timing === 'start' ? 1 + rate : 1)
 }
 
-// Um resumo por ano (o ultimo pode ser parcial): saldo no fim, aportes e juros do ano.
+// Um resumo por ano (o ultimo pode ser parcial): saldo no fim, aportes e juros do ano,
+// e o aporte mensal daquele ano (contribution).
 export function yearlyRows(schedule) {
   const years = []
   const last = schedule.length - 1
@@ -145,6 +162,7 @@ export function yearlyRows(schedule) {
       interest: to.interest,
       investedInYear: to.invested - from.invested,
       interestInYear: to.interest - from.interest,
+      contribution: to.contribution,
       real: to.real,
     })
   }
@@ -165,6 +183,8 @@ export function calculate(form) {
     invested: final.invested,
     interest: final.interest,
     real: final.real,
+    // O aporte mensal do ultimo mes, ja com os reajustes.
+    lastContribution: final.contribution,
     // Quanto o saldo final renderia no mes seguinte, a mesma taxa.
     monthlyIncomeAtEnd: final.balance * (input.monthlyRatePercent / 100),
     realAnnualRatePercent: input.inflationPercent === null ? null : realAnnualRate(input.annualRatePercent, input.inflationPercent),

@@ -5,6 +5,7 @@ import {
   annualFromMonthly,
   calculate,
   compoundSchedule,
+  contributionInMonth,
   durationText,
   futureValue,
   monthlyFromAnnual,
@@ -88,6 +89,34 @@ test('inflation deflates to today\'s money', () => {
   assert.equal(compoundSchedule({ initial: 1, monthly: 0, months: 1, monthlyRatePercent: 1 })[1].real, null)
 })
 
+test('contributions grow once every 12 months', () => {
+  assert.equal(contributionInMonth(100, 1, 10), 100)
+  assert.equal(contributionInMonth(100, 12, 10), 100)
+  close(contributionInMonth(100, 13, 10), 110, 10)
+  close(contributionInMonth(100, 25, 10), 121, 10)
+  assert.equal(contributionInMonth(100, 25, 0), 100)
+
+  // Taxa zero: 12 × 100 + 12 × 110.
+  const flat = compoundSchedule({ initial: 0, monthly: 100, months: 24, monthlyRatePercent: 0, monthlyGrowthPercent: 10 })
+  close(flat.at(-1).balance, 2520, 8)
+  close(flat.at(-1).invested, 2520, 8)
+  close(flat[13].contribution, 110, 10)
+
+  // Com juros: o ano 2 e o ano 1 como valor inicial e o aporte reajustado.
+  for (const timing of ['end', 'start']) {
+    const rate = monthlyFromAnnual(12)
+    const grown = compoundSchedule({ initial: 1000, monthly: 500, months: 24, monthlyRatePercent: rate, timing, monthlyGrowthPercent: 20 })
+    const year1 = futureValue({ initial: 1000, monthly: 500, months: 12, monthlyRatePercent: rate, timing })
+    close(grown[12].balance, year1, 6)
+    close(grown[24].balance, futureValue({ initial: year1, monthly: 600, months: 12, monthlyRatePercent: rate, timing }), 6)
+  }
+
+  const years = yearlyRows(compoundSchedule({ initial: 0, monthly: 100, months: 30, monthlyRatePercent: 1, monthlyGrowthPercent: 30 }))
+  close(years[1].investedInYear, 1560, 8)
+  close(years[2].contribution, 169, 8)
+  close(years[2].investedInYear, 6 * 169, 8)
+})
+
 test('yearly rows, the last one partial', () => {
   const schedule = compoundSchedule({ initial: 0, monthly: 100, months: 30, monthlyRatePercent: 1 })
   const years = yearlyRows(schedule)
@@ -112,6 +141,10 @@ test('the form: units, defaults and errors', () => {
   assert.match(readForm({ ...DEFAULT_FORM, period: '101' }).error, /100 anos/)
   assert.match(readForm({ ...DEFAULT_FORM, rate: '-100' }).error, /−100%/)
   assert.match(readForm({ ...DEFAULT_FORM, monthly: '-1' }).error, /negativos/)
+  assert.equal(readForm({ ...DEFAULT_FORM, monthlyGrowth: '' }).monthlyGrowthPercent, 0)
+  assert.equal(readForm({ ...DEFAULT_FORM, monthlyGrowth: '10,5' }).monthlyGrowthPercent, 10.5)
+  assert.match(readForm({ ...DEFAULT_FORM, monthlyGrowth: '-100' }).error, /reajuste/)
+  assert.match(readForm({ ...DEFAULT_FORM, monthlyGrowth: '1001' }).error, /reajuste/)
 })
 
 test('calculate: totals, income at the end and the real rate', () => {
@@ -124,6 +157,11 @@ test('calculate: totals, income at the end and the real rate', () => {
   close(result.realAnnualRatePercent, (1.01 ** 12 / 1.04 - 1) * 100, 8)
   assert.equal(calculate({ ...DEFAULT_FORM, inflation: '' }).realAnnualRatePercent, null)
   assert.ok(calculate({ ...DEFAULT_FORM, period: '0' }).error)
+
+  const grown = calculate({ ...DEFAULT_FORM, initial: '0', monthly: '100', rate: '0', period: '3', monthlyGrowth: '10' })
+  close(grown.invested, 1200 + 1320 + 1452, 8)
+  close(grown.lastContribution, 121, 8)
+  assert.equal(calculate(DEFAULT_FORM).lastContribution, 500)
 })
 
 test('period labels', () => {

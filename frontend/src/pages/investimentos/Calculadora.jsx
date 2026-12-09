@@ -76,7 +76,7 @@ function GrowthChart({ schedule, withReal }) {
   )
 }
 
-function YearsTable({ years, withReal }) {
+function YearsTable({ years, withReal, withGrowth }) {
   const yearLabel = (row) => (row.months === 12 ? `Ano ${row.year}` : `Ano ${row.year} (${row.months} ${row.months === 1 ? 'mês' : 'meses'})`)
   return (
     <>
@@ -88,6 +88,7 @@ function YearsTable({ years, withReal }) {
               <p className="text-xs text-zinc-500 tabular">
                 Juros no ano {formatCurrency(row.interestInYear)} · investido {formatCurrency(row.invested)}
               </p>
+              {withGrowth ? <p className="text-xs text-zinc-500 tabular">Aporte de {formatCurrency(row.contribution)} por mês</p> : null}
             </div>
             <div className="shrink-0 text-right">
               <p className="text-sm font-semibold tabular text-zinc-950">{formatCurrency(row.balance)}</p>
@@ -101,6 +102,7 @@ function YearsTable({ years, withReal }) {
           <thead>
             <tr>
               <th>Ano</th>
+              {withGrowth ? <th className="text-right">Aporte mensal</th> : null}
               <th className="text-right">Aportes no ano</th>
               <th className="text-right">Juros no ano</th>
               <th className="text-right">Total investido</th>
@@ -113,6 +115,7 @@ function YearsTable({ years, withReal }) {
             {years.map((row) => (
               <tr key={row.year}>
                 <td className="font-semibold text-zinc-900">{yearLabel(row)}</td>
+                {withGrowth ? <td className="num tabular">{formatCurrency(row.contribution)}</td> : null}
                 <td className="num tabular">{formatCurrency(row.investedInYear)}</td>
                 <td className="num tabular">{formatCurrency(row.interestInYear)}</td>
                 <td className="num tabular">{formatCurrency(row.invested)}</td>
@@ -139,6 +142,10 @@ export default function Calculadora() {
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
   const ok = !result.error
   const withReal = ok && result.input.inflationPercent !== null
+  const withGrowth = ok && result.input.monthlyGrowthPercent !== 0 && result.input.monthly > 0
+  const growthHint = withGrowth && result.input.months > 12
+    ? `No último ano, o aporte fica em ${formatCurrency(result.lastContribution)} por mês.`
+    : 'Opcional: quanto o aporte mensal sobe a cada ano.'
 
   const rateHint = ok
     ? form.rateUnit === 'month'
@@ -160,7 +167,7 @@ export default function Calculadora() {
     <div className="space-y-6">
       <PageHeader
         title="Calculadora de juros compostos"
-        description="Simule quanto um valor inicial e aportes mensais viram com juros sobre juros. É só uma conta: nada é gravado e a carteira não muda."
+        description="Simule quanto um valor inicial e aportes mensais — reajustados a cada ano, se quiser — viram com juros sobre juros. É só uma conta: nada é gravado e a carteira não muda."
         actions={(
           <Button variant="secondary" icon={RotateCcw} onClick={() => setForm(DEFAULT_FORM)}>
             Limpar
@@ -175,6 +182,10 @@ export default function Calculadora() {
           </Field>
           <Field label="Aporte mensal">
             <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={form.monthly} onChange={set('monthly')} className="app-input" />
+          </Field>
+          <Field label="Reajuste anual do aporte (%)" hint={growthHint}>
+            {/* Sem inputMode decimal: o reajuste pode ser negativo e o teclado decimal nao tem o sinal. */}
+            <input type="number" step="0.01" placeholder="Ex.: 10" value={form.monthlyGrowth} onChange={set('monthlyGrowth')} className="app-input" />
           </Field>
           <Field label="Aporte feito no">
             <select value={form.timing} onChange={set('timing')} className="app-select">
@@ -229,7 +240,7 @@ export default function Calculadora() {
 
           <Panel className="overflow-clip">
             <PanelHeader title="Ano a ano" description="Saldo no fim de cada ano, com os aportes e os juros do ano." />
-            <YearsTable years={result.years} withReal={withReal} />
+            <YearsTable years={result.years} withReal={withReal} withGrowth={withGrowth} />
           </Panel>
         </>
       ) : null}

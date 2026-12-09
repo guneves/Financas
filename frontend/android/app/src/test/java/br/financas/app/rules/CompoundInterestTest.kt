@@ -11,6 +11,7 @@ import br.financas.app.rules.CompoundInterest.Result
 import br.financas.app.rules.CompoundInterest.annualFromMonthly
 import br.financas.app.rules.CompoundInterest.calculate
 import br.financas.app.rules.CompoundInterest.compoundSchedule
+import br.financas.app.rules.CompoundInterest.contributionInMonth
 import br.financas.app.rules.CompoundInterest.durationText
 import br.financas.app.rules.CompoundInterest.futureValue
 import br.financas.app.rules.CompoundInterest.monthlyFromAnnual
@@ -124,6 +125,36 @@ class CompoundInterestTest {
         assertNull(compoundSchedule(1.0, 0.0, 1, 1.0)[1].real)
     }
 
+    // node: 'contributions grow once every 12 months'
+    @Test
+    fun contributionsGrowOnceEveryTwelveMonths() {
+        assertEquals(100.0, contributionInMonth(100.0, 1, 10.0), 0.0)
+        assertEquals(100.0, contributionInMonth(100.0, 12, 10.0), 0.0)
+        close(contributionInMonth(100.0, 13, 10.0), 110.0, 10)
+        close(contributionInMonth(100.0, 25, 10.0), 121.0, 10)
+        assertEquals(100.0, contributionInMonth(100.0, 25, 0.0), 0.0)
+
+        // Taxa zero: 12 × 100 + 12 × 110.
+        val flat = compoundSchedule(0.0, 100.0, 24, 0.0, monthlyGrowthPercent = 10.0)
+        close(flat.last().balance, 2520.0, 8)
+        close(flat.last().invested, 2520.0, 8)
+        close(flat[13].contribution, 110.0, 10)
+
+        // Com juros: o ano 2 e o ano 1 como valor inicial e o aporte reajustado.
+        for (timing in listOf("end", "start")) {
+            val rate = monthlyFromAnnual(12.0)
+            val grown = compoundSchedule(1000.0, 500.0, 24, rate, timing, monthlyGrowthPercent = 20.0)
+            val year1 = futureValue(1000.0, 500.0, 12, rate, timing)
+            close(grown[12].balance, year1, 6)
+            close(grown[24].balance, futureValue(year1, 600.0, 12, rate, timing), 6)
+        }
+
+        val years = yearlyRows(compoundSchedule(0.0, 100.0, 30, 1.0, monthlyGrowthPercent = 30.0))
+        close(years[1].investedInYear, 1560.0, 8)
+        close(years[2].contribution, 169.0, 8)
+        close(years[2].investedInYear, 6 * 169.0, 8)
+    }
+
     // node: 'yearly rows, the last one partial'
     @Test
     fun yearlyRowsTheLastOnePartial() {
@@ -152,6 +183,10 @@ class CompoundInterestTest {
         assertTrue(error(readForm(DEFAULT_FORM.copy(period = "101"))).contains("100 anos"))
         assertTrue(error(readForm(DEFAULT_FORM.copy(rate = "-100"))).contains("−100%"))
         assertTrue(error(readForm(DEFAULT_FORM.copy(monthly = "-1"))).contains("negativos"))
+        assertEquals(0.0, ok(readForm(DEFAULT_FORM.copy(monthlyGrowth = ""))).monthlyGrowthPercent, 0.0)
+        assertEquals(10.5, ok(readForm(DEFAULT_FORM.copy(monthlyGrowth = "10,5"))).monthlyGrowthPercent, 0.0)
+        assertTrue(error(readForm(DEFAULT_FORM.copy(monthlyGrowth = "-100"))).contains("reajuste"))
+        assertTrue(error(readForm(DEFAULT_FORM.copy(monthlyGrowth = "1001"))).contains("reajuste"))
     }
 
     // node: 'calculate: totals, income at the end and the real rate'
@@ -167,6 +202,11 @@ class CompoundInterestTest {
         close(r.realAnnualRatePercent, (1.01.pow(12) / 1.04 - 1) * 100, 8)
         assertNull(result(DEFAULT_FORM.copy(inflation = "")).realAnnualRatePercent)
         assertTrue(calculate(DEFAULT_FORM.copy(period = "0")) is FormError)
+
+        val grown = result(DEFAULT_FORM.copy(initial = "0", monthly = "100", rate = "0", period = "3", monthlyGrowth = "10"))
+        close(grown.invested, 1200.0 + 1320 + 1452, 8)
+        close(grown.lastContribution, 121.0, 8)
+        assertEquals(500.0, result(DEFAULT_FORM).lastContribution, 0.0)
     }
 
     // node: 'period labels'

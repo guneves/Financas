@@ -19,12 +19,17 @@ import kotlin.math.pow
  *
  * A taxa anual vira mensal pela taxa equivalente, (1+ia) = (1+im)^12 — a mesma de
  * services/goals.py —, nunca pela proporcional ia/12. A inflacao entra por Fisher.
+ * Reajuste anual do aporte: o aporte mensal sobe g% a cada 12 meses — no ano k (1, 2, ...) cada
+ * aporte e PMT·(1+g)^(k−1). Com g = 0 vale a serie uniforme acima.
  */
 object CompoundInterest {
     const val MAX_MONTHS = 1200 // 100 anos
     const val MAX_RATE_PERCENT = 1000
 
-    /** O formulario como texto, como o dono digita. Unidades: "year" | "month"; timing "end" | "start". */
+    /**
+     * O formulario como texto, como o dono digita. Unidades: "year" | "month"; timing "end" | "start";
+     * [monthlyGrowth] o reajuste anual do aporte, em % (vazio e 0).
+     */
     data class Form(
         val initial: String = "1000",
         val monthly: String = "500",
@@ -34,6 +39,7 @@ object CompoundInterest {
         val periodUnit: String = "year",
         val timing: String = "end",
         val inflation: String = "",
+        val monthlyGrowth: String = "",
     )
 
     val DEFAULT_FORM = Form()
@@ -47,6 +53,7 @@ object CompoundInterest {
         val annualRatePercent: Double,
         val timing: String,
         val inflationPercent: Double?,
+        val monthlyGrowthPercent: Double = 0.0,
     )
 
     /** [readForm]: os numeros, ou o erro. */
@@ -60,7 +67,10 @@ object CompoundInterest {
     /** O formulario recusado, com o texto para a tela (o `{ error }` da web). */
     data class FormError(val message: String) : Reading, Calculation
 
-    /** Uma linha da serie, no fim do mes (a 0 e o valor inicial); [real] em reais de hoje. */
+    /**
+     * Uma linha da serie, no fim do mes (a 0 e o valor inicial); [real] em reais de hoje,
+     * [contribution] o aporte feito no mes.
+     */
     data class Row(
         val month: Int,
         val balance: Double,
@@ -68,6 +78,7 @@ object CompoundInterest {
         val interest: Double,
         val interestInMonth: Double,
         val real: Double?,
+        val contribution: Double = 0.0,
     )
 
     data class YearRow(
@@ -79,6 +90,8 @@ object CompoundInterest {
         val investedInYear: Double,
         val interestInYear: Double,
         val real: Double?,
+        /** O aporte mensal daquele ano. */
+        val contribution: Double = 0.0,
     )
 
     data class Result(
@@ -89,6 +102,8 @@ object CompoundInterest {
         val invested: Double,
         val interest: Double,
         val real: Double?,
+        /** O aporte mensal do ultimo mes, ja com os reajustes. */
+        val lastContribution: Double,
         val monthlyIncomeAtEnd: Double,
         val realAnnualRatePercent: Double?,
     ) : Calculation
@@ -130,6 +145,7 @@ object CompoundInterest {
         val rate = parseNumber(form.rate) ?: 0.0
         val period = parseNumber(form.period)
         val inflation = parseNumber(form.inflation)
+        val growth = parseNumber(form.monthlyGrowth) ?: 0.0
 
         if (initial < 0 || monthly < 0) return FormError("Valor inicial e aporte não podem ser negativos.")
         if (rate <= -100) return FormError("A taxa precisa ser maior que −100%.")
@@ -137,6 +153,8 @@ object CompoundInterest {
         if (inflation != null && (inflation <= -100 || inflation > MAX_RATE_PERCENT)) {
             return FormError("Inflação fora do intervalo aceito.")
         }
+        if (growth <= -100) return FormError("O reajuste do aporte precisa ser maior que −100%.")
+        if (growth > MAX_RATE_PERCENT) return FormError("O reajuste do aporte pode ir até $MAX_RATE_PERCENT%.")
         if (period == null || period <= 0) return FormError("Informe o período.")
         val months = if (form.periodUnit == "month") period else period * 12
         // Number.isInteger do JS: Infinity nao e inteiro.
@@ -160,8 +178,15 @@ object CompoundInterest {
                 annualRatePercent = if (form.rateUnit == "month") annualFromMonthly(rate) else rate,
                 timing = if (form.timing == "start") "start" else "end",
                 inflationPercent = inflation,
+                monthlyGrowthPercent = growth,
             ),
         )
+    }
+
+    /** O aporte do mes (1, 2, ...): o mensal reajustado uma vez a cada 12 meses. */
+    fun contributionInMonth(monthly: Double, month: Int, monthlyGrowthPercent: Double = 0.0): Double {
+        if (monthlyGrowthPercent == 0.0) return monthly
+        return monthly * (1 + monthlyGrowthPercent / 100).pow((month - 1) / 12)
     }
 
     /** Mes a mes: saldo, total aportado e juros acumulados no fim do mes. A linha 0 e o valor inicial. */
@@ -172,6 +197,7 @@ object CompoundInterest {
         monthlyRatePercent: Double,
         timing: String = "end",
         inflationPercent: Double? = null,
+        monthlyGrowthPercent: Double = 0.0,
     ): List<Row> {
         val rate = monthlyRatePercent / 100
         val deflator = inflationPercent?.let { (1 + it / 100).pow(1.0 / 12) }
@@ -179,15 +205,16 @@ object CompoundInterest {
         var balance = initial
         var invested = initial
         for (month in 1..months) {
+            val contribution = contributionInMonth(monthly, month, monthlyGrowthPercent)
             if (timing == "start") {
-                balance += monthly
-                invested += monthly
+                balance += contribution
+                invested += contribution
             }
             val interestInMonth = balance * rate
             balance += interestInMonth
             if (timing != "start") {
-                balance += monthly
-                invested += monthly
+                balance += contribution
+                invested += contribution
             }
             rows.add(
                 Row(
@@ -197,6 +224,7 @@ object CompoundInterest {
                     interest = balance - invested,
                     interestInMonth = interestInMonth,
                     real = deflator?.let { balance / it.pow(month) },
+                    contribution = contribution,
                 ),
             )
         }
@@ -204,9 +232,12 @@ object CompoundInterest {
     }
 
     fun compoundSchedule(input: Input): List<Row> =
-        compoundSchedule(input.initial, input.monthly, input.months, input.monthlyRatePercent, input.timing, input.inflationPercent)
+        compoundSchedule(
+            input.initial, input.monthly, input.months, input.monthlyRatePercent, input.timing, input.inflationPercent,
+            input.monthlyGrowthPercent,
+        )
 
-    /** A forma fechada do valor futuro, para conferir a serie. */
+    /** A forma fechada do valor futuro (aporte constante, sem reajuste), para conferir a serie. */
     fun futureValue(initial: Double, monthly: Double, months: Int, monthlyRatePercent: Double, timing: String = "end"): Double {
         val rate = monthlyRatePercent / 100
         val growth = (1 + rate).pow(months)
@@ -214,7 +245,7 @@ object CompoundInterest {
         return initial * growth + monthly * annuity * (if (timing == "start") 1 + rate else 1.0)
     }
 
-    /** Um resumo por ano (o ultimo pode ser parcial): saldo no fim, aportes e juros do ano. */
+    /** Um resumo por ano (o ultimo pode ser parcial): saldo no fim, aportes e juros do ano, e o aporte mensal do ano. */
     fun yearlyRows(schedule: List<Row>): List<YearRow> {
         val years = mutableListOf<YearRow>()
         val last = schedule.size - 1
@@ -232,6 +263,7 @@ object CompoundInterest {
                     investedInYear = to.invested - from.invested,
                     interestInYear = to.interest - from.interest,
                     real = to.real,
+                    contribution = to.contribution,
                 ),
             )
             end += 12
@@ -255,6 +287,7 @@ object CompoundInterest {
             invested = final.invested,
             interest = final.interest,
             real = final.real,
+            lastContribution = final.contribution,
             // Quanto o saldo final renderia no mes seguinte, a mesma taxa.
             monthlyIncomeAtEnd = final.balance * (input.monthlyRatePercent / 100),
             realAnnualRatePercent = input.inflationPercent?.let { realAnnualRate(input.annualRatePercent, it) },
