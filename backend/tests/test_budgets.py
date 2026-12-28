@@ -750,3 +750,20 @@ def test_a_month_without_the_leading_zero_is_stored_padded(client, auth):
     )
     assert response.status_code == 201, response.get_data(as_text=True)
     assert response.get_json()["month"] == "2026-09"
+
+
+def test_the_income_of_a_subcategory_is_not_spent_in_the_parent(client, auth):
+    """O realizado do pai e a soma das linhas que ele abre (`/lines`): so despesa."""
+    parent = categories_of(client, auth)["Moradia"]
+    child = client.post(
+        "/api/categories", json={"name": "Reembolso", "kind": "INCOME", "parent_id": parent["id"]}, headers=auth,
+    ).get_json()
+    budget = create_budget(client, auth, parent["id"], "2026-09", 1000).get_json()
+    add_expense(client, auth, 300, "2026-09-10", "Moradia", parent["id"])
+    response = client.post("/api/transactions", headers=auth, json={
+        "amount": 100, "date": "2026-09-11", "type": "INCOME", "category_id": child["id"],
+    })
+    assert response.status_code == 201, response.get_data(as_text=True)
+    assert item_for(get_month(client, auth, "2026-09"), "Moradia")["spent"] == 300
+    body = client.get(f"/api/budgets/{budget['id']}/lines", headers=auth).get_json()
+    assert body["spent"] == sum(line["amount"] for line in body["lines"]) == 300
