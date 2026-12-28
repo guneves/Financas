@@ -722,7 +722,16 @@ def get_daily_history(tickers, start_date):
         for ticker in missing:
             prices = dict(history["prices"].get(ticker) or {})
             splits = list(history["splits"].get(ticker) or [])
-            _daily_history_cache[ticker] = {"from": fetch_from, "prices": prices, "splits": splits, "updated_at": now}
+            updated_at = now
+            current = _daily_history_cache.get(ticker)
+            if not prices and current and current["prices"]:
+                # Yahoo down: keep the good history, already stale so that the
+                # next request serves it and tries again in the background.
+                prices, splits = current["prices"], current["splits"]
+                updated_at = now - HISTORY_CACHE_TTL_SECONDS - 1
+            _daily_history_cache[ticker] = {
+                "from": fetch_from, "prices": prices, "splits": splits, "updated_at": updated_at,
+            }
             result["prices"][ticker] = {day: price for day, price in prices.items() if day >= start_date}
             result["splits"][ticker] = [event for event in splits if event[0] >= start_date]
     persist_daily_history()

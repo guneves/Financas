@@ -149,7 +149,8 @@ def monthly_apuration(sales):
             },
         }
         month_tax = common_tax + reit_tax + pending_darf
-        if month_tax >= DARF_MINIMUM:
+        # In cents: 9.999999999999998 from the float products is a due R$ 10,00.
+        if rounded_money(month_tax) >= DARF_MINIMUM:
             entry["darf"] = rounded_money(month_tax)
             entry["darf_carried"] = 0.0
             pending_darf = 0.0
