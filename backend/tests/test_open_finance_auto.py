@@ -720,3 +720,49 @@ class TestBankNames:
         [item] = world.pending()
         [source] = item["sources"]
         assert (source["connector_name"], source["bank_name"]) == ("MeuPluggy", "BTG Pactual")
+
+
+class TestInvoicePaymentNewId:
+    """The pending invoice payment that posts under another id is the same one,
+    never a second debit (bug hunt 2026-12-28)."""
+
+    def _paid(self, world):
+        item_id, _p, made = connected(world, card=True)
+        auto_on(world)
+        bank, card = made["bank"], made["card"]
+        world.fake.add_tx(card[0], card_tx(300, "2026-09-28", "LOJA GRANDE"),
+                          card_tx(-300, "2026-10-10", "PAGAMENTO RECEBIDO", category_id="05100000"))
+        payment = bank_tx(-300, "2026-10-10", "PAGAMENTO FATURA", category_id="05100000", tx_id="pay-1", status="PENDING")
+        world.fake.add_tx(bank[0], payment, bank_tx(-1, "2026-10-10", "OUTRA"))
+        world.sync(item_id)
+        return item_id, bank, card, payment
+
+    def _payments(self, world, bank):
+        return [row for row in world.transactions(bank[2]) if row["source_type"] == "CC_INVOICE_PAYMENT"]
+
+    @pytest.mark.parametrize("gap", [False, True])
+    def test_it_is_one_payment_on_the_banks_day(self, world, gap):
+        item_id, bank, card, payment = self._paid(world)
+        [before] = self._payments(world, bank)
+        world.fake.drop_tx(bank[0], "pay-1")
+        if gap:  # um pull no meio sem nenhuma das duas
+            world.sync(item_id)
+        posted = {**payment, "id": "pay-2", "status": "POSTED", "date": "2026-10-11T03:00:00.000Z"}
+        world.fake.add_tx(bank[0], posted)
+        world.sync(item_id)
+        world.sync(item_id)
+        [after] = self._payments(world, bank)
+        assert (after["id"], after["amount"], after["date"]) == (before["id"], 300.0, "2026-10-11")
+        assert [row["status"] for row in world.card_rows(card[2])] == ["PAID"]
+        # The payment still belongs to the transaction: a corrected amount follows.
+        posted["amount"] = -310
+        world.sync(item_id)
+        assert [row["amount"] for row in self._payments(world, bank)] == [310.0]
+
+    def test_a_purchase_of_the_same_amount_is_another_movement(self, world):
+        item_id, bank, _card, _payment = self._paid(world)
+        world.fake.drop_tx(bank[0], "pay-1")
+        world.fake.add_tx(bank[0], bank_tx(-300, "2026-10-11", "LOJA NOVA", tx_id="compra"))
+        world.sync(item_id)
+        assert len(self._payments(world, bank)) == 1
+        assert sorted(row["amount"] for row in world.transactions(bank[2])) == [1.0, 300.0, 300.0]

@@ -1561,18 +1561,22 @@ def _broker_line(row):
     return row["role"] == "MATCHED" and str(row.get("target_id") or "").startswith(broker_statement.ID_PREFIX)
 
 
+SUCCESSION_ONLY_ROLES = ("COVERED", "INVOICE_PAYMENT")
+
+
 def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
     """As transacoes vivas desta conta na janela do pull que a Pluggy nao
     devolveu (sem gravar nada): SOURCE e UNMAPPED, MATCHED e PAIRED (que antes
     ficavam vivas para sempre, a raiz do defeito A) e a linha do caixa da
-    corretora. As duas pontas COVERED de uma portabilidade entram so para a
-    sucessao (`vanish_rows()` as deixa). Fora: o resto do COVERED e INVOICE_PAYMENT
-    (`_kept_payment()` ja liga o pagamento que voltou com outra id)."""
+    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` as
+    deixa): o pagamento de fatura, que liquida com outra id e virava um segundo
+    pagamento, e as duas pontas COVERED de uma portabilidade. Fora: o resto do
+    COVERED."""
     rows = conn.execute(
         """
         SELECT * FROM open_finance_transactions
         WHERE user_id = ? AND of_account_id = ? AND date BETWEEN ? AND ?
-          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED', 'COVERED')
+          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED', 'COVERED', 'INVOICE_PAYMENT')
         ORDER BY date, created_at, id
         """,
         (current_user_id, account["id"], date_from, date_to),
@@ -1591,10 +1595,15 @@ def _portability_side(row):
     return is_portability_out(row) if row["direction"] == "OUT" else not is_auto_invest_row(row)
 
 
-def _covered_successor(old, tx):
-    """What may continue a COVERED portability side under a new id: another
-    portability debit, or the same credit by its text. Any other movement of the
-    same amount is a real one, never swallowed."""
+def _may_continue(old, tx):
+    """What may continue a row that is only here for the succession: an invoice
+    payment, another one; a COVERED portability side, another portability debit or
+    the same credit by its text. Any other movement of the same amount is a real
+    one, never swallowed. The other roles follow the usual rule."""
+    if old["role"] == "INVOICE_PAYMENT":
+        return tx["movement"] == "INVOICE_PAYMENT"
+    if old["role"] != "COVERED":
+        return True
     if old["direction"] == "OUT":
         return is_portability_out(tx)
     return plain_text(old["description"] or "") == plain_text(tx["description"] or "")
@@ -1607,7 +1616,7 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
     count = 0
     for row in rows:
         fresh = _by_id(conn, current_user_id, row["id"])
-        if fresh is None or fresh["role"] in ("REMOVED", "COVERED"):
+        if fresh is None or fresh["role"] in ("REMOVED", *SUCCESSION_ONLY_ROLES):
             continue
         row = row_to_dict(fresh)
         if _broker_line(row):
@@ -1688,7 +1697,7 @@ def successor_for(conn, current_user_id, account, tx, missing, pulled=None):
         row for row in missing
         if row["of_account_id"] == account["id"] and row["direction"] == tx["direction"]
         and not _broker_line(row)
-        and (row["role"] != "COVERED" or _covered_successor(row, tx))
+        and _may_continue(row, tx)
         and _same_amount(row["amount_cents"], tx["amount_cents"], rounds_up)
         and (
             (
@@ -1757,7 +1766,7 @@ def _near_successor(conn, current_user_id, account, tx, missing, pulled):
     e a nova a unica deste pull para ela (um de cada lado)."""
     found = [
         row for row in missing
-        if row["of_account_id"] == account["id"] and row["role"] != "COVERED" and not _broker_line(row)
+        if row["of_account_id"] == account["id"] and row["role"] not in SUCCESSION_ONLY_ROLES and not _broker_line(row)
         and _near_twin(row, tx)
     ]
     if len(found) != 1:
@@ -2057,6 +2066,12 @@ def hand_over(conn, current_user_id, old, tx, account, seen_at=None):
             (tx["pluggy_transaction_id"], target_id, current_user_id, *PLUGGY_OWNED_SOURCE_TYPES,
              old["pluggy_transaction_id"]),
         )
+        if old["role"] == "INVOICE_PAYMENT":
+            # O pagamento de fatura leva a id no fim do source_id, e o dia do banco.
+            conn.execute(
+                "UPDATE transactions SET source_id = replace(source_id, ?, ?), date = ? WHERE id = ? AND user_id = ?",
+                (old["pluggy_transaction_id"], tx["pluggy_transaction_id"], tx["date"], target_id, current_user_id),
+            )
         conn.execute(
             "UPDATE transactions SET client_id = ? WHERE id = ? AND user_id = ? AND client_id = ?",
             (tx["dedup_key"], target_id, current_user_id, old["dedup_key"]),
