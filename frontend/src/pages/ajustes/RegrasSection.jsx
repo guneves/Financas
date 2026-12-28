@@ -16,6 +16,7 @@ import {
 } from '../../components/ui'
 import { toast } from '../../lib/toast'
 import { formatCurrency, formatDateBR, formatSignedCurrency } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { usePrivateFormatter } from '../../lib/privacy'
 import { confirmAction } from '../../lib/confirm'
 import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
@@ -66,15 +67,6 @@ function amountConditionLabel(rule, money) {
   return ''
 }
 
-// "1.234,56" ou "1234.56" -> numero; vazio -> null (sem condicao).
-function parseAmountInput(value) {
-  const text = String(value ?? '').trim()
-  if (!text) return null
-  const normalized = text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : text
-  const number = Number(normalized)
-  return Number.isFinite(number) ? number : NaN
-}
-
 const NO_ITEMS = []
 
 // Regras de categorizacao da importacao de extrato (Fase 4). Sozinhas elas so
@@ -121,8 +113,8 @@ export default function RegrasSection() {
     event.preventDefault()
     setSaving(true)
     setError('')
-    const amountMin = parseAmountInput(form.amount_min)
-    const amountMax = parseAmountInput(form.amount_max)
+    const amountMin = parseMoneyInput(form.amount_min)
+    const amountMax = parseMoneyInput(form.amount_max)
     if (Number.isNaN(amountMin) || Number.isNaN(amountMax)) {
       setError('Informe os valores da faixa como número (ex: 80,00).')
       setSaving(false)

@@ -22,6 +22,7 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { parseTreasuryUnits } from '../../lib/treasury'
 import { formatCurrency, formatSignedCurrency } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import {
   FIXED_INCOME_METADATA_KEYS,
@@ -203,7 +204,7 @@ export default function Operacoes() {
       delete metadata.redemption_date
       metadata.other_costs = otherCosts
       // Liquidacao (049): vazio volta para a conta do app (D+2 na B3, valor da operacao).
-      const settlementAmount = editModal.settlement_amount === '' ? null : parseNumberInput(editModal.settlement_amount)
+      const settlementAmount = parseMoneyInput(editModal.settlement_amount)
       if (settlementAmount !== null && (!Number.isFinite(settlementAmount) || settlementAmount <= 0)) {
         throw new Error('Informe um valor liquidado válido.')
       }

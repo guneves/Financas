@@ -21,6 +21,7 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { quoteFailureCount, quoteFailureGroups } from '../../lib/quoteUpdate'
 import { formatCurrency, formatDateBR, formatPercent, formatQuantity, formatSignedCurrency, getLocalDateString } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { MASKED_CURRENCY, MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
 import PortfolioOverview from './PortfolioOverview'
@@ -556,7 +557,8 @@ function RedeemSheet({ asset, onClose, onSave }) {
 
   const submit = async (event) => {
     event.preventDefault()
-    const amount = parseNumberInput(form.amount)
+    // Em reais: "1.500" e mil e quinhentos (parseMoneyInput).
+    const amount = parseMoneyInput(form.amount)
     if (!Number.isFinite(amount) || amount <= 0 || amount > asset.current_value) {
       setError(`Informe um valor entre R$ 0,01 e ${money(asset.current_value)}.`)
       return
