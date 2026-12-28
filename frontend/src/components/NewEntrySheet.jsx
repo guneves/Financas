@@ -192,7 +192,10 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
   // aberto para correcao e regravado na fila com o mesmo client_id.
   const submitEntry = async (kind, payload, label) => {
     if (editingItem) {
-      await updateItem(editingItem.client_id, { kind, payload })
+      const updated = await updateItem(editingItem.client_id, { kind, payload })
+      if (!updated) {
+        throw new Error('Este lançamento já foi enviado ao servidor com os valores antigos. Corrija-o no Extrato ou em Cartões.')
+      }
       flush().catch(() => {})
       await finish(`${label} pendente atualizada.`, { tone: 'info' })
       return
@@ -220,6 +223,12 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
       return
     }
 
+    // Uma compra no debito da fila reabre como Despesa: continua do cartao dela
+    // (card_id, 049) enquanto for uma despesa na mesma conta.
+    const accountId = transForm.account_id || defaultAccountId || undefined
+    const pending = editingItem?.payload
+    const cardId = transForm.type === 'EXPENSE' && pending?.card_id && pending.account_id === accountId ? pending.card_id : undefined
+
     setSaving(true)
     setError('')
     try {
@@ -232,7 +241,8 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         category: categoryNameOf(categoryOptions, transForm.category_id),
         description: transForm.description,
         type: transForm.type,
-        account_id: transForm.account_id || defaultAccountId || undefined,
+        account_id: accountId,
+        card_id: cardId,
       }, `${transForm.type === 'INCOME' ? 'Receita' : 'Despesa'} de ${money(amount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível criar o lançamento.')

@@ -505,7 +505,15 @@ export default function WaitingItems() {
       andApprove ? 'Gravado com a correção.' : 'Correção salva. O item continua esperando você.'
     )
     setSaving('')
-    if (result) setEditing(null)
+    if (result) {
+      setEditing(null)
+      return
+    }
+    // 409: a lista ja veio com a versao nova; o sheet reabre com ela (ou fecha,
+    // se o item ja foi decidido). Com a antiga, salvar de novo cairia sempre
+    // no mesmo aviso.
+    const fresh = queryClient.getQueryData(['aprovar', 'pending'])?.items.find((entry) => entry.id === item.id)
+    setEditing((current) => (current?.id === item.id ? fresh || null : current))
   }
 
   if (!inboxQuery.isPending && !items.length && !error) return null

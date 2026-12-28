@@ -74,12 +74,18 @@ export function queryErrorMessage(query, fallback) {
 }
 
 // Joga o erro de uma query no AlertMessage da tela (o mesmo estado que os
-// handlers de gravacao usam), uma vez por erro novo.
-export function useReportQueryError(query, report, fallback) {
+// handlers de gravacao usam), uma vez por erro novo. Quando a leitura volta a
+// dar certo o aviso sai sozinho, se ainda for ele o que esta na tela. Varias
+// queries na mesma tela: o primeiro erro da lista.
+export function useReportQueryError(queries, report, fallback) {
+  const error = [].concat(queries).find((query) => query.error)?.error
   useEffect(() => {
-    if (query.error) report(query.error.message || fallback)
+    if (!error) return undefined
+    const message = error.message || fallback
+    report(message)
+    return () => report((current) => (current === message ? '' : current))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.error])
+  }, [error])
 }
 
 // Cache antigo das telas, de antes do TanStack Query: dados financeiros no

@@ -75,7 +75,7 @@ export default function FixedIncomeFields({
         <input
           type="number"
           min="0"
-          step="0.01"
+          step="any"
           inputMode="decimal"
           value={value.rate}
           onChange={(event) => update({ rate: event.target.value })}

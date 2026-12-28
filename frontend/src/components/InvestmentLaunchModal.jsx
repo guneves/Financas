@@ -139,12 +139,21 @@ export default function InvestmentLaunchModal({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  // O ativo pedido por quem abriu na venda (linha de Posição ou `prefill`).
+  const findRequestedSaleAsset = () => {
+    const launch = launchFormFromPrefill(prefill)
+    if (!launch) return assets.find((asset) => String(asset.id) === String(initialAssetId))
+    return launch.mode === 'SELL'
+      ? assets.find((asset) => normalizeAssetName(asset.ticker || asset.name) === normalizeAssetName(launch.ticker))
+      : null
+  }
+
+  // So ao abrir: a carteira que chega com o formulario aberto (busca do "+
+  // Novo", cotacao em segundo plano) nao pode apagar o que ja foi digitado.
   useEffect(() => {
     const launch = open ? launchFormFromPrefill(prefill) : null
     if (launch) {
-      const saleAsset = launch.mode === 'SELL'
-        ? assets.find((asset) => normalizeAssetName(asset.ticker || asset.name) === normalizeAssetName(launch.ticker))
-        : null
+      const saleAsset = findRequestedSaleAsset()
       setMode(launch.mode)
       setForm({
         ...initialForm(),
@@ -164,7 +173,7 @@ export default function InvestmentLaunchModal({
       setError('')
     } else if (open) {
       const nextMode = initialMode === 'SELL' ? 'SELL' : 'BUY'
-      const selectedAsset = assets.find((asset) => String(asset.id) === String(initialAssetId))
+      const selectedAsset = findRequestedSaleAsset()
       setMode(nextMode)
       setForm({
         ...initialForm(),
@@ -175,7 +184,20 @@ export default function InvestmentLaunchModal({
       })
       setError('')
     }
-  }, [open, initialMode, initialAssetId, assets, prefill])
+  }, [open, initialMode, initialAssetId, prefill])
+
+  // A carteira chegou depois do formulario: falta so ligar o ativo da venda.
+  useEffect(() => {
+    const saleAsset = open && mode === 'SELL' ? findRequestedSaleAsset() : null
+    if (!saleAsset) return
+    setForm((current) => (current.asset_id ? current : {
+      ...current,
+      asset_id: String(saleAsset.id),
+      asset_class: assetTypeOf(saleAsset),
+      ticker_or_name: saleAsset.ticker || saleAsset.name || '',
+      price: current.price || saleUnitPrice(saleAsset),
+    }))
+  }, [assets])
 
   const saleAssets = useMemo(() => {
     return assets
@@ -541,7 +563,7 @@ export default function InvestmentLaunchModal({
             <input
               type="number"
               min="0"
-              step="0.01"
+              step="any"
               inputMode="decimal"
               value={form.price}
               onChange={(event) => updateForm('price', event.target.value)}
