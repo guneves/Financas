@@ -148,6 +148,32 @@ class TestDailyHistoryCache:
         prices_module.get_daily_history(["PETR4"], start)
         assert len(calls) == 2
 
+    @pytest.mark.parametrize("start_days", [30, 5000])
+    def test_a_failed_download_in_the_request_keeps_the_old_history(
+        self, prices_module, history_cache, monkeypatch, start_days,
+    ):
+        """Cache vencido de vez, ou uma janela antes dele: Yahoo fora nao zera o grafico."""
+        monkeypatch.setattr(prices_module, "download_daily_history", lambda tickers, start: fake_daily(tickers, start, []))
+        recent = (date.today() - timedelta(days=30)).isoformat()
+        first = prices_module.get_daily_history(["PETR4"], recent)
+        if start_days == 30:
+            prices_module._daily_history_cache["PETR4"]["updated_at"] -= prices_module.HISTORY_CACHE_STALE_MAX_SECONDS + 1
+
+        calls = []
+
+        def down(tickers, start_date):
+            calls.append(threading.current_thread() is threading.main_thread())
+            return {"prices": {t: {} for t in tickers}, "splits": {t: [] for t in tickers}}
+
+        monkeypatch.setattr(prices_module, "download_daily_history", down)
+        start = (date.today() - timedelta(days=start_days)).isoformat()
+        for _ in range(2):
+            served = prices_module.get_daily_history(["PETR4"], start)["prices"]["PETR4"]
+            assert {day: price for day, price in served.items() if day >= recent} == first["prices"]["PETR4"]
+        prices_module.wait_history_refreshes(timeout=5)
+        # So o primeiro pedido espera o Yahoo; o seguinte tenta em segundo plano.
+        assert calls == [True, False]
+
     def test_the_caller_cannot_change_the_cache(self, prices_module, history_cache, monkeypatch):
         monkeypatch.setattr(prices_module, "download_daily_history", lambda tickers, start: fake_daily(tickers, start, []))
         start = (date.today() - timedelta(days=30)).isoformat()
