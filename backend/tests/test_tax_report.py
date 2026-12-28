@@ -121,6 +121,26 @@ def test_small_darf_rolls_to_the_next_month(client, auth):
     assert month(body, "2025-03")["darf"] == 10
 
 
+def test_a_darf_of_exactly_10_reais_is_due(client, auth):
+    """0,836 + 9,164 em float da 9,999...: o relatorio dizia "acumula R$ 10,00"."""
+    trade(client, auth, "HGLG11", 2, 100.0, "2025-01-10", asset_class="REIT")
+    trade(client, auth, "HGLG11", -1, 102.09, "2025-02-10", asset_class="REIT")
+    trade(client, auth, "HGLG11", -1, 147.91, "2025-03-10", asset_class="REIT")
+    march = month(report(client, auth), "2025-03")
+    assert (march["darf"], march["darf_carried"]) == (10, 0)
+
+
+@pytest.mark.parametrize("ticker, asset_class, quantity, text", [
+    ("PETR4", "STOCKS", 1234567, "1.234.567 de PETR4"),
+    ("BTC", "OTHER", 0.12345678, "0,12345678 de BTC"),
+])
+def test_bens_e_direitos_writes_the_whole_quantity(client, auth, ticker, asset_class, quantity, text):
+    """`:g` escrevia "1.23457e+06" e cortava o Bitcoin em 6 algarismos."""
+    trade(client, auth, ticker, quantity, 10.0, "2025-01-10", asset_class=asset_class)
+    [item] = report(client, auth)["bens_e_direitos"]
+    assert item["description"].startswith(f"{text}.")
+
+
 def test_bens_e_direitos_uses_the_average_cost_at_year_end(client, auth):
     trade(client, auth, "PETR4", 100, 10.0, "2024-06-10")
     trade(client, auth, "PETR4", 100, 20.0, "2025-03-10")
