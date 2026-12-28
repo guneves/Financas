@@ -229,3 +229,58 @@ class TestTheRateFallback:
         [row] = world.transactions(mine)
         assert row["amount"] == 55.0
         assert decisions(world) == []
+
+
+class TestTheBankChangesADollarAmount:
+    """The entry was recorded in reais by the PTAX: a later amount of the bank,
+    still in dollars, takes the same road, never 12.00 USD as R$ 12.00 (bug hunt
+    2026-12-28)."""
+
+    def _recorded(self, world, ptax):
+        item_id, _p, made = connected(world)
+        auto_on(world)
+        ptax.add("2026-10-20")
+        tx = bank_tx(-10.0, "2026-10-20", "COMPRA EXTERIOR LOJA", status="PENDING")
+        tx["currencyCode"] = "USD"
+        world.fake.add_tx(made["bank"][0], tx)
+        world.sync(item_id)
+        [row] = world.transactions(made["bank"][2])
+        assert row["amount"] == 55.0
+        return item_id, made["bank"][0], made["bank"][2], tx, row
+
+    def test_under_the_same_id(self, world, ptax):
+        item_id, _pluggy, mine, tx, _row = self._recorded(world, ptax)
+        tx["amount"] = -12.0
+        world.sync(item_id)
+        assert [row["amount"] for row in world.transactions(mine)] == [66.0]
+
+    def test_under_a_new_id(self, world, ptax):
+        item_id, pluggy_account, mine, tx, _row = self._recorded(world, ptax)
+        world.fake.drop_tx(pluggy_account, tx["id"])
+        world.fake.add_tx(pluggy_account, {**tx, "id": "novo-id", "amount": -11.0, "status": "POSTED"})
+        world.sync(item_id)
+        assert [row["amount"] for row in world.transactions(mine)] == [60.5]
+
+    def test_when_the_conflict_resolves_itself_and_is_undone(self, world, user, ptax):
+        item_id, _pluggy, mine, tx, row = self._recorded(world, ptax)
+        body = {key: row[key] for key in ("account_id", "amount", "date", "type", "category")}
+        world.call("patch", f"/api/transactions/{row['id']}", json={**body, "description": "minha compra"})
+        tx["amount"] = -12.0
+        world.sync(item_id)
+        db = importlib.import_module("db")
+        with db.get_db() as conn:
+            conn.execute(
+                "UPDATE open_finance_transactions SET conflict_at = '2026-10-01T10:00:00Z' WHERE user_id = ?", (user["id"],),
+            )
+        world.sync(item_id)
+        assert [entry["amount"] for entry in world.transactions(mine)] == [66.0]
+        [decision] = decisions(world, "conflict_changed")
+        assert (decision["detail"]["before_cents"], decision["detail"]["after_cents"]) == (5500, 6600)
+        world.call("post", f"/api/review/auto/{decision['id']}/undo")
+        world.sync(item_id)
+        assert [entry["amount"] for entry in world.transactions(mine)] == [55.0]
+        with db.get_db() as conn:
+            [flag] = conn.execute(
+                "SELECT conflict, conflict_amount_cents FROM open_finance_transactions WHERE user_id = ?", (user["id"],),
+            ).fetchall()
+        assert tuple(flag) == ("changed", 1200)

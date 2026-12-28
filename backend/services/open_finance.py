@@ -124,6 +124,8 @@ def connect_token(current_user_id, of_item_id=None):
     _require_configured()
     pluggy_item_id = None
     if of_item_id:
+        if not isinstance(of_item_id, str):
+            raise ValidationError("Identificador da conexao invalido.")
         with get_db() as conn:
             row = fetch_item(conn, current_user_id, of_item_id)
         if not row:

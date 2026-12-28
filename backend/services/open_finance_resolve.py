@@ -21,6 +21,8 @@ CLOSED_ROLES = ("COVERED", "REMOVED", "INVOICE_PAYMENT")
 
 
 def _bank_row(conn, current_user_id, row_id):
+    if not isinstance(row_id, str):
+        raise ValidationError("Movimento invalido.")
     row = conn.execute(
         "SELECT * FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row_id, current_user_id),
     ).fetchone()
@@ -89,7 +91,7 @@ def record_bank_row(conn, current_user_id, row_id):
 
 def confirm_app_row(conn, current_user_id, table, target_id, undo=False):
     """Marca (ou desmarca, com `undo`) um lancamento so no app como acontecido."""
-    if table not in TABLES:
+    if table not in TABLES or not isinstance(target_id, str):
         raise ValidationError("Lancamento invalido.")
     if undo:
         conn.execute(

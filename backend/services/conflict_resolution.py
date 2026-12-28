@@ -24,7 +24,7 @@ from datetime import timedelta
 
 import money
 from db import row_to_dict, utc_timestamp
-from services import auto_decisions, inbox, open_finance_orphans
+from services import auto_decisions, inbox, open_finance_inbox, open_finance_orphans
 from services.recorded_snapshot import refresh_snapshots, snapshot_amount_cents
 
 CHANGED_WAIT_DAYS = 7
@@ -120,7 +120,11 @@ def resolve_changed(conn, current_user_id, of_item_id, today):
         if born is None or int(born) != current:
             continue  # sem snapshot (o digitado ligado) ou valor que o dono digitou
         bank = int(row["conflict_amount_cents"])
-        amount = money.from_cents(bank)
+        # Uma linha em dolar: o lancamento em reais recebe o valor pela PTAX do dia.
+        cents = open_finance_inbox.entry_cents(conn, current_user_id, row, {**row, "amount_cents": bank})
+        if cents is None:
+            continue
+        amount = money.from_cents(cents)
         if table == "transactions":
             conn.execute("UPDATE transactions SET amount = ? WHERE id = ? AND user_id = ?",
                          (amount, target_id, current_user_id))
@@ -143,7 +147,7 @@ def resolve_changed(conn, current_user_id, of_item_id, today):
             refresh_snapshots(conn, current_user_id, row["item_id"], table, target_id)
         auto_decisions.record(
             conn, current_user_id, auto_decisions.CONFLICT_CHANGED, table, target_id,
-            {"before_cents": current, "after_cents": bank, "item_id": row.get("item_id"),
+            {"before_cents": current, "after_cents": cents, "bank_cents": bank, "item_id": row.get("item_id"),
              "of_transaction_id": row["id"], "date": row["date"]},
         )
         resolved += 1
@@ -253,7 +257,8 @@ def undo_changed(conn, current_user_id, decision):
                    updated_at = ?
             WHERE id = ? AND user_id = ?
             """,
-            (detail["after_cents"], utc_timestamp(), utc_timestamp(), detail["of_transaction_id"], current_user_id),
+            (detail.get("bank_cents", detail["after_cents"]), utc_timestamp(), utc_timestamp(),
+             detail["of_transaction_id"], current_user_id),
         )
 
 
