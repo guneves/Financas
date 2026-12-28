@@ -112,6 +112,7 @@ export default function CartoesSection() {
   }
 
   const openEdit = (card) => {
+    setError('')
     setEditing(card)
     // Um cartao so debito guarda 1 nas datas (041): o formulario abre vazio.
     const credit = hasCredit(card)
@@ -122,6 +123,11 @@ export default function CartoesSection() {
       closing_day: credit ? String(card.closing_day) : '',
       debit_account_id: card.debit_account_id || '',
     })
+  }
+
+  const closeEdit = () => {
+    setEditing(null)
+    setError('')
   }
 
   const handleSaveEdit = async (event) => {
@@ -176,7 +182,7 @@ export default function CartoesSection() {
       />
 
       <div className="space-y-4 p-5">
-        <AlertMessage message={error} onDismiss={() => setError('')} />
+        <AlertMessage message={editing ? '' : error} onDismiss={() => setError('')} />
 
         {loading ? (
           <p className="py-6 text-center text-sm text-zinc-600">Carregando...</p>
@@ -282,12 +288,14 @@ export default function CartoesSection() {
 
       <Sheet
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={closeEdit}
+        error={error}
+        onDismissError={() => setError('')}
         title={editing ? `Editar "${editing.name}"` : ''}
         description="Vencimento e fechamento valem para as próximas compras e para quando cada fatura fecha. As parcelas já lançadas ficam na fatura em que estão. Tirar o crédito desliga o débito automático; com fatura em aberto, não dá."
         footer={(
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" size="lg" onClick={() => setEditing(null)}>Cancelar</Button>
+            <Button type="button" variant="secondary" size="lg" onClick={closeEdit}>Cancelar</Button>
             <Button type="submit" form="card-edit-form" size="lg" loading={saving}>Salvar</Button>
           </div>
         )}

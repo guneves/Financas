@@ -153,12 +153,18 @@ export default function ContasSection() {
   }
 
   const openEdit = (account) => {
+    setError('')
     setEditing(account)
     setEditForm({
       name: account.name,
       institution: account.institution || '',
       initial_balance: moneyInputValue(account.initial_balance ?? 0),
     })
+  }
+
+  const closeEdit = () => {
+    setEditing(null)
+    setError('')
   }
 
   const handleSaveEdit = async (event) => {
@@ -216,7 +222,7 @@ export default function ContasSection() {
       />
 
       <div className="space-y-4 p-5">
-        <AlertMessage message={error} onDismiss={() => setError('')} />
+        <AlertMessage message={editing ? '' : error} onDismiss={() => setError('')} />
 
         {loading ? (
           <p className="py-6 text-center text-sm text-zinc-600">Carregando...</p>
@@ -316,12 +322,14 @@ export default function ContasSection() {
 
       <Sheet
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={closeEdit}
+        error={error}
+        onDismissError={() => setError('')}
         title={editing ? `Editar "${editing.name}"` : ''}
         description="Mudar o saldo inicial recalcula o saldo da conta; nenhum lançamento muda."
         footer={(
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" size="lg" onClick={() => setEditing(null)}>Cancelar</Button>
+            <Button type="button" variant="secondary" size="lg" onClick={closeEdit}>Cancelar</Button>
             <Button type="submit" form="account-edit-form" size="lg" loading={saving}>Salvar</Button>
           </div>
         )}

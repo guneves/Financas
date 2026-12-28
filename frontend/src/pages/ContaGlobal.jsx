@@ -81,6 +81,11 @@ export default function ContaGlobal() {
   const loadError = queryErrorMessage(accountsQuery, 'Não foi possível carregar as contas.')
     || queryErrorMessage(statementQuery, 'Não foi possível carregar o extrato da conta global.')
 
+  const closePix = () => {
+    setPixOpen(false)
+    setError('')
+  }
+
   const savePix = async (event) => {
     event.preventDefault()
     const amount = parseMoneyInput(pix.amount)
@@ -135,7 +140,7 @@ export default function ContaGlobal() {
 
       <AlertMessage
         tone="danger"
-        message={error || loadError}
+        message={(pixOpen ? '' : error) || loadError}
         onDismiss={() => setError('')}
         onRetry={!error && ((accountsQuery.isError && !accountsQuery.data) || (statementQuery.isError && !statementQuery.data)) ? () => {
           if (accountsQuery.isError) accountsQuery.refetch()
@@ -174,7 +179,7 @@ export default function ContaGlobal() {
               title="Extrato"
               description={`Em ${currency}. Um Pix de uma conta em reais é uma transferência: não é despesa nem receita.`}
               actions={(
-                <Button type="button" size="sm" icon={Plus} onClick={() => setPixOpen(true)}>Pix para cá</Button>
+                <Button type="button" size="sm" icon={Plus} onClick={() => { setError(''); setPixOpen(true) }}>Pix para cá</Button>
               )}
             />
             {statementQuery.isPending ? (
@@ -218,12 +223,14 @@ export default function ContaGlobal() {
 
       <Sheet
         open={pixOpen}
-        onClose={() => setPixOpen(false)}
+        onClose={closePix}
+        error={error}
+        onDismissError={() => setError('')}
         title={`Pix para ${account?.name || GLOBAL_ACCOUNT_LABEL}`}
         description={`Uma transferência só: o que saiu em reais e o que entrou em ${currency}.`}
         footer={(
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" size="lg" onClick={() => setPixOpen(false)}>Cancelar</Button>
+            <Button type="button" variant="secondary" size="lg" onClick={closePix}>Cancelar</Button>
             <Button type="submit" form="global-pix-form" size="lg" loading={savingKey === 'pix'}>Salvar</Button>
           </div>
         )}
