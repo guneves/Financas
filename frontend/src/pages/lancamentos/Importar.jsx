@@ -124,8 +124,7 @@ export default function Importar() {
 
   const accountsQuery = useQuery({ queryKey: ['contas', 'ativas'], queryFn: () => accountsApi.list() })
   const categoriesQuery = useQuery({ queryKey: ['categorias', 'ativas'], queryFn: () => categoriesApi.list() })
-  useReportQueryError(accountsQuery, setError, 'Não foi possível carregar contas e categorias.')
-  useReportQueryError(categoriesQuery, setError, 'Não foi possível carregar contas e categorias.')
+  useReportQueryError([accountsQuery, categoriesQuery], setError, 'Não foi possível carregar contas e categorias.')
   const accounts = accountsQuery.data || NO_ITEMS
   const categories = categoriesQuery.data || NO_ITEMS
   const loading = accountsQuery.isPending || categoriesQuery.isPending

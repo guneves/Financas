@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Area,
@@ -33,7 +33,7 @@ import { invoiceMonthKey, invoicesAllClosed, undismissedItems } from '../lib/att
 import { AttentionCards } from '../components/Attention'
 import { useOutbox } from '../lib/outbox'
 import { ACCOUNT_KINDS, PENDING } from '../lib/outboxRules'
-import { invalidateServerData, queryErrorMessage } from '../lib/queries'
+import { invalidateServerData, useReportQueryError } from '../lib/queries'
 import {
   BUDGET_STATUS_LABELS,
   BUDGET_STATUS_TONES,
@@ -121,13 +121,7 @@ export default function Dashboard() {
   )
   const budget = budgetQuery.data || null
 
-  useEffect(() => {
-    const failed = homeQuery.error ? homeQuery : panelsQuery.error ? panelsQuery : null
-    if (failed) {
-      console.warn('Erro ao buscar movimentações:', failed.error)
-      setDataError(queryErrorMessage(failed, 'Não foi possível carregar movimentações e faturas.'))
-    }
-  }, [homeQuery.error, panelsQuery.error])
+  useReportQueryError([homeQuery, panelsQuery], setDataError, 'Não foi possível carregar movimentações e faturas.')
 
   const fetchAllData = () => invalidateServerData()
 

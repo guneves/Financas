@@ -99,8 +99,7 @@ export default function Orcamento() {
     queryKey: ['categorias', 'todas'],
     queryFn: () => categoriesApi.list({ include_archived: 1 }),
   })
-  useReportQueryError(planQuery, setError, 'Não foi possível carregar o plano do mês.')
-  useReportQueryError(categoriesQuery, setError, 'Não foi possível carregar as categorias.')
+  useReportQueryError([planQuery, categoriesQuery], setError, 'Não foi possível carregar o plano do mês.')
   // Uma resposta sem `invest` e de antes de 038 (veio do cache salvo no
   // aparelho): o painel quebraria nela, entao espera a que esta chegando.
   const data = planQuery.data?.invest ? planQuery.data : undefined
