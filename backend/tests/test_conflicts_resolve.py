@@ -138,3 +138,31 @@ class TestVanished:
         assert (back["amount"], back["category"]) == (45.9, "Lazer")
         bank.sync()
         assert len(bank.rows()) == 2
+
+
+class TestTheBankAgreesAgain:
+    """The flag leaves with its reason (bug hunt 2026-12-28)."""
+
+    def test_a_row_that_is_listed_again_is_not_vanished(self, world, user):
+        bank, tx, row = TestVanished()._vanished(world, user, -46.9)
+        assert of_row(user["id"], tx["id"])["conflict"] == "vanished"
+        world.fake.add_tx(bank.pluggy_account, tx)
+        bank.sync()
+        assert of_row(user["id"], tx["id"])["conflict"] is None
+        assert not (bank.overview()["check"] or {}).get("conflicts")
+        # The entry is its own again: a second purchase of the same amount is another one.
+        world.fake.add_tx(bank.pluggy_account, bank_tx(-45.9, "2026-10-21", "PADARIA"))
+        bank.sync()
+        assert sorted(entry["amount"] for entry in bank.rows()) == [1.0, 45.9, 45.9]
+        assert row["id"] in [entry["id"] for entry in bank.rows()]
+        assert_identity(user["id"])
+
+    def test_an_amount_that_went_back_is_never_written(self, world, user):
+        bank, tx, _row = TestChanged()._conflict(world, user)
+        tx["amount"] = -45.9
+        bank.sync()
+        assert of_row(user["id"], tx["id"])["conflict"] is None
+        age_conflict(user["id"], tx["id"], "2026-10-20T10:00:00Z")
+        bank.sync()
+        assert bank.rows()[0]["amount"] == 45.9
+        assert decisions(world) == []

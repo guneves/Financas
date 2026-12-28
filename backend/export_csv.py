@@ -255,6 +255,11 @@ def table_values(columns, items, context=None):
     return [[column.value(item, context) for column in columns] for item in items or []]
 
 
+# O Excel executa um texto que comeca assim como formula, e a descricao de um
+# lancamento vem de fora (quem manda um Pix escreve a mensagem).
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
 def format_cell(value, kind):
     if value is None:
         return ""
@@ -269,7 +274,10 @@ def format_cell(value, kind):
         # Ate 6 casas, sem zeros a direita: 100 cotas saem "100", nao "100,000000".
         text = f"{number:.6f}".rstrip("0").rstrip(".")
         return text.replace(".", ",")
-    return str(value)
+    text = str(value)
+    if kind == "text" and text.startswith(FORMULA_STARTS):
+        return "'" + text
+    return text
 
 
 def build_csv(header, rows):

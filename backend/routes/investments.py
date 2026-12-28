@@ -913,6 +913,28 @@ def delete_investments_by_ticker(current_user_id, ticker):
     )
 
 
+def manual_quote_targets(conn, current_user_id, asset_id, asset_class):
+    """The operations a manual quote goes to; [None] is the asset itself.
+
+    "Outros" without a market source has one quote per operation (the POST
+    writes it), and it wins over the asset's: quoting only the asset would
+    change nothing on screen."""
+    if asset_class != "OTHER":
+        return [None]
+    rows = conn.execute(
+        """
+        SELECT id, movement_type, metadata FROM investment_transactions
+        WHERE user_id = ? AND asset_id = ?
+        """,
+        (current_user_id, asset_id),
+    ).fetchall()
+    return [
+        row["id"] for row in rows
+        # Without a sale price, the quote of the sale is its price: it stays.
+        if row["movement_type"] != "SELL" or (parse_metadata_value(row["metadata"]) or {}).get("sale_price")
+    ] or [None]
+
+
 @bp.route("/api/investments/price-by-asset/<asset_id>", methods=["PATCH"])
 @token_required
 def update_price_by_asset(current_user_id, asset_id):
@@ -937,14 +959,16 @@ def update_price_by_asset(current_user_id, asset_id):
         if asset["asset_class"] != asset_class:
             return validation_error("Classe do ativo nao confere com o ativo informado.", 409)
 
-        record_price_quote(
-            conn,
-            current_user_id,
-            asset_id,
-            current_price,
-            asset_class=asset_class,
-            source="manual",
-        )
+        for transaction_id in manual_quote_targets(conn, current_user_id, asset_id, asset_class):
+            record_price_quote(
+                conn,
+                current_user_id,
+                asset_id,
+                current_price,
+                asset_class=asset_class,
+                transaction_id=transaction_id,
+                source="manual",
+            )
     return jsonify({"updated": 1}), 200
 
 

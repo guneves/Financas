@@ -42,6 +42,9 @@ data class BankForm(
     val description: String = "",
     val type: String = EntryType.EXPENSE,
     val accountId: String = "",
+    /** O cartao de uma compra no debito da fila (049) e a conta em que ela estava. */
+    val debitCardId: String = "",
+    val debitAccountId: String = "",
 )
 
 data class TransferForm(
@@ -135,6 +138,10 @@ object NewEntryForms {
             "type" to type,
             "account_id" to form.accountId.ifEmpty { defaultAccountId }.ifEmpty { null },
         )
+        // A compra no debito corrigida continua do cartao dela enquanto for uma despesa na mesma conta.
+        if (form.debitCardId.isNotEmpty() && type == EntryType.EXPENSE && payload["account_id"] == form.debitAccountId) {
+            payload["card_id"] = form.debitCardId
+        }
         val word = if (type == EntryType.INCOME) "Receita" else "Despesa"
         return Submission.Ready(type, payload, "$word de ${formatCurrency(amount)}", BANK_FALLBACK)
     }
@@ -260,6 +267,8 @@ object NewEntryForms {
                         description = text(payload, "description"),
                         type = type,
                         accountId = text(payload, "account_id"),
+                        debitCardId = text(payload, "card_id"),
+                        debitAccountId = text(payload, "account_id"),
                     ),
                     categoryName = if (categoryId.isEmpty()) categoryName else "",
                 )

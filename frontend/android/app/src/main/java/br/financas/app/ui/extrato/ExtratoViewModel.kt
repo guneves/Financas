@@ -130,17 +130,14 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
     var filtersOpen by mutableStateOf(false)
         private set
 
+    private val pages = StatementPages()
+
     /** As linhas do servidor ja carregadas (todas as paginas); null antes da primeira. */
-    var rows by mutableStateOf<List<TransactionDto>?>(null)
-        private set
-    var totals by mutableStateOf(StatementTotalsDto())
-        private set
-    var dayTotals by mutableStateOf<Map<String, BigDecimal>>(emptyMap())
-        private set
-    var count by mutableStateOf(0)
-        private set
-    private var nextCursor: String? = null
-    val hasMore: Boolean get() = nextCursor != null
+    val rows: List<TransactionDto>? get() = pages.rows
+    val totals: StatementTotalsDto get() = pages.totals
+    val dayTotals: Map<String, BigDecimal> get() = pages.dayTotals
+    val count: Int get() = pages.count
+    val hasMore: Boolean get() = pages.hasMore
     var loadingMore by mutableStateOf(false)
         private set
     /** A busca com estes filtros ainda nao voltou ("Filtrando…"). */
@@ -235,9 +232,6 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
 
     private var listJob: Job? = null
     private var cardJob: Job? = null
-
-    // Sobe a cada leitura nova da primeira pagina: uma pagina seguinte pedida antes dela e descartada.
-    private var listGeneration = 0
     private var cleared = false
     private var proceedsSynced = false
 
@@ -315,7 +309,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
 
     private fun readList() {
         listJob?.cancel()
-        listGeneration += 1
+        pages.reading()
         val params = ExtratoRules.filterParams(filters)
         filtering = true
         readCards(params)
@@ -324,12 +318,12 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
             if (rows != null) delay(DEBOUNCE_MS)
             repo.firstPage(params).collect { load ->
                 when (load) {
-                    is Load.Cached -> if (rows == null || filtering) {
-                        applyPage(load.value.items, load.value, replace = true)
+                    is Load.Cached -> {
+                        pages.cached(params, load.value)
                         cachedAt = load.storedAt
                     }
                     is Load.Fresh -> {
-                        applyPage(load.value.items, load.value, replace = true)
+                        pages.first(params, load.value)
                         cachedAt = null
                         offline = false
                         loadError = ""
@@ -338,37 +332,22 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
                     }
                     is Load.Failed -> {
                         filtering = false
-                        listFailed(load.error, hadCopy = load.cached != null)
+                        listFailed(params, load.error, hadCopy = load.cached != null)
                     }
                 }
             }
         }
     }
 
-    private fun applyPage(items: List<TransactionDto>, page: br.financas.app.data.TransactionPageDto, replace: Boolean) {
-        rows = if (replace) {
-            items
-        } else {
-            // Nunca a mesma linha duas vezes (a lista usa o id como chave).
-            val seen = rows.orEmpty().map { it.id }.toHashSet()
-            rows.orEmpty() + items.filter { it.id !in seen }
-        }
-        nextCursor = page.nextCursor
-        count = page.count
-        if (replace) {
-            totals = page.totals
-            dayTotals = page.dayTotals
-        } else {
-            dayTotals = dayTotals + page.dayTotals
-        }
-    }
-
-    private fun listFailed(error: ApiException, hadCopy: Boolean) {
-        if (rows == null) rows = emptyList()
+    private fun listFailed(params: Map<String, String>, error: ApiException, hadCopy: Boolean) {
+        if (rows == null) pages.missing(params)
         when (error) {
             is ApiException.Network, is ApiException.BadResponse -> {
                 offline = true
-                if (!hadCopy) loadError = app.getString(R.string.lanc_offline_no_copy)
+                if (!hadCopy) {
+                    pages.missing(params)
+                    loadError = app.getString(R.string.lanc_offline_no_copy)
+                }
             }
             is ApiException.Unauthorized -> loadError = error.serverMessage ?: app.getString(R.string.data_session_expired)
             is ApiException.Http -> if (error.status in 300..399) {
@@ -383,15 +362,12 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
 
     /** "Carregar mais" (e o fim da rolagem): a pagina seguinte, so com rede. */
     fun loadMore() {
-        val cursor = nextCursor ?: return
+        val next = pages.next() ?: return
         if (loadingMore) return
         loadingMore = true
-        val params = ExtratoRules.filterParams(filters)
-        val generation = listGeneration
         viewModelScope.launch {
             try {
-                val page = repo.nextPage(params, cursor)
-                if (generation == listGeneration) applyPage(page.items, page, replace = false)
+                pages.append(next, repo.nextPage(next.params, next.cursor))
             } catch (error: ApiException) {
                 actionError = app.getString(R.string.extrato_more_failed)
             } finally {
@@ -761,7 +737,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
             val error = writeErrorOf(app, result, R.string.extrato_edit_failed)
             if (error == null) {
                 // A linha muda na hora; a leitura nova confirma.
-                rows = rows?.map { if (it.id == row.id) ExtratoRules.editedRow(it, form, amount) else it }
+                pages.change { list -> list.map { if (it.id == row.id) ExtratoRules.editedRow(it, form, amount) else it } }
                 editing = null
                 editForm = null
                 changed(null)
@@ -780,7 +756,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
             confirmLabel = app.getString(R.string.extrato_delete_confirm),
         ) {
             // A linha sai na hora; recusado, a leitura de novo a traz de volta.
-            rows = rows?.filter { it.id != row.id }
+            pages.change { list -> list.filter { it.id != row.id } }
             editing = null
             editForm = null
             actionError = ""
@@ -791,6 +767,7 @@ class ExtratoViewModel(application: Application) : AndroidViewModel(application)
                     // Com o undo_id do servidor, o toast leva "Desfazer" (UndoLogic).
                     changedWith(UndoLogic.deletedNotice(result, app.getString(R.string.extrato_deleted), app.getString(R.string.extrato_restored)))
                 } else {
+                    pages.distrust()
                     if (!cleared) refreshAll()
                     failed(error)
                 }

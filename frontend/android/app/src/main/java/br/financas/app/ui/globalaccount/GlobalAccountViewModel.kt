@@ -64,6 +64,7 @@ class GlobalAccountViewModel(application: Application) : AndroidViewModel(applic
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
     private var readJob: Job? = null
+    private var moreJob: Job? = null
     private var cleared = false
 
     override fun onCleared() {
@@ -88,6 +89,8 @@ class GlobalAccountViewModel(application: Application) : AndroidViewModel(applic
         readJob = viewModelScope.launch {
             accounts.collect(app, graph.accounts.accounts(), R.string.global_load_failed)
             val current = account ?: return@launch
+            // Uma pagina seguinte ainda no ar era da lista de antes: sem as do meio, ela nao entra.
+            moreJob?.cancel()
             more = emptyList()
             nextCursor = null
             page.collect(app, graph.lancamentos.firstPage(filters(current.id)), R.string.global_load_failed)
@@ -103,7 +106,7 @@ class GlobalAccountViewModel(application: Application) : AndroidViewModel(applic
         val cursor = nextCursor ?: return
         if (loadingMore) return
         loadingMore = true
-        viewModelScope.launch {
+        moreJob = viewModelScope.launch {
             try {
                 val next = graph.lancamentos.nextPage(filters(current.id), cursor)
                 if (current.id == account?.id) {

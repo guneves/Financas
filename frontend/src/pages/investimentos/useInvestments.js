@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { apiFetch } from '../../lib/api'
 import { investmentsApi, refreshQuotes } from '../../lib/dataApi'
-import { invalidateServerData, queryErrorMessage, useQuery } from '../../lib/queries'
+import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
 import { useProceedsSync } from '../../lib/proceedsSync'
 
 async function fetchPortfolio() {
@@ -44,19 +44,7 @@ export default function useInvestments() {
   const [updatingAssetId, setUpdatingAssetId] = useState('')
   const [quoteUpdateResult, setQuoteUpdateResult] = useState(null)
 
-  useEffect(() => {
-    if (portfolioQuery.error) {
-      console.warn('Erro ao buscar portfólio:', portfolioQuery.error)
-      setDataError(queryErrorMessage(portfolioQuery, 'Não foi possível carregar os investimentos.'))
-    }
-  }, [portfolioQuery.error])
-
-  useEffect(() => {
-    if (movementsQuery.error) {
-      console.warn('Erro ao buscar operações:', movementsQuery.error)
-      setDataError(queryErrorMessage(movementsQuery, 'Não foi possível carregar o histórico de operações.'))
-    }
-  }, [movementsQuery.error])
+  useReportQueryError([portfolioQuery, movementsQuery], setDataError, 'Não foi possível carregar os investimentos.')
 
   // Depois de gravar: tudo que estava em cache busca de novo.
   const refreshAll = () => invalidateServerData()

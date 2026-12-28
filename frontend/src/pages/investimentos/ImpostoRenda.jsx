@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Copy, Download, FileText } from 'lucide-react'
 import { taxReportApi } from '../../lib/dataApi'
 import { formatCurrency, formatDateBR, monthKey } from '../../lib/format'
-import { usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import { countText } from '../../lib/plural'
 import { keepPreviousData, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
@@ -29,6 +29,7 @@ async function copyText(text, message = 'Discriminação copiada.') {
 // partir do que foi lancado. Padrao: o ano passado (o que se declara agora).
 export default function ImpostoRenda() {
   const privateMoney = usePrivateFormatter(formatCurrency)
+  const hidden = useValuesHidden()
   const [year, setYear] = useState(() => new Date().getFullYear() - 1)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
@@ -108,7 +109,7 @@ export default function ImpostoRenda() {
                       <p className="text-sm font-semibold text-zinc-900">
                         {item.ticker} <span className="font-normal text-zinc-500">· grupo {item.group}, código {item.code} — {item.code_label}</span>
                       </p>
-                      <p className="mt-1 text-xs text-zinc-600">{item.description}</p>
+                      <p className="mt-1 text-xs text-zinc-600">{hidden ? MASKED_TEXT : item.description}</p>
                     </div>
                     <div className="grid grid-cols-2 gap-4 text-right text-sm">
                       <div>
@@ -262,7 +263,7 @@ function IrpfTextPanel({ irpfText }) {
             </div>
             {section.blocks.length ? (
               <Collapsible label={`Ver texto (${section.blocks.length})`} variant="subtle" size="sm">
-                {hidden && section.key === 'bens' ? (
+                {hidden ? (
                   <p className="text-xs text-zinc-500">Valores ocultos no modo privado. O botão Copiar continua copiando o texto completo.</p>
                 ) : (
                   <ul className="space-y-2">

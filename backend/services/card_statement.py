@@ -95,12 +95,17 @@ def _purchases(conn, current_user_id, card_id=None):
                 "paid_installments": 0,
                 "needs_review": 0,
                 "share_mode": row["share_mode"],
-                "share_others_amount": row["share_others_amount"],
+                "share_others_amount": None,
                 "share_person": row["share_person"],
                 "created_at": row["created_at"],
             }
             entry = purchases[key]
         entry["amount"] += float(row["amount"] or 0)
+        # A parte dos outros e a soma das parcelas, como o valor.
+        if row["share_others_amount"] is not None:
+            entry["share_others_amount"] = rounded_money(
+                (entry["share_others_amount"] or 0) + row["share_others_amount"]
+            )
         entry["installments"] += 1
         entry["paid_installments"] += 1 if row["status"] == "PAID" else 0
         entry["needs_review"] = max(entry["needs_review"], int(row["needs_review"] or 0))

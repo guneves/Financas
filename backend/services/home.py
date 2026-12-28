@@ -52,13 +52,17 @@ def investment_flow_sql(row="t.", origin="origin.", target="target."):
     # A Reserva (o Tesouro Reserva) e caixa da carteira, mas fica fora do aporte:
     # o Inicio a mostra em "Reserva" (dono, 2026-12-01).
     reserve_cash = spending_rules.reserve_cash_sql(row)
+    # A transferencia entre a Corretora e a conta global (outra moeda) e so
+    # transferencia: nem aporte nem resgate.
+    origin_reais = spending_rules.reais_account_sql(origin)
+    target_reais = spending_rules.reais_account_sql(target)
     return {
         "aporte": (
-            f"(({row}type = 'TRANSFER' AND {from_bank} AND {to_portfolio})"
+            f"(({row}type = 'TRANSFER' AND {from_bank} AND {origin_reais} AND {to_portfolio})"
             f" OR ({row}type = 'EXPENSE' AND {from_bank} AND {portfolio_cash} AND NOT {reserve_cash}))"
         ),
         "resgate": (
-            f"(({row}type = 'TRANSFER' AND NOT {from_bank} AND NOT {to_portfolio})"
+            f"(({row}type = 'TRANSFER' AND NOT {from_bank} AND NOT {to_portfolio} AND {target_reais})"
             f" OR ({row}type = 'INCOME' AND {from_bank} AND {portfolio_cash} AND NOT {reserve_cash}))"
         ),
         "reserva": f"({row}type = 'EXPENSE' AND {from_bank} AND {reserve_cash})",
@@ -94,11 +98,13 @@ def banking_month_rows(conn, current_user_id):
         f" AND NOT {spending_rules.month_summary_sql('t.')}"
         f" AND NOT {spending_rules.invoice_payment_sql('t.')}"
     )
-    # A transferencia com a conta global (outra moeda) muda o saldo em reais.
+    # A transferencia com a conta global (outra moeda) muda o saldo em reais; a
+    # da Corretora com ela nao, porque a Corretora esta fora do saldo em contas.
     origin_reais = spending_rules.reais_account_sql("origin.")
     target_reais = spending_rules.reais_account_sql("target.")
-    leaves_reais = f"(t.type = 'TRANSFER' AND {origin_reais} AND NOT {target_reais})"
-    enters_reais = f"(t.type = 'TRANSFER' AND NOT {origin_reais} AND {target_reais})"
+    to_portfolio = spending_rules.brokerage_account_sql("target.")
+    leaves_reais = f"(t.type = 'TRANSFER' AND {origin_reais} AND {from_bank} AND NOT {target_reais})"
+    enters_reais = f"(t.type = 'TRANSFER' AND NOT {origin_reais} AND {target_reais} AND NOT {to_portfolio})"
     return conn.execute(
         f"""
         SELECT

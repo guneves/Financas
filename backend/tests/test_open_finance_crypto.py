@@ -205,6 +205,43 @@ class TestReviewCases:
         assert op["state"] == "RECORDED" and op["investment_id"] == bought["id"] and old not in op["op_key"]
         assert [row["amount"] for row in world.transactions(account)] == [99.01]
 
+    @pytest.mark.parametrize("synced", [False, True])
+    def test_a_deleted_buy_stays_deleted_under_a_new_id(self, world, corretora, user, synced):
+        """The owner deleted the buy: the line that the bank lists again under another
+        id never brings it back (bug hunt 2026-12-28)."""
+        of_broker, _of, _account = corretora
+        holding(world, user, [("2026-10-21T19:00:00Z", 330000.0)])
+        [old] = statement(world, of_broker, line(-99.01, "2026-10-21T20:02:51", BUY))
+        kept, bought = btc_buys(user)
+        world.call("delete", f"/api/investments/{bought['id']}", expected=(200, 204))
+        if synced:
+            statement(world, of_broker)
+        world.fake.drop_tx(of_broker, old)
+        statement(world, of_broker, line(-99.01, "2026-10-21T20:02:51", BUY))
+        assert [row["id"] for row in btc_buys(user)] == [kept["id"]]
+        assert [op["state"] for op in operations(user)] == ["DISMISSED"]
+
+    def test_a_waiting_buy_is_not_doubled_under_a_new_id(self, world, corretora, user):
+        """Without a near quote the buy waits: reissued, it still waits once."""
+        of_broker, _of, _account = corretora
+        holding(world, user)
+        [old] = statement(world, of_broker, line(-99.01, "2026-10-21T20:02:51", BUY))
+        world.fake.drop_tx(of_broker, old)
+        [new] = statement(world, of_broker, line(-99.01, "2026-10-21T20:02:51", BUY))
+        [op] = operations(user)
+        assert op["state"] == "HELD" and new in op["op_key"]
+
+    @pytest.mark.parametrize("day", ["2026-10-21", "2026-10-22"])
+    def test_another_buy_of_the_same_amount_after_a_deleted_one_counts(self, world, corretora, user, day):
+        of_broker, _of, _account = corretora
+        holding(world, user, [("2026-10-21T19:00:00Z", 330000.0)])
+        statement(world, of_broker, line(-99.01, "2026-10-21T20:02:51", BUY))
+        kept, bought = btc_buys(user)
+        world.call("delete", f"/api/investments/{bought['id']}", expected=(200, 204))
+        statement(world, of_broker, line(-99.01, f"{day}T21:30:00", BUY))
+        after = [row["id"] for row in btc_buys(user)]
+        assert len(after) == 2 and kept["id"] in after and bought["id"] not in after
+
     def test_a_typed_buy_paid_from_another_account_waits(self, world, corretora, user):
         """Digitada com o caixa na conta corrente: o extrato tambem tira da Corretora.
         Ligar esconderia a saida dupla; o dono decide."""

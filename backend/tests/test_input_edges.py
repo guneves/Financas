@@ -240,3 +240,10 @@ def test_a_purchase_smaller_than_its_installments_is_refused(client, auth):
     }, headers=auth)
     assert response.status_code == 201
     assert [row["amount"] for row in response.get_json()] == [0.01, 0.01, 0.01]
+
+
+def test_a_number_too_big_for_a_float_is_a_400(client, auth):
+    response = client.post("/api/transactions", headers=auth, json={
+        "amount": 10 ** 400, "date": "2026-07-10", "type": "EXPENSE", "category": "Mercado", "description": "x",
+    })
+    assert response.status_code == 400, response.get_data(as_text=True)[:200]

@@ -17,7 +17,7 @@ import {
   cx,
 } from '../../components/ui'
 import { formatCurrency, formatSignedCurrency, formatUnitCurrency, getLocalDateString } from '../../lib/format'
-import { usePrivateFormatter } from '../../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter } from '../../lib/privacy'
 import { queryErrorMessage, useQuery } from '../../lib/queries'
 import { useProceedsSync } from '../../lib/proceedsSync'
 import { buildInvestmentStatement, groupEntriesByDay, statementTotals } from '../../lib/investmentStatement'
@@ -55,12 +55,14 @@ function amountClass(entry) {
   return entry.amount > 0 ? 'text-emerald-700' : 'text-zinc-950'
 }
 
-function detailText(entry, money) {
+const quantityText = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+
+function detailText(entry, { quantity, unitMoney, money }) {
   const parts = []
   if (entry.quantity) {
-    parts.push(`${entry.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 6 })} ${entry.source === 'proceed' ? 'cotas' : 'un.'}`)
+    parts.push(`${quantity(entry.quantity)} ${entry.source === 'proceed' ? 'cotas' : 'un.'}`)
   }
-  if (entry.unitPrice) parts.push(`${formatUnitCurrency(entry.unitPrice)}${entry.source === 'proceed' ? '/cota' : ''}`)
+  if (entry.unitPrice) parts.push(`${unitMoney(entry.unitPrice)}${entry.source === 'proceed' ? '/cota' : ''}`)
   if (entry.tax) parts.push(`IR ${money(entry.tax)}`)
   return parts.join(' · ')
 }
@@ -87,6 +89,8 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
 
   const money = usePrivateFormatter(formatCurrency)
   const signed = usePrivateFormatter(formatSignedCurrency)
+  const unitMoney = usePrivateFormatter(formatUnitCurrency)
+  const quantity = usePrivateFormatter(quantityText, MASKED_TEXT)
 
   const today = getLocalDateString()
   const entries = useMemo(
@@ -183,7 +187,7 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
                           {entry.scheduled ? <Badge tone="info">Agendado</Badge> : null}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-zinc-500">
-                          {[detailText(entry, money), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
+                          {[detailText(entry, { quantity, unitMoney, money }), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <p className={cx('shrink-0 whitespace-nowrap font-semibold tabular', amountClass(entry))}>

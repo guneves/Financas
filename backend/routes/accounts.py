@@ -159,6 +159,7 @@ def account_detail(current_user_id, account_id):
 
         payload = parse_json_body()
         updates = {}
+        converting = None
         if "currency" in payload:
             # Virar conta global (2026-10-27): so a conta que so recebeu Pix
             # de contas em reais (services/global_account.py). A moeda nunca
@@ -172,12 +173,16 @@ def account_detail(current_user_id, account_id):
                         raise ValidationError("A moeda de uma conta nao muda depois de criada.")
                     if normalize_currency(account["currency"]) != BASE_CURRENCY:
                         raise ValidationError("A moeda de uma conta nao muda depois de criada.")
-                    global_account.convert_to_foreign(conn, current_user_id, account, currency)
+                    payload = {key: value for key, value in payload.items() if key != "currency"}
+                    if not payload:
+                        global_account.convert_to_foreign(conn, current_user_id, account, currency)
+                        return jsonify(serialize_account(fetch_account(conn, current_user_id, account_id))), 200
                 except ValidationError as exc:
                     return validation_error(str(exc))
-                payload = {key: value for key, value in payload.items() if key != "currency"}
-                if not payload:
-                    return jsonify(serialize_account(fetch_account(conn, current_user_id, account_id))), 200
+                # Com outros campos, so converte depois de conferir todos, e
+                # eles ja valem para a moeda nova.
+                converting = (account, currency)
+                account = {**dict(account), "currency": currency}
         try:
             if "name" in payload:
                 updates["name"] = require_string(payload, "name", "Nome da conta")
@@ -219,6 +224,12 @@ def account_detail(current_user_id, account_id):
 
         if not updates:
             return validation_error("Informe ao menos um campo para atualizar.")
+
+        if converting:
+            try:
+                global_account.convert_to_foreign(conn, current_user_id, *converting)
+            except ValidationError as exc:
+                return validation_error(str(exc))
 
         # Virou a conta da carteira hoje: os proventos pagos daqui em diante
         # entram nela, os de antes ja estao no saldo (services/proceeds_cash.py).

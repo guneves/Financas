@@ -1,0 +1,166 @@
+"""Desconectar e conectar o banco de novo (bug hunt 2026-12-28).
+
+Desconectar apaga o item na Pluggy: a conexao nova traz as mesmas transacoes, e
+as mesmas operacoes da corretora, com outras ids. O que estes testes protegem:
+
+- nada do que ja estava no app entra de novo: conta, cartao, parcela, estorno,
+  pagamento de fatura, transferencia, extrato da corretora e a carteira;
+- o que esperava no Aprovar, foi recusado ou o dono mudou fica como estava;
+- o que e novo entra uma vez.
+"""
+
+import importlib
+
+import pytest
+
+from identity_check import assert_identity
+from open_finance_world import World, bank_tx, card_tx, fake_pluggy, open_finance_module  # noqa: F401
+from test_open_finance_auto import auto_on
+
+PAYMENT = "05100000"
+TRANSFER = "04000000"
+
+
+@pytest.fixture()
+def world(client, auth, fake_pluggy):
+    return World(client, auth, fake_pluggy)
+
+
+def rows_of(table, user_id):
+    with importlib.import_module("db").get_db() as conn:
+        return [dict(row) for row in conn.execute(f"SELECT * FROM {table} WHERE user_id = ?", (user_id,)).fetchall()]
+
+
+def renewed(txs):
+    """The same movements as another connection lists them."""
+    return [{**tx, "id": f"{tx['id']}-novo"} for tx in txs]
+
+
+class Itau:
+    def __init__(self, world):
+        self.world = world
+        self.account = world.account("Itaú")
+        self.card = world.card("Itaú Visa")
+        self.item_id = None
+
+    def connect(self, bank=(), card=()):
+        fake = self.world.fake
+        pluggy_item = fake.add_item("Itaú")
+        self.bank_pluggy = fake.add_account(pluggy_item, "BANK", number="1")
+        self.card_pluggy = fake.add_account(pluggy_item, "CREDIT", name="Visa Itaú", number="4444", balance=-10)
+        fake.transactions[self.bank_pluggy] = list(bank)
+        fake.transactions[self.card_pluggy] = list(card)
+        body = self.world.connect(pluggy_item)
+        self.item_id = body["item_id"]
+        item = next(entry for entry in body["items"] if entry["id"] == self.item_id)
+        for entry in item["accounts"]:
+            target = {"card_id": self.card} if entry["type"] == "CREDIT" else {"account_id": self.account}
+            self.world.map(entry["id"], **target)
+        self.sync()
+
+    def sync(self):
+        self.world.sync(self.item_id)
+        self.world.sync(self.item_id)
+
+    def disconnect(self):
+        self.world.call("delete", f"/api/open-finance/items/{self.item_id}", json={"confirm": "Itaú"})
+
+    def snapshot(self):
+        return (
+            sorted((row["id"], row["type"], row["amount"], row["date"]) for row in self.world.transactions()),
+            sorted((row["id"], row["amount"], row["kind"], row["installment_info"], row["status"], row["invoice_month"])
+                   for row in self.world.card_rows(self.card)),
+        )
+
+
+def test_nothing_already_recorded_comes_again(world, user):
+    itau = Itau(world)
+    fake = world.fake
+    # Outro banco, que fica conectado: a outra ponta da transferencia.
+    other = fake.add_item("Banco do Brasil")
+    other_pluggy = fake.add_account(other, "BANK", name="Conta BB", number="77")
+    fake.add_tx(other_pluggy, bank_tx(500, "2026-10-21", "PIX TRANSF", category_id=TRANSFER))
+    body = world.connect(other)
+    world.map(body["items"][0]["accounts"][0]["id"], account_id=world.account("BB", institution="Banco do Brasil"))
+    bank = [
+        bank_tx(-300, "2026-10-10", "PAGAMENTO FATURA", category_id=PAYMENT),
+        bank_tx(-10, "2026-10-18", "CAFE"), bank_tx(-10, "2026-10-19", "CAFE"),
+        bank_tx(-500, "2026-10-21", "PIX TRANSF", category_id=TRANSFER),
+    ]
+    card = [
+        card_tx(300, "2026-09-28", "LOJA GRANDE"),
+        card_tx(-300, "2026-10-10", "PAGAMENTO RECEBIDO", category_id=PAYMENT),
+        card_tx(90, "2026-10-15", "PARCELADA", installment=1, total_installments=3, purchase_date="2026-10-15"),
+        card_tx(-25, "2026-10-16", "ESTORNO LOJA"),
+    ]
+    itau.connect(bank, card)
+    auto_on(world)
+    itau.sync()
+    before = itau.snapshot()
+    assert (len(before[0]), len(before[1])) == (4, 5)
+    itau.disconnect()
+    itau.connect([*renewed(bank), bank_tx(-10, "2026-10-20", "CAFE")], renewed(card))
+    world.sync(body["item_id"])
+    after = itau.snapshot()
+    assert after[1] == before[1]
+    assert set(before[0]) <= set(after[0])
+    assert [entry[1:] for entry in after[0] if entry not in before[0]] == [("EXPENSE", 10.0, "2026-10-20")]
+    assert world.pending() == []
+    assert_identity(user["id"])
+
+
+def test_what_waited_was_denied_or_edited_stays_so(world, user):
+    itau = Itau(world)
+    bank = [bank_tx(-11, "2026-10-18", "ESPERA"), bank_tx(-22, "2026-10-19", "RECUSADA"),
+            bank_tx(-33, "2026-10-20", "MUDADA")]
+    itau.connect(bank)
+    items = {item["amount"]: item for item in world.pending()}
+    world.call("post", f"/api/inbox/{items[22.0]['id']}/deny", json={"version": items[22.0]["version"]})
+    world.approve(items[33.0], amount=35.0)
+    itau.disconnect()
+    itau.connect(renewed(bank))
+    assert [(item["id"], item["amount"]) for item in world.pending()] == [(items[11.0]["id"], 11.0)]
+    assert [row["amount"] for row in world.transactions()] == [35.0]
+    assert_identity(user["id"])
+
+
+def test_the_broker_and_the_portfolio_are_not_doubled(world, user):
+    corretora = world.account("BTG Corretora", type_="BROKERAGE")
+    lines = [bank_tx(-12.3, "2026-10-20", "TAXA DE CUSTODIA"), bank_tx(-400, "2026-10-20", "COMPRA CDB BANCO X")]
+
+    def connect(txs):
+        fake = world.fake
+        pluggy_item = fake.add_item("MeuPluggy")
+        pluggy_account = fake.add_account(pluggy_item, "BANK", name="BTG Investimentos", number="9", balance=5000.0)
+        fake.add_tx(pluggy_account, *txs)
+        position = fake.add_position(pluggy_item, "PETR4", 170, value=38.5)
+        # Duas ordens iguais no mesmo dia continuam duas.
+        fake.add_operation(position, "BUY", 100, 38.5, "2026-10-20")
+        fake.add_operation(position, "BUY", 100, 38.5, "2026-10-20")
+        fake.add_operation(position, "SELL", 30, 39, "2026-10-21")
+        waiting = fake.add_position(pluggy_item, "ZZZZ3", 10)
+        fake.add_operation(waiting, "BUY", 10, 5, "2026-10-20")
+        body = world.connect(pluggy_item)
+        item = next(entry for entry in body["items"] if entry["id"] == body["item_id"])
+        world.map(item["accounts"][0]["id"], account_id=corretora)
+        world.sync(body["item_id"])
+        return body["item_id"]
+
+    def portfolio():
+        return sorted((row["id"], row["quantity"]) for row in world.call("get", "/api/investments"))
+
+    first = connect(lines)
+    before = portfolio()
+    cash = sorted((row["type"], row["amount"]) for row in world.transactions(corretora))
+    assert (sorted(quantity for _id, quantity in before), len(cash)) == ([-30, 100, 100], 5)
+    # Uma operacao que o dono apagou no Extrato continua apagada.
+    sold = next(movement for movement, quantity in before if quantity == -30)
+    world.call("delete", f"/api/investments/{sold}", expected=(200, 204))
+    world.sync(first)
+    world.call("delete", f"/api/open-finance/items/{first}", json={"confirm": "BTG Pactual"})
+    connect(renewed(lines))
+    assert portfolio() == [entry for entry in before if entry[0] != sold]
+    assert len(world.transactions(corretora)) == 4
+    operations = rows_of("open_finance_investment_operations", user["id"])
+    assert sorted(row["state"] for row in operations) == ["DISMISSED", "HELD", "RECORDED", "RECORDED"]
+    assert_identity(user["id"])

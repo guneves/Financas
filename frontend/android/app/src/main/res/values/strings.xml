@@ -55,6 +55,7 @@
     <string name="newentry_debit_hint_fallback">a conta do cartão</string>
     <string name="newentry_purchase_date">Data da compra</string>
     <string name="newentry_lists_failed">Não foi possível carregar contas, cartões e categorias.</string>
+    <string name="newentry_already_sent">Este lançamento já foi enviado ao servidor com os valores antigos. Corrija-o no Extrato ou em Cartões.</string>
     <string name="newentry_date_ok">OK</string>
     <string name="newentry_date_cancel">Cancelar</string>
     <!-- As paginas nativas (ui/nav/NativeActivity). -->

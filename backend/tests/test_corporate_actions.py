@@ -15,6 +15,7 @@ O que estes testes fixam:
 """
 
 import importlib
+from datetime import timedelta
 
 import pytest
 
@@ -180,6 +181,18 @@ class TestGuards:
         assert create_action(client, auth, purchase["asset_id"], ex_date="2026-03-01").status_code == 201
         assert create_action(client, auth, purchase["asset_id"], ex_date="2026-02-01").status_code == 400
 
+    def test_an_event_before_its_ex_date_is_refused(self, client, auth):
+        """O ajuste e na hora: antes da data ex a carteira valeria o dobro."""
+        local_today = importlib.import_module("dates").local_today
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        tomorrow = (local_today() + timedelta(days=1)).isoformat()
+        response = create_action(client, auth, purchase["asset_id"], ex_date=tomorrow)
+        assert response.status_code == 400
+        assert position(client, auth)["quantity"] == pytest.approx(100)
+        assert create_action(
+            client, auth, purchase["asset_id"], ex_date=local_today().isoformat(),
+        ).status_code == 201
+
     def test_an_event_needs_a_position(self, client, auth):
         purchase = buy(client, auth, quantity=100, price=10.0, date="2026-05-10")
         assert create_action(client, auth, purchase["asset_id"], ex_date="2026-02-01").status_code == 400
@@ -207,6 +220,28 @@ class TestUndo:
         assert row["quantity"] == 100
         assert row["average_price"] == 10.0
         assert "corporate_adjustments" not in row["metadata"]
+
+    def test_undoing_a_split_keeps_an_edit_made_after_it(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        action = create_action(client, auth, purchase["asset_id"]).get_json()
+        # A quantidade certa era 110 (220 na base nova), a 11,00 (5,50).
+        edited = client.patch(
+            f"/api/investments/{purchase['id']}", headers=auth, json={"quantity": 220, "average_price": 5.5},
+        )
+        assert edited.status_code == 200, edited.get_data(as_text=True)
+        assert client.delete(f"/api/corporate-actions/{action['id']}", headers=auth).status_code == 200
+
+        row = next(item for item in movements(client, auth) if item["id"] == purchase["id"])
+        assert (row["quantity"], row["average_price"]) == (110, 11.0)
+
+    def test_undoing_a_split_restores_the_sale_price_exactly(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        post_movement(client, auth, quantity=40, price=10.0, date="2026-01-20", sale=True)
+        action = create_action(client, auth, purchase["asset_id"], ratio_to=3).get_json()
+        assert client.delete(f"/api/corporate-actions/{action['id']}", headers=auth).status_code == 200
+        sale = next(item for item in movements(client, auth) if item["quantity"] < 0)
+        # 10 / 3 com 6 casas, vezes 3, dava 9,999999.
+        assert (sale["quantity"], sale["metadata"]["sale_price"]) == (-40, 10.0)
 
     def test_deleting_a_bonus_removes_its_shares(self, client, auth):
         purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")

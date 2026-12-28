@@ -115,6 +115,15 @@ async function removeItem(clientId) {
   setItems(items.filter((entry) => entry.client_id !== clientId))
 }
 
+// O resultado de um envio so vale para a versao enviada (OutboxSender.java no
+// APK): corrigido no meio do envio, o item fica pendente e a proxima rodada
+// compara com o que o servidor gravou; descartado, nao volta para a fila.
+const unchanged = (sent) => items.includes(sent)
+
+async function markAttention(sent, message) {
+  if (unchanged(sent)) await save({ ...sent, status: NEEDS_ATTENTION, last_error: message })
+}
+
 export async function enqueue({ kind, payload }) {
   if (!loaded) await load()
   const item = buildItem({ kind, payload, userId: currentUserId() })
@@ -124,6 +133,7 @@ export async function enqueue({ kind, payload }) {
 
 // Editar um item da fila: o mesmo client_id, de volta a pendente (editedItem,
 // em outboxRules.js; o "+ Novo" nativo grava o mesmo item pelo OutboxRules.java).
+// null: o item saiu da fila (foi enviado) com o formulario aberto.
 export async function updateItem(clientId, { kind, payload }) {
   const current = items.find((entry) => entry.client_id === clientId)
   if (!current) return null
@@ -152,19 +162,22 @@ export function flush({ retryAttention = false } = {}) {
     }
 
     for (let index = 0; index < queue.length; index += 1) {
-      const item = queue[index]
+      // A versao de agora: corrigido desde o comeco da rodada, vai o corrigido;
+      // descartado, ou de quem ja saiu da sessao, nao vai.
+      const item = getSnapshot().find((entry) => entry.client_id === queue[index].client_id)
+      if (!item) continue
       const result = await backend.send(item)
       const outcome = outcomeOf(result)
       if (outcome === 'done' && item.edited && deliveredDiffers(item, result.data)) {
         // A primeira tentativa tinha chegado e a resposta se perdeu: o servidor
         // devolveu o lancamento antigo, sem a correcao. Nao some em silencio.
-        await save({ ...item, status: NEEDS_ATTENTION, last_error: ALREADY_DELIVERED_MESSAGE })
+        await markAttention(item, ALREADY_DELIVERED_MESSAGE)
         summary.attention += 1
       } else if (outcome === 'done') {
-        await removeItem(item.client_id)
+        if (unchanged(item)) await removeItem(item.client_id)
         summary.sent += 1
       } else if (outcome === 'attention') {
-        await save({ ...item, status: NEEDS_ATTENTION, last_error: result.message || 'O servidor recusou este lançamento.' })
+        await markAttention(item, result.message || 'O servidor recusou este lançamento.')
         summary.attention += 1
       } else {
         // retry ou stop: este e os proximos ficam como estao.

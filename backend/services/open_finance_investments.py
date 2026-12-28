@@ -529,6 +529,40 @@ def _save_positions(conn, current_user_id, of_item_id, positions):
             )
 
 
+def _adopt_retired(conn, current_user_id, of_item_id, op):
+    """The same operation as a disconnected connection brought it: connecting the
+    broker again gives every position and operation another id, and the whole
+    history was recorded a second time. The row (whatever its state) and its parts
+    move to the new keys. One old row per operation; None without one."""
+    old = conn.execute(
+        """
+        SELECT o.* FROM open_finance_investment_operations o
+        JOIN open_finance_items i ON i.id = o.of_item_id AND i.user_id = o.user_id
+        WHERE o.user_id = ? AND i.archived_at IS NOT NULL AND instr(o.op_key, '#') = 0
+          AND COALESCE(o.pluggy_type, '') = COALESCE(?, '') AND o.op_type = ? AND o.trade_date = ?
+          AND COALESCE(o.code, o.name, '') = COALESCE(?, ?, '')
+          AND ABS(COALESCE(o.quantity, 0) - ?) < ? AND ABS(COALESCE(o.amount, 0) - ?) < 0.005
+        ORDER BY o.created_at, o.id LIMIT 1
+        """,
+        (current_user_id, op["pluggy_type"], op["op_type"], op["trade_date"], op["code"], op["name"],
+         op["quantity"], QUANTITY_TOLERANCE, op["amount"]),
+    ).fetchone()
+    if old is None:
+        return None
+    conn.execute(
+        """
+        UPDATE open_finance_investment_operations
+        SET op_key = ? || substr(op_key, ?), pluggy_investment_id = ?, of_item_id = ?, updated_at = ?
+        WHERE user_id = ? AND (op_key = ? OR substr(op_key, 1, ?) = ?)
+        """,
+        (op["op_key"], len(old["op_key"]) + 1, op["pluggy_investment_id"], of_item_id, utc_timestamp(),
+         current_user_id, old["op_key"], len(old["op_key"] + PART_KEY), old["op_key"] + PART_KEY),
+    )
+    return conn.execute(
+        "SELECT * FROM open_finance_investment_operations WHERE id = ? AND user_id = ?", (old["id"], current_user_id),
+    ).fetchone()
+
+
 def apply(conn, current_user_id, of_item_id, data, today):
     """Grava as posicoes e decide cada operacao nova (na ordem do pregao).
     Devolve {recorded, linked, held, dismissed}."""
@@ -547,6 +581,8 @@ def apply(conn, current_user_id, of_item_id, data, today):
             "SELECT * FROM open_finance_investment_operations WHERE user_id = ? AND op_key = ?",
             (current_user_id, op["op_key"]),
         ).fetchone()
+        if existing is None:
+            existing = _adopt_retired(conn, current_user_id, of_item_id, op)
         if existing and existing["state"] in ("RECORDED", "LINKED"):
             if existing["investment_id"] is None and existing["proceed_id"] is None:
                 # O dono apagou a operacao no Extrato: desfeita para sempre.

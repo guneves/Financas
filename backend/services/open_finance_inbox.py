@@ -52,6 +52,7 @@ sai (REMOVED) se nao tiver outra fonte.
 import calendar
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 
 import money
 import statement_import
@@ -64,7 +65,7 @@ from open_finance_categories import (
     plain_text,
     pluggy_category_names,
 )
-from services import auto_decisions, broker_statement, global_account, inbox, reserve, review
+from services import auto_decisions, broker_statement, fx, global_account, inbox, reserve, review
 from services.accounts import category_id_for_name, fetch_category
 from services.import_rules import import_rules_for_matching
 from services.invoices import purchase_invoices, refund_invoice
@@ -215,6 +216,12 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
             **{field: tx[field] for field in ROW_FIELDS if field != "dedup_key"},
         )
         return place(conn, current_user_id, row_to_dict(_by_id(conn, current_user_id, existing["id"])), account, rules)
+    if _conflict_is_over(conn, current_user_id, existing, tx):
+        _update_row(
+            conn, current_user_id, existing["id"], conflict=None, conflict_amount_cents=None, conflict_at=None,
+            conflict_direction=None,
+        )
+        existing["conflict"] = None
     details = {field: tx[field] for field in ROW_FIELDS if field != "dedup_key" and existing[field] != tx[field]}
     if details:
         # Mesmo valor, outros detalhes (a pendente que liquidou): a linha
@@ -232,6 +239,31 @@ def _by_id(conn, current_user_id, row_id):
     ).fetchone()
 
 
+def _conflict_is_over(conn, current_user_id, row, tx):
+    """The bank agrees with the row again: a transaction flagged `vanished` is
+    listed once more, or a `changed` amount went back to the recorded one. Left
+    flagged, the entry stayed free for another transaction of the same amount
+    (`pluggy_claimed()`), and after 7 days `conflict_resolution` wrote the stale
+    amount. Kept: the flag that an undone resolution put back (its amount is this
+    one), the row a salary portability cancelled, and an entry that another
+    transaction of the same side already took."""
+    if row.get("conflict") == "changed":
+        return row.get("conflict_amount_cents") != tx["amount_cents"] or (
+            row.get("conflict_direction") or tx["direction"]
+        ) != tx["direction"]
+    if row.get("conflict") != "vanished" or _cancelled_by_portability(conn, current_user_id, row):
+        return False
+    return conn.execute(
+        """
+        SELECT 1 FROM open_finance_transactions
+        WHERE user_id = ? AND id <> ? AND target_table = ? AND target_id = ? AND direction = ?
+          AND role <> 'REMOVED' AND COALESCE(conflict, '') <> 'vanished'
+        LIMIT 1
+        """,
+        (current_user_id, row["id"], row["target_table"], row["target_id"], row["direction"]),
+    ).fetchone() is None
+
+
 def _item_pending(conn, current_user_id, row):
     if not row.get("item_id"):
         return True
@@ -245,6 +277,10 @@ def place(conn, current_user_id, row, account, rules=None):
     if target is None:
         _update_row(conn, current_user_id, row["id"], role="UNMAPPED", item_id=None)
         return "unmapped"
+    if row["role"] == "UNMAPPED":
+        old = _retired_twin(conn, current_user_id, row, account)
+        if old is not None and take_over_retired(conn, current_user_id, old, row, account):
+            return "succeeded"
     if row["movement"] == "INVOICE_PAYMENT":
         link = invoice_payment_link(conn, current_user_id, row, account) if account["type"] == "BANK" else None
         if link:
@@ -384,6 +420,81 @@ def place(conn, current_user_id, row, account, rules=None):
     # 4. Um item novo.
     new_item_for_row(conn, current_user_id, row, account, rules)
     return "new"
+
+
+def _retired_twin(conn, current_user_id, row, account):
+    """The same bank movement as a disconnected connection brought it. Disconnecting
+    deletes the item at Pluggy, so connecting the bank again gives every account and
+    transaction another id: without this, each movement of the first window was
+    recorded a second time. Same target, direction, amount (or the bank amount a
+    `changed` flag keeps) and installment; same day, or up to SUCCESSION_DAYS with
+    the same text. None when a row of this account with that text is the better one."""
+    column = "card_id" if account["type"] == "CREDIT" else "account_id"
+    cents, wanted = int(row["amount_cents"]), plain_text(row["description"] or "")
+    found = [
+        row_to_dict(entry) for entry in conn.execute(
+            f"""
+            SELECT o.* FROM open_finance_transactions o
+            JOIN open_finance_accounts a ON a.id = o.of_account_id AND a.user_id = o.user_id
+            JOIN open_finance_items i ON i.id = a.of_item_id AND i.user_id = a.user_id
+            WHERE o.user_id = ? AND i.archived_at IS NOT NULL AND a.type = ? AND a.{column} = ? AND a.id <> ?
+              AND o.role NOT IN ('REMOVED', 'UNMAPPED') AND o.direction = ? AND o.date BETWEEN ? AND ?
+              AND (o.amount_cents = ? OR (o.conflict = 'changed' AND o.conflict_amount_cents = ?))
+              AND COALESCE(o.installment_number, 1) = ? AND COALESCE(o.total_installments, 1) = ?
+            ORDER BY o.created_at, o.id
+            """,
+            (
+                current_user_id, account["type"], account[column], account["id"], row["direction"],
+                inbox._shift(row["date"], -SUCCESSION_DAYS), inbox._shift(row["date"], SUCCESSION_DAYS), cents, cents,
+                row["installment_number"] or 1, row["total_installments"] or 1,
+            ),
+        ).fetchall()
+    ]
+
+    def same_text(entry):
+        return plain_text(entry["description"] or "") == wanted
+
+    found = [entry for entry in found if entry["date"] == row["date"] or same_text(entry)]
+    if not found:
+        return None
+    best = min(found, key=lambda entry: (not same_text(entry), inbox._date_gap(entry["date"], row["date"])))
+    if same_text(best):
+        return best
+    text = plain_text(best["description"] or "")
+    rivals = conn.execute(
+        """
+        SELECT description FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND id <> ? AND role = 'UNMAPPED' AND direction = ?
+          AND amount_cents = ? AND date = ?
+        """,
+        (current_user_id, account["id"], row["id"], row["direction"], cents, best["date"]),
+    ).fetchall()
+    return None if any(plain_text(entry["description"] or "") == text for entry in rivals) else best
+
+
+def take_over_retired(conn, current_user_id, old, row, account):
+    """The new connection's row takes the place of `old` (hand_over). True when it
+    is done; False when the old row only let go of its entry and `row` is placed as
+    usual: an invoice payment finds the app's one again, and a broker statement line
+    is written under the new id."""
+    broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
+    if old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT" or (
+        broker and not old.get("item_id")
+    ):
+        if _broker_line(old):
+            broker_statement.remove_line(conn, current_user_id, old)
+        _update_row(
+            conn, current_user_id, old["id"], role="REMOVED", superseded_by=row["id"], item_id=None, target_table=None,
+            target_id=None, conflict=None, conflict_amount_cents=None,
+        )
+        return False
+    conn.execute(
+        "DELETE FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row["id"], current_user_id),
+    )
+    hand_over(conn, current_user_id, old, row, account, row["last_seen_at"])
+    if int(old["amount_cents"]) != int(row["amount_cents"]):
+        follow_after_succession(conn, current_user_id, fetch_row(conn, current_user_id, row["dedup_key"]), row)
+    return True
 
 
 def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
@@ -1317,6 +1428,24 @@ def _portability_out_taken(conn, current_user_id, out_row, except_id):
     return any(not is_auto_invest_row(row_to_dict(entry)) for entry in rows)
 
 
+def _cancelled_by_portability(conn, current_user_id, row):
+    """The touched side that `portability_pass_through()` flagged: the opposite
+    COVERED side of the same amount is in this account, up to PORTABILITY_DAYS away."""
+    day = date.fromisoformat(str(row["date"])[:10])
+    rows = conn.execute(
+        """
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND direction <> ? AND amount_cents = ?
+          AND date BETWEEN ? AND ? AND role = 'COVERED'
+        """,
+        (current_user_id, row["of_account_id"], row["direction"], int(row["amount_cents"]),
+         (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
+    ).fetchall()
+    if row["direction"] == "IN":
+        return any(is_portability_out(entry) for entry in rows)
+    return is_portability_out(row) and any(not is_auto_invest_row(entry) for entry in rows)
+
+
 def portability_pass_through(conn, current_user_id, row):
     """A portabilidade de salario (dono, 2026-11-30: o Itau recebe a folha e
     repassa no mesmo dia ao BTG). Na conta de origem, o credito do salario e o
@@ -1421,6 +1550,10 @@ def vanish(conn, current_user_id, row, reason="vanished"):
             conn, current_user_id, inbox.item_dict(item_row),
             {"state": inbox.REMOVED, "reason": reason, "decided_at": utc_timestamp()},
         )
+    elif item_row and item_row["state"] == inbox.PENDING:
+        # A transferencia que esperava com as duas pontas: a que ficou nao prova
+        # que o dinheiro saiu da outra conta.
+        inbox.back_to_one_side(conn, current_user_id, inbox.item_dict(item_row), reason="new")
     return True
 
 
@@ -1428,22 +1561,52 @@ def _broker_line(row):
     return row["role"] == "MATCHED" and str(row.get("target_id") or "").startswith(broker_statement.ID_PREFIX)
 
 
+SUCCESSION_ONLY_ROLES = ("COVERED", "INVOICE_PAYMENT")
+
+
 def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
     """As transacoes vivas desta conta na janela do pull que a Pluggy nao
     devolveu (sem gravar nada): SOURCE e UNMAPPED, MATCHED e PAIRED (que antes
     ficavam vivas para sempre, a raiz do defeito A) e a linha do caixa da
-    corretora. Fora: COVERED e INVOICE_PAYMENT (`_kept_payment()` ja liga o
-    pagamento que voltou com outra id)."""
+    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` as
+    deixa): o pagamento de fatura, que liquida com outra id e virava um segundo
+    pagamento, e as duas pontas COVERED de uma portabilidade. Fora: o resto do
+    COVERED."""
     rows = conn.execute(
         """
         SELECT * FROM open_finance_transactions
         WHERE user_id = ? AND of_account_id = ? AND date BETWEEN ? AND ?
-          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED')
+          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED', 'COVERED', 'INVOICE_PAYMENT')
         ORDER BY date, created_at, id
         """,
         (current_user_id, account["id"], date_from, date_to),
     ).fetchall()
-    return [row_to_dict(row) for row in rows if row["pluggy_transaction_id"] not in seen_ids]
+    broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
+    return [
+        row_to_dict(row) for row in rows
+        if row["pluggy_transaction_id"] not in seen_ids
+        and (row["role"] != "COVERED" or (account["type"] == "BANK" and not broker and _portability_side(row)))
+    ]
+
+
+def _portability_side(row):
+    """A COVERED row of a bank account that a salary portability cancelled: the
+    debit says so; the credit is the only covered one that is not auto invest."""
+    return is_portability_out(row) if row["direction"] == "OUT" else not is_auto_invest_row(row)
+
+
+def _may_continue(old, tx):
+    """What may continue a row that is only here for the succession: an invoice
+    payment, another one; a COVERED portability side, another portability debit or
+    the same credit by its text. Any other movement of the same amount is a real
+    one, never swallowed. The other roles follow the usual rule."""
+    if old["role"] == "INVOICE_PAYMENT":
+        return tx["movement"] == "INVOICE_PAYMENT"
+    if old["role"] != "COVERED":
+        return True
+    if old["direction"] == "OUT":
+        return is_portability_out(tx)
+    return plain_text(old["description"] or "") == plain_text(tx["description"] or "")
 
 
 def vanish_rows(conn, current_user_id, rows, seen_ids):
@@ -1453,7 +1616,7 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
     count = 0
     for row in rows:
         fresh = _by_id(conn, current_user_id, row["id"])
-        if fresh is None or fresh["role"] == "REMOVED":
+        if fresh is None or fresh["role"] in ("REMOVED", *SUCCESSION_ONLY_ROLES):
             continue
         row = row_to_dict(fresh)
         if _broker_line(row):
@@ -1534,6 +1697,7 @@ def successor_for(conn, current_user_id, account, tx, missing, pulled=None):
         row for row in missing
         if row["of_account_id"] == account["id"] and row["direction"] == tx["direction"]
         and not _broker_line(row)
+        and _may_continue(row, tx)
         and _same_amount(row["amount_cents"], tx["amount_cents"], rounds_up)
         and (
             (
@@ -1602,7 +1766,8 @@ def _near_successor(conn, current_user_id, account, tx, missing, pulled):
     e a nova a unica deste pull para ela (um de cada lado)."""
     found = [
         row for row in missing
-        if row["of_account_id"] == account["id"] and not _broker_line(row) and _near_twin(row, tx)
+        if row["of_account_id"] == account["id"] and row["role"] not in SUCCESSION_ONLY_ROLES and not _broker_line(row)
+        and _near_twin(row, tx)
     ]
     if len(found) != 1:
         return None
@@ -1657,6 +1822,26 @@ def follow_bank_amount(conn, current_user_id, item, bank_cents, snapshot_text=No
     return True
 
 
+def entry_cents(conn, current_user_id, row, tx):
+    """The amount of `tx` in the currency of its entry. A bank that sends no
+    `amountInAccountCurrency` leaves the row in dollars and the entry was recorded
+    in reais by the day's PTAX (open_finance_auto.in_reais_now): a later amount
+    takes the same road, never the dollar number as reais. None without a stored
+    PTAX."""
+    currency = str(tx["currency"] or fx.BASE_CURRENCY).upper()
+    cents = int(tx["amount_cents"])
+    if currency == fx.BASE_CURRENCY:
+        return cents
+    account = fetch_account(conn, current_user_id, row["of_account_id"])
+    if account and global_account.account_currency(conn, current_user_id, account["account_id"]) == currency:
+        return cents
+    try:
+        rate = fx.rate_on(conn, current_user_id, currency, tx["date"], fetch=False)
+    except fx.FxUnavailable:
+        return None
+    return money.to_cents(money.rounded_money(Decimal(cents) / 100 * Decimal(str(rate))))
+
+
 def follow_after_succession(conn, current_user_id, row, tx):
     """A sucessora tem outro valor (sucessao aproximada): o lancamento segue o
     banco pela regra de follow_bank_amount(); o dono digitou, `conflict`."""
@@ -1670,7 +1855,8 @@ def follow_after_succession(conn, current_user_id, row, tx):
     if item["state"] == inbox.PENDING:
         inbox.save_item(conn, current_user_id, item, {"amount": money.from_cents(tx["amount_cents"])})
         return
-    if not follow_bank_amount(conn, current_user_id, item, tx["amount_cents"], row.get("recorded_snapshot")):
+    cents = entry_cents(conn, current_user_id, row, tx)
+    if cents is None or not follow_bank_amount(conn, current_user_id, item, cents, row.get("recorded_snapshot")):
         _flag(conn, current_user_id, row, "changed", tx["amount_cents"])
 
 
@@ -1880,6 +2066,12 @@ def hand_over(conn, current_user_id, old, tx, account, seen_at=None):
             (tx["pluggy_transaction_id"], target_id, current_user_id, *PLUGGY_OWNED_SOURCE_TYPES,
              old["pluggy_transaction_id"]),
         )
+        if old["role"] == "INVOICE_PAYMENT":
+            # O pagamento de fatura leva a id no fim do source_id, e o dia do banco.
+            conn.execute(
+                "UPDATE transactions SET source_id = replace(source_id, ?, ?), date = ? WHERE id = ? AND user_id = ?",
+                (old["pluggy_transaction_id"], tx["pluggy_transaction_id"], tx["date"], target_id, current_user_id),
+            )
         conn.execute(
             "UPDATE transactions SET client_id = ? WHERE id = ? AND user_id = ? AND client_id = ?",
             (tx["dedup_key"], target_id, current_user_id, old["dedup_key"]),
@@ -1951,7 +2143,8 @@ def apply_change(conn, current_user_id, row, tx):
     intocada, na mesma direcao e de uma linha so (um lancamento, ou uma compra
     1/1 em aberto): o lancamento acompanha. Senao nada muda e a Conferencia
     aponta (`conflict = 'changed'`)."""
-    if tx["direction"] != row["direction"]:
+    cents = entry_cents(conn, current_user_id, row, tx)
+    if tx["direction"] != row["direction"] or cents is None:
         return _flag(conn, current_user_id, row, "changed", tx["amount_cents"], tx["direction"])
     if not untouched(conn, current_user_id, row) or not own_target(conn, current_user_id, row):
         # A compra que uma notificacao gravou e o banco lancou com outro valor
@@ -1961,7 +2154,7 @@ def apply_change(conn, current_user_id, row, tx):
         # propria Pluggy gravou segue a guarda de sempre (044): editado, fica.
         item_row = inbox.fetch_item(conn, current_user_id, row["item_id"]) if row.get("item_id") else None
         if not item_row or not item_row["recorded_snapshot"] or not follow_bank_amount(
-            conn, current_user_id, inbox.item_dict(item_row), tx["amount_cents"],
+            conn, current_user_id, inbox.item_dict(item_row), cents,
         ):
             return _flag(conn, current_user_id, row, "changed", tx["amount_cents"], tx["direction"])
         _update_row(
@@ -1969,7 +2162,7 @@ def apply_change(conn, current_user_id, row, tx):
             **{field: tx[field] for field in ROW_FIELDS if field != "dedup_key"},
         )
         return "corrected"
-    amount = money.from_cents(tx["amount_cents"])
+    amount = money.from_cents(cents)
     if row["target_table"] == "transactions":
         conn.execute(
             "UPDATE transactions SET amount = ? WHERE id = ? AND user_id = ?",

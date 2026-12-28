@@ -51,6 +51,7 @@ from services.inbox_store import (
     item_detections,
     open_finance_sources,
     save_item,
+    suggest_category,
 )
 
 APPROVED = "APPROVED"
@@ -534,3 +535,35 @@ def settle_transfer_review(conn, current_user_id, item_id):
         return False
     review.clear(conn, current_user_id, "transactions", row["target_id"])
     return True
+
+
+def back_to_one_side(conn, current_user_id, item, reason="split"):
+    """Uma transferencia que perdeu uma ponta volta a despesa ou receita da
+    ponta que ficou (o dono disse que nao era a mesma coisa, ou a outra sumiu do
+    banco). Na conta global, a ponta em dolar fica com o valor em dolar."""
+    if item["entry_type"] != "TRANSFER" or "entry_type" in (item.get("edited") or []):
+        return
+    sides = _source_directions(conn, current_user_id, item["id"])
+    if len(sides) != 1:
+        return
+    side = next(iter(sides))
+    account_id = item["account_id"] if side == "OUT" else item["transfer_account_id"]
+    entry_type = "EXPENSE" if side == "OUT" else "INCOME"
+    changes = {
+        "entry_type": entry_type, "direction": side, "account_id": account_id,
+        "transfer_account_id": None, "transfer_amount": None, "reason": reason,
+    }
+    if side == "IN" and item.get("transfer_amount") is not None:
+        account = conn.execute(
+            "SELECT currency FROM accounts WHERE id = ? AND user_id = ?", (account_id, current_user_id),
+        ).fetchone()
+        changes.update({
+            "amount": item["transfer_amount"], "currency": (account["currency"] if account else None) or "BRL",
+            "edited": sorted({*(item.get("edited") or []), "amount"}),
+        })
+    if "category" not in (item.get("edited") or []):
+        changes["category"], changes["category_id"] = suggest_category(
+            conn, current_user_id, item.get("description"), entry_type, changes.get("amount", item["amount"]), account_id,
+        )
+    changes["needs"] = recompute_needs({**item, **changes})
+    save_item(conn, current_user_id, item, changes)

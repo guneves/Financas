@@ -236,4 +236,17 @@ class NewEntryFormsTest {
         assertEquals("mercado", card.card!!.categoryId)
         assertEquals("CREDIT", card.card!!.method)
     }
+
+    @Test
+    fun aCorrectedDebitPurchaseKeepsItsCard() {
+        val item = JSONObject("""{"amount":46.81,"date":"2026-10-21","category_id":"mercado","description":"Padaria","type":"EXPENSE","account_id":"conta-btg","card_id":"btg"}""")
+        val form = NewEntryForms.formsFromItem("EXPENSE", item, options).bank!!
+        fun cardOf(changed: BankForm) =
+            (NewEntryForms.prepareBank(changed, options, "a1") as Submission.Ready).payload["card_id"]
+
+        assertEquals("btg", cardOf(form.copy(amount = "50")))
+        // Outra conta ou uma receita: ja nao e a compra daquele cartao.
+        assertEquals(null, cardOf(form.copy(accountId = "a2")))
+        assertEquals(null, cardOf(form.copy(type = "INCOME")))
+    }
 }

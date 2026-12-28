@@ -404,6 +404,20 @@ class TestConvert:
         error = world.call("patch", f"/api/accounts/{account}", expected=400, json={"currency": "USD"})["error"]
         assert "conta global" in error
 
+    @pytest.mark.parametrize("extra", [{"name": ""}, {"is_default": True}, {"type": "BROKERAGE"}])
+    def test_a_refused_edit_does_not_convert(self, world, extra):
+        world.account("Banco")
+        wise = world.account("Wise")
+        world.call("patch", f"/api/accounts/{wise}", expected=400, json={"currency": "USD", **extra})
+        [saved] = [row for row in world.call("get", "/api/accounts") if row["id"] == wise]
+        assert (saved["currency"], saved["is_default"], saved["type"]) == ("BRL", False, "CHECKING")
+
+    def test_convert_and_rename_in_one_edit(self, world):
+        world.account("Banco")
+        wise = world.account("Wise")
+        saved = world.call("patch", f"/api/accounts/{wise}", json={"currency": "USD", "name": "Wise dolar"})
+        assert (saved["currency"], saved["name"]) == ("USD", "Wise dolar")
+
     def test_a_dollar_account_never_goes_back(self, world):
         wise = world.account("Wise", currency="USD")
         assert world.call("patch", f"/api/accounts/{wise}", expected=400, json={"currency": "BRL"})["error"]
@@ -465,3 +479,30 @@ class TestNotifiedPixToWise:
         world.fake.add_tx(ids["wise_pluggy"], usd_tx(46.10, "2026-10-06"))
         pull(world, ids["item"])
         self.check(world, user, ids)
+
+
+class TestSplitCrossCurrency:
+    """"Nao e a mesma" on the reais side: the dollar side that stays is 30 USD,
+    never R$ 170 as dollars (bug hunt 2026-12-28)."""
+
+    def test_the_dollar_side_keeps_its_own_amount(self, world, user):
+        ids = global_world(world)
+        world.call("patch", SETTINGS, json={"auto_record": False})
+        world.fake.add_tx(ids["btg_pluggy"], pix_to_wise(170.0, "2026-10-20"))
+        world.fake.add_tx(ids["wise_pluggy"], usd_tx(30.0, "2026-10-20"))
+        pull(world, ids["item"])
+        [item] = world.pending()
+        assert (item["entry_type"], item["amount"], item["transfer_amount"]) == ("TRANSFER", 170.0, 30.0)
+        db = importlib.import_module("db")
+        with db.get_db() as conn:
+            [real] = conn.execute(
+                "SELECT id FROM open_finance_transactions WHERE user_id = ? AND currency = 'BRL'", (user["id"],),
+            ).fetchall()
+        world.call("post", f"/api/inbox/{item['id']}/split", json={
+            "version": item["version"], "source": "open_finance", "source_id": real["id"],
+        })
+        [dollar] = [entry for entry in world.pending() if entry["id"] == item["id"]]
+        assert (dollar["entry_type"], dollar["amount"], dollar["currency"]) == ("INCOME", 30.0, "USD")
+        assert (dollar["account_id"], dollar["transfer_amount"], dollar["needs"]) == (ids["wise"], None, [])
+        world.approve(dollar)
+        assert balance(world, ids["wise"])["balance"] == 30.0

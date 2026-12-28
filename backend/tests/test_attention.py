@@ -264,3 +264,20 @@ def test_user_isolation(client, world, other_user, clock):
     assert world.attention()
 
     assert World(client, other_user).attention() == []
+
+
+def test_shortfall_uses_what_the_debit_takes(world, clock):
+    """O credito de uma fatura anterior abate a do debito, e nao paga a de outro cartao."""
+    itau = world.account("Itaú", initial=60)
+    clock.set("2026-08-01")
+    card = world.card("Um", due_day=20, closing_day=13, autopay_account_id=itau["id"])
+    world.refund(card, 50, "2026-08-20")      # 09/2026: credito de 50
+    world.purchase(card, 100, "2026-09-20")   # 10/2026, vence 20/10: debita 50
+    clock.set("2026-10-18")
+    assert by_kind(world.attention(), "AUTOPAY_SHORTFALL") == []
+
+    other = world.card("Dois", due_day=20, closing_day=13, autopay_account_id=itau["id"])
+    world.refund(other, 500, "2026-09-20")
+    world.set_rows("UPDATE accounts SET initial_balance = 30 WHERE id = ?", (itau["id"],))
+    [shortfall] = by_kind(world.attention(), "AUTOPAY_SHORTFALL")
+    assert (shortfall["total"], shortfall["missing"]) == (50, 20)

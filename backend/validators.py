@@ -16,7 +16,7 @@ from flask import jsonify, request
 def safe_float(value, default=0):
     try:
         return float(value) if value is not None else default
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -74,7 +74,7 @@ def require_choice(payload, key, label, choices):
 def parse_number(payload, key, label, *, minimum=None, maximum=None, allow_zero=True):
     try:
         value = float(payload.get(key))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # um inteiro gigante nao cabe num float
         raise ValidationError(f"{label} deve ser um numero valido.")
 
     if not math.isfinite(value):

@@ -4,7 +4,7 @@ Saiu de routes/imports.py (2026-11-13): nada aqui usa o Flask. A rota continua i
 todos estes nomes.
 """
 
-
+import math
 
 import statement_import
 from db import row_to_dict
@@ -244,6 +244,27 @@ def import_content_from_payload(payload):
     if len(content) > MAX_IMPORT_CONTENT_CHARS:
         raise ValidationError("Arquivo grande demais para importar de uma vez.")
     return content
+
+
+def import_options_from_payload(payload):
+    """As opcoes de leitura do arquivo. Um tipo errado e 400, nunca um 500 do leitor."""
+    options = {}
+    for key in ("format", "filename", "delimiter"):
+        value = payload.get(key)
+        if value is not None and not isinstance(value, str):
+            raise ValidationError(f"Opcao invalida: {key}.")
+        options[key] = value
+    if options["delimiter"] in ("\n", "\r", '"'):
+        raise ValidationError("Separador de colunas invalido.")
+    skip_rows = payload.get("skip_rows", 0)
+    if isinstance(skip_rows, float) and not math.isfinite(skip_rows):
+        raise ValidationError("Linhas a pular precisa ser um numero.")
+    return {
+        "file_format": options["format"],
+        "filename": options["filename"],
+        "delimiter": options["delimiter"],
+        "skip_rows": skip_rows,
+    }
 
 
 def import_source_id(account_id, row, seen):

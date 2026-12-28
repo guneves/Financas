@@ -12,6 +12,7 @@ sem operacao depois dele, pode ser excluido.
 
 import json
 
+from dates import local_today
 from db import encode_metadata, new_id, parse_metadata_value, row_to_dict
 from money import rounded_money
 from validators import ValidationError, parse_number, require_choice, require_date, safe_float
@@ -118,6 +119,10 @@ def read_action_payload(conn, current_user_id, payload):
 
     action_type = require_choice(payload, "action_type", "Tipo de evento", ACTION_TYPES)
     ex_date = require_date(payload, "ex_date", "Data ex")
+    if ex_date > local_today().isoformat():
+        # The rescale is immediate, but the market only trades in the new base
+        # from the ex date on: until then the position would be worth double.
+        raise ValidationError("A data ex ainda nao chegou; registre o evento a partir dela.")
     ratio_from = parse_number(payload, "ratio_from", "Proporcao (de)", minimum=0, allow_zero=False)
     ratio_to = parse_number(payload, "ratio_to", "Proporcao (para)", minimum=0, allow_zero=False)
     if action_type == "SPLIT" and ratio_to <= ratio_from:
@@ -257,6 +262,7 @@ def rescale_transaction(conn, current_user_id, row, factor, action_id):
     })
     metadata["corporate_adjustments"] = adjustments
     if metadata.get("sale_price") not in (None, ""):
+        adjustments[-1]["sale_price_before"] = safe_float(metadata["sale_price"])
         metadata["sale_price"] = round(safe_float(metadata["sale_price"]) / factor, UNIT_PRICE_PLACES)
     conn.execute(
         """
@@ -275,6 +281,21 @@ def rescale_transaction(conn, current_user_id, row, factor, action_id):
     )
 
 
+def quantity_before(entry, quantity, factor):
+    """The quantity without the event: the original one, unless it was edited since."""
+    before = entry.get("quantity_before")
+    if before is not None and safe_float(quantity) == round(before * factor, QUANTITY_PLACES):
+        return before
+    return round(safe_float(quantity) / factor, QUANTITY_PLACES)
+
+
+def price_before(entry, key, price, factor):
+    before = entry.get(key)
+    if before is not None and safe_float(price) == round(before / factor, UNIT_PRICE_PLACES):
+        return before
+    return round(safe_float(price) * factor, UNIT_PRICE_PLACES)
+
+
 def revert_transaction(conn, current_user_id, row, action_id):
     metadata = parse_metadata_value(row["metadata"]) or {}
     adjustments = list(metadata.get("corporate_adjustments") or [])
@@ -288,7 +309,7 @@ def revert_transaction(conn, current_user_id, row, action_id):
         metadata.pop("corporate_adjustments", None)
     factor = safe_float(entry.get("factor")) or 1
     if metadata.get("sale_price") not in (None, ""):
-        metadata["sale_price"] = round(safe_float(metadata["sale_price"]) * factor, UNIT_PRICE_PLACES)
+        metadata["sale_price"] = price_before(entry, "sale_price_before", metadata["sale_price"], factor)
     conn.execute(
         """
         UPDATE investment_transactions
@@ -297,8 +318,8 @@ def revert_transaction(conn, current_user_id, row, action_id):
         WHERE id = ? AND user_id = ?
         """,
         (
-            entry.get("quantity_before", round(safe_float(row["quantity"]) / factor, QUANTITY_PLACES)),
-            entry.get("unit_price_before", round(safe_float(row["unit_price"]) * factor, UNIT_PRICE_PLACES)),
+            quantity_before(entry, row["quantity"], factor),
+            price_before(entry, "unit_price_before", row["unit_price"], factor),
             encode_metadata(metadata),
             row["id"],
             current_user_id,

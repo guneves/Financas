@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertMessage, Badge, Button } from '../../components/ui'
 import { canUndo, decisionDetail, decisionTitle, noUndoLabel, undoToast } from '../../lib/autoDecisions'
 import { reviewApi } from '../../lib/dataApi'
-import { formatDateBR } from '../../lib/format'
+import { formatDateBR, getLocalDateString } from '../../lib/format'
 import { toast } from '../../lib/toast'
 
 // As decisoes automaticas (058) com "Desfazer": a lista de Ajustes > "Decidido
@@ -36,7 +36,8 @@ export default function AutoDecisionList({ items, compact = false }) {
             <div className="min-w-0">
               <p className={titleClass}>{decisionTitle(decision)}</p>
               <p className={lineClass}>
-                {formatDateBR(decision.created_at?.slice(0, 10))}
+                {/* O instante vem em UTC: o dia e o de quem le. */}
+                {decision.created_at ? formatDateBR(getLocalDateString(new Date(decision.created_at))) : ''}
                 {decisionDetail(decision) ? ` · ${decisionDetail(decision)}` : ''}
               </p>
             </div>

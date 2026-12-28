@@ -30,6 +30,7 @@ from services.import_payload import (  # noqa: F401  (as regras desta rota; os n
     existing_import_source_ids,
     fetch_import_rule,
     import_content_from_payload,
+    import_options_from_payload,
     import_source_id,
     read_import_rule_payload,
     read_rule_apply_scope,
@@ -220,14 +221,11 @@ def import_preview(current_user_id):
             account_id = resolve_account_id(conn, current_user_id, payload)
             rows, meta = statement_import.parse_statement(
                 content,
-                file_format=payload.get("format"),
-                filename=payload.get("filename"),
+                **import_options_from_payload(payload),
                 mapping=payload.get("mapping"),
-                delimiter=payload.get("delimiter"),
                 has_header=payload.get("has_header"),
                 decimal_separator=payload.get("decimal_separator", "auto"),
                 invert_sign=payload.get("invert_sign"),
-                skip_rows=payload.get("skip_rows", 0),
             )
         except statement_import.ImportError_ as exc:
             return validation_error(str(exc))

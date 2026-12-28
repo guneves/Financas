@@ -540,3 +540,13 @@ def test_a_fitid_repeated_in_one_file_is_two_transactions(client, auth):
     assert commit(client, auth, new_rows(body)).get_json()["created"] == 2
     # Reimportar o mesmo arquivo continua sem duplicar.
     assert preview(client, auth, content).get_json()["summary"]["duplicates"] == 2
+
+
+@pytest.mark.parametrize("options", [
+    {"delimiter": 5}, {"delimiter": ["a"]}, {"delimiter": '"'}, {"delimiter": "\n"},
+    {"format": 5}, {"filename": 5}, {"skip_rows": float("inf")},
+])
+def test_an_odd_reading_option_is_a_400(client, auth, options):
+    response = preview(client, auth, CSV_PT, **options)
+    assert response.status_code == 400, response.get_data(as_text=True)
+    assert response.get_json()["error"]

@@ -31,7 +31,10 @@ from services.proceeds_cash import apply_paid_proceeds
 from services.sharing import (
     check_split_fits,
     has_share_fields,
+    link_income,
+    linked_others_cents,
     parse_share,
+    relink_incomes,
 )
 from services.transaction_filters import (  # noqa: F401  (as regras desta rota; os nomes continuam valendo aqui)
     ALLOWED_TRANSACTION_TYPES,
@@ -317,12 +320,19 @@ def update_transaction(current_user_id, item_id):
             or not debit_card_owns(conn, current_user_id, item["card_id"], updates.get("account_id", item["account_id"]))
         ):
             updates["card_id"] = None
+        # So uma despesa e paga por uma receita (053).
+        if item["share_paid_by"] and final_type != "EXPENSE":
+            updates["share_paid_by"] = None
 
         assignments = ", ".join(f"{column} = ?" for column in updates)
         conn.execute(
             f"UPDATE transactions SET {assignments} WHERE id = ? AND user_id = ?",
             (*updates.values(), item_id, current_user_id),
         )
+        relink_incomes(conn, current_user_id, [item])
+        # A receita que pagou itens de A receber e mudou de valor.
+        if "amount" in updates and not has_share_fields(payload) and linked_others_cents(conn, current_user_id, item_id):
+            link_income(conn, current_user_id, item_id)
         updated = conn.execute(
             "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
             (item_id, current_user_id),
@@ -343,7 +353,7 @@ def update_transaction(current_user_id, item_id):
 def delete_transaction(current_user_id, item_id):
     with get_db() as conn:
         item = conn.execute(
-            "SELECT source_type FROM transactions WHERE id = ? AND user_id = ?",
+            "SELECT source_type, share_paid_by FROM transactions WHERE id = ? AND user_id = ?",
             (item_id, current_user_id),
         ).fetchone()
         if not item:
@@ -374,6 +384,7 @@ def delete_transaction(current_user_id, item_id):
         if cursor.rowcount == 0:
             conn.rollback()
             return jsonify({"deleted": False}), 404
+        relink_incomes(conn, current_user_id, [item])
         expired = trash.purge_expired(conn, current_user_id)
     trash.remove_purged_files(expired)
     return jsonify({"deleted": True, "undo_id": undo_id}), 200

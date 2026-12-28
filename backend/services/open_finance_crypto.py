@@ -285,13 +285,14 @@ def _late_fee(conn, current_user_id, existing, fee_amount):
 def _adopt_orphan(conn, current_user_id, buy, key, live_keys):
     """A operacao ja gravada de uma linha que a Pluggy reemitiu com outro id: a
     linha antiga nao esta mais entre as vivas, mesmo ativo, mesmo valor (ate
-    TWIN_CENTS), ate ADOPT_DAYS dias. Passa a ser desta linha; None sem ela."""
+    TWIN_CENTS), ate ADOPT_DAYS dias. Em qualquer estado: a compra que o dono
+    apagou continua apagada, a que espera nao vira duas. Passa a ser desta linha;
+    None sem ela."""
     day = parse_iso_date(buy["date"]).date()
     for row in conn.execute(
         f"""
         SELECT * FROM {OPERATIONS_TABLE}
-        WHERE user_id = ? AND pluggy_type = ? AND code = ? AND state IN ('RECORDED', 'LINKED')
-          AND investment_id IS NOT NULL AND trade_date BETWEEN ? AND ?
+        WHERE user_id = ? AND pluggy_type = ? AND code = ? AND trade_date BETWEEN ? AND ?
         ORDER BY trade_date, id
         """,
         (

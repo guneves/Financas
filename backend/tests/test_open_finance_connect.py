@@ -230,3 +230,11 @@ class TestIsolation:
             ("patch", "/api/open-finance/settings"),
         ):
             assert getattr(client, method)(path, json={}).status_code == 401
+
+
+@pytest.mark.parametrize("value", [["x"], {"a": 1}, 2 ** 70])
+def test_an_id_that_is_not_text_is_refused_never_a_500(world, value):
+    connected(world)
+    world.call("post", "/api/open-finance/connect-token", expected=400, json={"item_id": value})
+    world.call("post", "/api/open-finance/check/record", expected=400, json={"row_id": value})
+    world.call("post", "/api/open-finance/check/confirm", expected=400, json={"table": "transactions", "id": value})

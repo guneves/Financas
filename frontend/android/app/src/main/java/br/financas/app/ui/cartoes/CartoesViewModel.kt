@@ -209,9 +209,12 @@ class CartoesViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repo.ccInvoices().collect { load ->
                 when (load) {
-                    is Load.Cached -> if (data == null) {
-                        data = load.value
-                        failedEmpty = false
+                    is Load.Cached -> {
+                        if (data == null) {
+                            data = load.value
+                            failedEmpty = false
+                        }
+                        // Sempre: o aviso de uma releitura sem rede diz a hora desta copia.
                         offlineText = app.getString(R.string.lanc_offline, storedTimeLabel(load.storedAt))
                     }
                     is Load.Fresh -> {

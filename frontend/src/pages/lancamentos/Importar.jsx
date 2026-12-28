@@ -120,12 +120,14 @@ export default function Importar() {
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const fileInput = useRef(null)
+  // A ultima previa pedida: a resposta de uma anterior (outro arquivo, outra
+  // opcao) que chega depois nao vale mais.
+  const previewRequest = useRef(0)
   const [dragging, setDragging] = useState(false)
 
   const accountsQuery = useQuery({ queryKey: ['contas', 'ativas'], queryFn: () => accountsApi.list() })
   const categoriesQuery = useQuery({ queryKey: ['categorias', 'ativas'], queryFn: () => categoriesApi.list() })
-  useReportQueryError(accountsQuery, setError, 'Não foi possível carregar contas e categorias.')
-  useReportQueryError(categoriesQuery, setError, 'Não foi possível carregar contas e categorias.')
+  useReportQueryError([accountsQuery, categoriesQuery], setError, 'Não foi possível carregar contas e categorias.')
   const accounts = accountsQuery.data || NO_ITEMS
   const categories = categoriesQuery.data || NO_ITEMS
   const loading = accountsQuery.isPending || categoriesQuery.isPending
@@ -138,8 +140,12 @@ export default function Importar() {
 
   // `filename` vem explicito de handleFile: ali `file` ainda e o arquivo
   // anterior (setFile so vale no proximo render), e o nome decide CSV x OFX.
-  const runPreview = async (nextContent, nextOptions = options, nextMapping = mapping, nextAccountId = accountId, filename = file?.name) => {
+  // `keepChoices`: as mesmas linhas, lidas de novo por causa de uma regra; as
+  // desmarcadas e as categorias escolhidas a mao ficam.
+  const runPreview = async (nextContent, nextOptions = options, nextMapping = mapping, nextAccountId = accountId, filename = file?.name, keepChoices = false) => {
     if (!nextContent) return
+    previewRequest.current += 1
+    const request = previewRequest.current
     setParsing(true)
     setError('')
     setResult(null)
@@ -154,7 +160,9 @@ export default function Importar() {
         invert_sign: nextOptions.invert_sign,
         skip_rows: Number(nextOptions.skip_rows) || 0,
       })
+      if (request !== previewRequest.current) return
       setPreview(body)
+      if (keepChoices) return
       // Duplicadas e linhas com erro ficam de fora por padrao: o caso comum e
       // reimportar um arquivo que se sobrepoe ao anterior.
       const nextSelected = {}
@@ -164,10 +172,11 @@ export default function Importar() {
       setSelected(nextSelected)
       setOverrides({})
     } catch (requestError) {
+      if (request !== previewRequest.current) return
       setPreview(null)
       setError(requestError.message || 'Não foi possível ler o arquivo.')
     } finally {
-      setParsing(false)
+      if (request === previewRequest.current) setParsing(false)
     }
   }
 
@@ -265,13 +274,15 @@ export default function Importar() {
     setError('')
     try {
       await importRulesApi.create({ pattern, category_id: rowCategoryId(row, index) || undefined, category })
-      await runPreview(content, options, mapping, accountId)
+      await runPreview(content, options, mapping, accountId, file?.name, true)
     } catch (requestError) {
       setError(requestError.message || 'Não foi possível criar a regra.')
     }
   }
 
   const reset = () => {
+    previewRequest.current += 1
+    setParsing(false)
     setFile(null)
     setContent('')
     setPreview(null)
@@ -352,7 +363,9 @@ export default function Importar() {
           </Field>
         </div>
 
-        {preview ? (
+        {/* Sem previa (a leitura falhou) as opcoes continuam aqui: e nelas que
+            se conserta um separador ou um numero de linhas errado. */}
+        {preview || content ? (
           <Collapsible
             label="Opções de leitura"
             icon={Wand2}
@@ -373,7 +386,7 @@ export default function Importar() {
                   <option value=".">Ponto (1,234.56)</option>
                 </select>
               </Field>
-              <Field label="Separador de colunas" hint={preview.delimiter ? `Detectado: "${preview.delimiter}"` : 'Só vale para CSV'}>
+              <Field label="Separador de colunas" hint={preview?.delimiter ? `Detectado: "${preview.delimiter}"` : 'Só vale para CSV'}>
                 <select
                   value={options.delimiter}
                   onChange={(event) => handleOptionChange({ delimiter: event.target.value })}
@@ -408,7 +421,7 @@ export default function Importar() {
               </Field>
             </div>
 
-            {preview.columns?.length ? (
+            {preview?.columns?.length ? (
               <div className="mt-4 grid grid-cols-1 gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 sm:grid-cols-3">
                 {COLUMN_ROLES.map((role) => (
                   <Field key={role.key} label={role.label}>

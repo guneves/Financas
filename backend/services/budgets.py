@@ -456,7 +456,9 @@ def budget_month_spent(conn, current_user_id, category_id, month, *, spend=None,
     for child_id in children.get(category_id, []):
         if child_id in budgeted_ids:
             continue
-        total += budget_realized(fetch_category(conn, current_user_id, child_id), spend)
+        # A natureza e a do pai (como em /lines): a receita de uma filha INCOME
+        # nao e gasto do orcamento de despesa.
+        total += budget_realized({"id": child_id, "kind": category["kind"]}, spend)
     return total
 
 

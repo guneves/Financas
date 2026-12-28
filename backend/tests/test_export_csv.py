@@ -214,3 +214,13 @@ def test_portfolio_export_is_a_csv_with_the_header(client, auth):
 
 def test_portfolio_export_requires_authentication(client):
     assert client.get("/api/investments/portfolio/export").status_code == 401
+
+
+def test_a_description_never_opens_as_a_formula(client, auth):
+    """A mensagem de um Pix vem de quem o mandou; o valor negativo continua numero."""
+    create_transaction(client, auth, description='=HYPERLINK("http://x")')
+    row = csv_lines(export(client, auth))[1]
+    assert "'=HYPERLINK" in row
+    assert "-100,00" in row and "'-100,00" not in row
+    for start in "=+-@":
+        assert export_csv.format_cell(f"{start}1", "text") == f"'{start}1"

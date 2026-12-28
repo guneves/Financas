@@ -6,15 +6,19 @@
 // venda) e o corpo de CorporateActionsPanel.jsx — tudo inline na web, sem teste de la. Aqui
 // OperationsTest.kt. Diferenca deliberada: dinheiro em BigDecimal (a web soma em float e arredonda
 // o preco medio com toFixed(6); aqui 6 casas HALF_UP, igual fora do ruido de float).
+// Outra: o valor da renda fixa le "1.500" como 1500 (parseMoneyInput, parseInvested); na web o
+// campo e type="number".
 // Puro: nada de Android nem de Compose, roda nos testes de JVM.
 package br.financas.app.rules
 
 import br.financas.app.core.Js
+import br.financas.app.core.MoneyInput
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.formatDecimal
 import br.financas.app.core.formatPercent
 import br.financas.app.core.localDateOfTimestamp
+import br.financas.app.core.parseMoneyInput
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -88,6 +92,19 @@ object Operations {
 
     /** O parseAmount do formulario de lancamento: como [parseNumberInput], com ilegivel valendo 0. */
     fun parseAmount(raw: String?): BigDecimal = parseNumberInput(raw) ?: BigDecimal.ZERO
+
+    /**
+     * O valor aplicado da renda fixa: reais, nao preco unitario. "1.500" e 1500, como em todo campo
+     * de valor (parseMoneyInput); vazio vale 0 e ilegivel e null, como [parseNumberInput].
+     */
+    private fun parseInvested(raw: String?): BigDecimal? = when (val typed = parseMoneyInput(raw)) {
+        is MoneyInput.Amount -> typed.value
+        MoneyInput.Empty -> BigDecimal.ZERO
+        MoneyInput.Invalid -> null
+    }
+
+    private fun launchPrice(form: LaunchForm): BigDecimal =
+        if (form.mode == "BUY" && form.isFixedIncome) parseInvested(form.price) ?: BigDecimal.ZERO else parseAmount(form.price)
 
     // ---- Uma operacao da lista ----
 
@@ -266,7 +283,7 @@ object Operations {
      * regravados. Um campo recusado e [FormError] (ou o RateError/CashLinkError das outras regras).
      */
     fun editPayload(form: EditForm, metadata: JsonObject?): Map<String, Any?> {
-        val averagePrice = parseNumberInput(form.averagePrice)
+        val averagePrice = if (form.assetClass == "FIXED_INCOME") parseInvested(form.averagePrice) else parseNumberInput(form.averagePrice)
         val finalQuantity = if (form.assetClass == "FIXED_INCOME") BigDecimal.ONE else parseNumberInput(form.quantity)
         val otherCosts = if (form.otherCosts.isEmpty()) BigDecimal.ZERO else parseNumberInput(form.otherCosts)
         if (averagePrice == null || averagePrice.signum() < 0) throw FormError("Informe um preço/valor válido.")
@@ -390,7 +407,7 @@ object Operations {
     /** O "Valor total" ao vivo: venda q × p − custos (nunca negativo); renda fixa p + custos; compra q × p + custos. */
     fun launchTotal(form: LaunchForm): BigDecimal {
         val quantity = launchQuantity(form)
-        val price = parseAmount(form.price)
+        val price = launchPrice(form)
         val costs = parseAmount(form.otherCosts)
         return when {
             form.mode == "SELL" -> (quantity * price - costs).max(BigDecimal.ZERO)
@@ -450,7 +467,7 @@ object Operations {
     fun buyPayload(form: LaunchForm, existingCurrentPrice: BigDecimal?, existing: Boolean): Map<String, Any?> {
         val ticker = normalizeAssetName(form.tickerOrName)
         if (ticker.isEmpty()) throw FormError("Informe o ativo do lançamento.")
-        val price = parseAmount(form.price)
+        val price = launchPrice(form)
         val quantity = launchQuantity(form)
         val costs = parseAmount(form.otherCosts)
         if (price.signum() <= 0) throw FormError("Informe um preço válido.")

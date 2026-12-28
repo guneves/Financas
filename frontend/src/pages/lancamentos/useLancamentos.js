@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { creditCards } from '../../lib/cardFunctions'
 import {
   accountsApi,
@@ -9,7 +9,7 @@ import {
 } from '../../lib/dataApi'
 import { useOutbox } from '../../lib/outbox'
 import { PENDING, applyPendingToAccounts, pendingAsTransactions } from '../../lib/outboxRules'
-import { invalidateServerData, queryErrorMessage, useQuery } from '../../lib/queries'
+import { invalidateServerData, useQuery, useReportQueryError } from '../../lib/queries'
 import { useHome } from '../../lib/attention'
 import { activeAccounts, cardSignedAmount } from '../../lib/transactions'
 import {
@@ -73,12 +73,7 @@ export default function useLancamentos() {
   const data = query.data || EMPTY
   const [dataError, setDataError] = useState('')
 
-  useEffect(() => {
-    if (query.error) {
-      console.warn('Erro ao carregar movimentacoes:', query.error)
-      setDataError(queryErrorMessage(query, 'Não foi possível carregar os dados financeiros.'))
-    }
-  }, [query.error])
+  useReportQueryError(query, setDataError, 'Não foi possível carregar os dados financeiros.')
 
   // Recarrega depois de gravar: invalida o cache inteiro (lib/queries.js) e
   // espera a tela aberta buscar de novo.

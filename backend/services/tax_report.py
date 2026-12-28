@@ -28,7 +28,7 @@ from collections import defaultdict
 from asset_classes import is_crypto_asset
 from dates import local_now
 from db import get_db
-from irpf_text import br_money, build_irpf_text
+from irpf_text import br_money, br_quantity, build_irpf_text
 from money import rounded_money
 from services.crypto_tax import capital_gain_tax, monthly_crypto_tax
 from services.fixed_income import fixed_income_is_tax_free
@@ -142,7 +142,7 @@ def bens_e_direitos(investments, year, asset_names=None):
         now = current.get(key)
         before = previous.get(key)
         ticker = inv.get("ticker_or_name")
-        quantity_text = "" if inv.get("asset_class") == "FIXED_INCOME" else f"{now['quantity'] if now else 0:g} de "
+        quantity_text = "" if inv.get("asset_class") == "FIXED_INCOME" else f"{br_quantity(now['quantity'] if now else 0)} de "
         where = f" Custodiado no exterior, em {currency}." if currency != BASE_CURRENCY else ""
         items.append({
             "key": key,
