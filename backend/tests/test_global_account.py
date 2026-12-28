@@ -404,6 +404,20 @@ class TestConvert:
         error = world.call("patch", f"/api/accounts/{account}", expected=400, json={"currency": "USD"})["error"]
         assert "conta global" in error
 
+    @pytest.mark.parametrize("extra", [{"name": ""}, {"is_default": True}, {"type": "BROKERAGE"}])
+    def test_a_refused_edit_does_not_convert(self, world, extra):
+        world.account("Banco")
+        wise = world.account("Wise")
+        world.call("patch", f"/api/accounts/{wise}", expected=400, json={"currency": "USD", **extra})
+        [saved] = [row for row in world.call("get", "/api/accounts") if row["id"] == wise]
+        assert (saved["currency"], saved["is_default"], saved["type"]) == ("BRL", False, "CHECKING")
+
+    def test_convert_and_rename_in_one_edit(self, world):
+        world.account("Banco")
+        wise = world.account("Wise")
+        saved = world.call("patch", f"/api/accounts/{wise}", json={"currency": "USD", "name": "Wise dolar"})
+        assert (saved["currency"], saved["name"]) == ("USD", "Wise dolar")
+
     def test_a_dollar_account_never_goes_back(self, world):
         wise = world.account("Wise", currency="USD")
         assert world.call("patch", f"/api/accounts/{wise}", expected=400, json={"currency": "BRL"})["error"]
