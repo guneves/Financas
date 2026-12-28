@@ -563,7 +563,7 @@ export default function InvestmentLaunchModal({
             <input
               type="number"
               min="0"
-              step="0.01"
+              step="any"
               inputMode="decimal"
               value={form.price}
               onChange={(event) => updateForm('price', event.target.value)}

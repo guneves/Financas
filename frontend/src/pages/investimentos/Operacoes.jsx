@@ -440,13 +440,13 @@ export default function Operacoes() {
                 servidor (custo medio ponderado): nao ha o que editar. */}
             {!editModal.is_sale && (
               <Field label={editModal.is_redemption ? 'Base de custo resgatada (R$)' : editModal.asset_class === 'FIXED_INCOME' ? 'Valor aplicado (R$)' : 'Preço médio/base de custo (R$)'}>
-                <input type="number" step="0.01" value={editModal.average_price} onChange={(e) => setEditField('average_price', e.target.value)} className="app-input" required />
+                <input type="number" step="any" value={editModal.average_price} onChange={(e) => setEditField('average_price', e.target.value)} className="app-input" required />
               </Field>
             )}
 
             {editModal.is_sale && (
               <Field label="Preço de venda (R$)" hint="O custo da venda é o preço médio da posição na data, calculado pelo app.">
-                <input type="number" step="0.01" value={editModal.sale_price} onChange={(e) => setEditField('sale_price', e.target.value)} className="app-input" required />
+                <input type="number" step="any" value={editModal.sale_price} onChange={(e) => setEditField('sale_price', e.target.value)} className="app-input" required />
               </Field>
             )}
 
