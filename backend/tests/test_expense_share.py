@@ -271,3 +271,22 @@ def test_monthly_plan_counts_only_the_owner_part(client, auth, app_module, monke
     assert body["actual"]["spent_accounts"] == 20
     assert body["actual"]["spent_cards"] == 0
     assert body["actual"]["income"] == 0
+
+
+def test_the_statement_shows_the_others_part_of_the_whole_purchase(client, auth):
+    """O Extrato calcula "sua parte" do valor cheio: a parte dos outros e a soma
+    das parcelas, nao a da primeira."""
+    card = client.post(
+        "/api/credit-cards", headers=auth, json={"name": "Parcelado", "due_day": 10, "closing_day": 3},
+    ).get_json()
+    rows = client.post("/api/cc-expenses/purchases", headers=auth, json={
+        "card_id": card["id"], "category": "Compras", "description": "Fone", "total_amount": 300,
+        "purchase_date": "2026-03-01", "installments": 3,
+    }).get_json()
+    shared = client.patch(f"/api/cc-expenses/{rows[0]['id']}/share", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 150, "share_person": "Ana",
+    })
+    assert shared.status_code == 200, shared.get_data(as_text=True)
+    body = client.get("/api/cc-expenses/statement", headers=auth).get_json()
+    [entry] = body["items"] if isinstance(body, dict) else body
+    assert (entry["amount"], entry["share_others_amount"]) == (300, 150)
