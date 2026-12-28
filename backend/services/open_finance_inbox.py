@@ -215,6 +215,12 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
             **{field: tx[field] for field in ROW_FIELDS if field != "dedup_key"},
         )
         return place(conn, current_user_id, row_to_dict(_by_id(conn, current_user_id, existing["id"])), account, rules)
+    if _conflict_is_over(conn, current_user_id, existing, tx):
+        _update_row(
+            conn, current_user_id, existing["id"], conflict=None, conflict_amount_cents=None, conflict_at=None,
+            conflict_direction=None,
+        )
+        existing["conflict"] = None
     details = {field: tx[field] for field in ROW_FIELDS if field != "dedup_key" and existing[field] != tx[field]}
     if details:
         # Mesmo valor, outros detalhes (a pendente que liquidou): a linha
@@ -230,6 +236,31 @@ def _by_id(conn, current_user_id, row_id):
     return conn.execute(
         "SELECT * FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row_id, current_user_id),
     ).fetchone()
+
+
+def _conflict_is_over(conn, current_user_id, row, tx):
+    """The bank agrees with the row again: a transaction flagged `vanished` is
+    listed once more, or a `changed` amount went back to the recorded one. Left
+    flagged, the entry stayed free for another transaction of the same amount
+    (`pluggy_claimed()`), and after 7 days `conflict_resolution` wrote the stale
+    amount. Kept: the flag that an undone resolution put back (its amount is this
+    one), the row a salary portability cancelled, and an entry that another
+    transaction of the same side already took."""
+    if row.get("conflict") == "changed":
+        return row.get("conflict_amount_cents") != tx["amount_cents"] or (
+            row.get("conflict_direction") or tx["direction"]
+        ) != tx["direction"]
+    if row.get("conflict") != "vanished" or _cancelled_by_portability(conn, current_user_id, row):
+        return False
+    return conn.execute(
+        """
+        SELECT 1 FROM open_finance_transactions
+        WHERE user_id = ? AND id <> ? AND target_table = ? AND target_id = ? AND direction = ?
+          AND role <> 'REMOVED' AND COALESCE(conflict, '') <> 'vanished'
+        LIMIT 1
+        """,
+        (current_user_id, row["id"], row["target_table"], row["target_id"], row["direction"]),
+    ).fetchone() is None
 
 
 def _item_pending(conn, current_user_id, row):
@@ -1315,6 +1346,24 @@ def _portability_out_taken(conn, current_user_id, out_row, except_id):
          (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
     ).fetchall()
     return any(not is_auto_invest_row(row_to_dict(entry)) for entry in rows)
+
+
+def _cancelled_by_portability(conn, current_user_id, row):
+    """The touched side that `portability_pass_through()` flagged: the opposite
+    COVERED side of the same amount is in this account, up to PORTABILITY_DAYS away."""
+    day = date.fromisoformat(str(row["date"])[:10])
+    rows = conn.execute(
+        """
+        SELECT * FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND direction <> ? AND amount_cents = ?
+          AND date BETWEEN ? AND ? AND role = 'COVERED'
+        """,
+        (current_user_id, row["of_account_id"], row["direction"], int(row["amount_cents"]),
+         (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
+    ).fetchall()
+    if row["direction"] == "IN":
+        return any(is_portability_out(entry) for entry in rows)
+    return is_portability_out(row) and any(not is_auto_invest_row(entry) for entry in rows)
 
 
 def portability_pass_through(conn, current_user_id, row):
