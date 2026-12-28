@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Banknote, Briefcase, ChevronDown, Download, Info, Landmark, Pencil, PiggyBank, Plus, RefreshCw, Trash2, TrendingUp, X } from 'lucide-react'
 import InvestmentLaunchModal from '../../components/InvestmentLaunchModal'
 import CashLinkField, { cashLinkMetadata, emptyCashLink } from '../../components/CashLinkField'
@@ -22,6 +22,7 @@ import { investmentsApi } from '../../lib/dataApi'
 import { quoteFailureCount, quoteFailureGroups } from '../../lib/quoteUpdate'
 import { formatCurrency, formatDateBR, formatPercent, formatQuantity, formatSignedCurrency, getLocalDateString } from '../../lib/format'
 import { parseMoneyInput } from '../../lib/monthlyPlan'
+import { newClientId } from '../../lib/outboxRules'
 import { MASKED_CURRENCY, MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
 import PortfolioOverview from './PortfolioOverview'
@@ -197,13 +198,14 @@ export default function Posicao() {
   //
   // A conta e do servidor (POST /api/investments/redemptions): no Tesouro
   // agrupado, um resgate por compra, das mais antigas para as mais novas (PEPS).
-  const handlePartialSale = async ({ asset, amount, date, cashLink }) => {
+  const handlePartialSale = async ({ asset, amount, date, cashLink, clientId }) => {
     setLoading(true)
     try {
       await investmentsApi.redeem({
         position_id: asset.id,
         amount,
         date,
+        client_id: clientId,
         ...cashLinkMetadata(cashLink)
       })
 
@@ -548,6 +550,12 @@ function RedeemSheet({ asset, onClose, onSave }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [openedFor, setOpenedFor] = useState(null)
+  // Um id por abertura (o servidor nao grava duas vezes): tentar de novo depois
+  // de uma resposta perdida nao repete o resgate.
+  const [clientId, setClientId] = useState('')
+  useEffect(() => {
+    if (asset) setClientId(newClientId())
+  }, [asset])
   if (asset && asset !== openedFor) {
     setOpenedFor(asset)
     setForm({ amount: '', date: getLocalDateString() })
@@ -569,7 +577,7 @@ function RedeemSheet({ asset, onClose, onSave }) {
     }
     setSaving(true)
     try {
-      await onSave({ asset, amount, date: form.date, cashLink })
+      await onSave({ asset, amount, date: form.date, cashLink, clientId })
     } catch (requestError) {
       setError(requestError.message || 'Não foi possível registrar o resgate.')
     } finally {
