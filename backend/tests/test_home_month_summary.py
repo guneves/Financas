@@ -48,3 +48,19 @@ def test_a_month_line_counts_in_the_balance_and_never_in_the_pace(client, auth, 
     with db.get_db() as conn:
         spending = panels.monthly_spending(conn, user["id"], ["2026-08"])
     assert spending["2026-08"]["total"] == 0
+
+
+def test_a_transfer_between_the_corretora_and_the_global_account_is_not_flow(client, auth, user):
+    """A Corretora esta fora do saldo em contas, e a transferencia para outra moeda
+    nao e aporte nem resgate."""
+    account(client, auth, "Banco")
+    broker = account(client, auth, "Corretora", type="BROKERAGE")
+    wise = account(client, auth, "Wise", currency="USD", initial_balance=0)
+    for origin, target, amount, received in ((broker, wise, 550, 100), (wise, broker, 20, 110)):
+        response = client.post("/api/transfers", headers=auth, json={
+            "account_id": origin, "transfer_account_id": target, "amount": amount,
+            "transfer_amount": received, "date": "2026-10-06",
+        })
+        assert response.status_code in (200, 201), response.get_data(as_text=True)
+    [october] = flow(user, ["2026-10"])
+    assert (october["balance"], october["invested"], october["redeemed"]) == (1000, 0, 0)
