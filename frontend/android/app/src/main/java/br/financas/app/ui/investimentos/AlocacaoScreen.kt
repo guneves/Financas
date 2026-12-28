@@ -115,9 +115,8 @@ private fun ContributionPanel(data: AllocationDto, viewModel: AlocacaoViewModel)
             }
             if (viewModel.contribution.signum() > 0) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // O que voce vai aportar, dividido: nao e saldo da carteira (a web tambem mostra).
                     data.classes.filter { (it.suggested ?: BigDecimal.ZERO).signum() > 0 }.forEach {
-                        Badge("${PortfolioView.classLabel(it.assetClass)}: ${formatCurrency(it.suggested)}", BadgeTone.INFO)
+                        Badge("${PortfolioView.classLabel(it.assetClass)}: ${moneyOrMasked(it.suggested, viewModel.hidden)}", BadgeTone.INFO)
                     }
                 }
             }
@@ -213,7 +212,7 @@ private fun ClassRow(item: AllocationClassDto, viewModel: AlocacaoViewModel, has
         AllocationBar(item.percent, item.targetPercent)
         val suggested = item.suggested ?: BigDecimal.ZERO
         if (hasContribution && suggested.signum() > 0) {
-            Text(stringResource(R.string.inv_aloc_contribute, formatCurrency(suggested)), color = palette["sky-700"], fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(R.string.inv_aloc_contribute, money(suggested)), color = palette["sky-700"], fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         } else {
             val gap = AllocationRules.gapText(item.gapValue, money)
             if (gap.isNotEmpty()) Text(gap, color = palette["zinc-600"], fontSize = 13.sp)
@@ -239,7 +238,7 @@ private fun ClassRow(item: AllocationClassDto, viewModel: AlocacaoViewModel, has
                         Text(moneyOrMasked(asset.value, viewModel.hidden), color = palette["zinc-700"], fontSize = 13.sp)
                         val suggested = asset.suggested ?: BigDecimal.ZERO
                         val right = when {
-                            hasContribution -> if (suggested.signum() > 0) formatCurrency(suggested) else "—"
+                            hasContribution -> if (suggested.signum() > 0) money(suggested) else "—"
                             else -> AllocationRules.gapText(asset.gapValue, money).ifEmpty { "—" }
                         }
                         Text(right, color = if (hasContribution && suggested.signum() > 0) palette["sky-700"] else palette["zinc-600"], fontSize = 12.sp)

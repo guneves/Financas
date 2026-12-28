@@ -9,9 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
+import br.financas.app.core.MoneyInput
 import br.financas.app.core.getLocalDateString
 import br.financas.app.core.moneyInputValue
+import br.financas.app.core.parseMoneyInput
 import br.financas.app.data.AccountDto
 import br.financas.app.data.ApiException
 import br.financas.app.data.AppGraph
@@ -45,7 +46,12 @@ data class RedeemSheet(
     val amount: String,
     val date: String,
     val cashLink: PortfolioAccount.CashLink,
-)
+    /** Um por sheet aberto: tentar de novo depois de uma resposta perdida nao grava dois resgates (042). */
+    val clientId: String = OutboxRules.newClientId(),
+) {
+    /** O valor digitado, em reais ("1.500" e 1500); null se vazio ou ilegivel. */
+    val typedAmount: BigDecimal? get() = (parseMoneyInput(amount) as? MoneyInput.Amount)?.value
+}
 
 /**
  * Investimentos › Posicao nativo (12-investimentos-posicao.md): a carteira do servidor (copia
@@ -318,7 +324,7 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
     fun saveRedeem() {
         val sheet = redeem ?: return
         if (redeemSaving) return
-        val amount = Operations.parseNumberInput(sheet.amount)
+        val amount = sheet.typedAmount
         val limit = sheet.asset.currentValue ?: BigDecimal.ZERO
         if (amount == null || amount.signum() <= 0 || amount > limit) {
             redeemError = app.getString(R.string.inv_redeem_range, br.financas.app.ui.lancamentos.moneyOrMasked(limit, hidden))
@@ -336,8 +342,7 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
         }
         val body = linkedMapOf<String, Any?>("position_id" to sheet.asset.id, "amount" to amount, "date" to sheet.date)
         body.putAll(cash)
-        // Um toque duplo (ou um reenvio) nao grava dois resgates (042).
-        body["client_id"] = OutboxRules.newClientId()
+        body["client_id"] = sheet.clientId
         redeemSaving = true
         redeemError = ""
         graph.appScope.launch {
@@ -347,7 +352,7 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
             when {
                 error == null -> {
                     redeem = null
-                    notice(app.getString(R.string.inv_redeem_saved, formatCurrency(amount)))
+                    notice(app.getString(R.string.inv_redeem_saved, br.financas.app.ui.lancamentos.moneyOrMasked(amount, hidden)))
                     ProceedsSync.afterWrite(app, "/api/investments/redemptions") { reread() }
                     reread()
                 }

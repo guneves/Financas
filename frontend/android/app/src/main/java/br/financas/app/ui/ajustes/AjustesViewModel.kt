@@ -291,7 +291,8 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
     private fun readMe() {
         viewModelScope.launch {
             me.collect(app, repo.me(), R.string.ajustes_profile_failed)
-            if (username == null) username = me.value?.user?.username.orEmpty()
+            // Sem resposta nem copia, continua null: a proxima leitura preenche o campo.
+            if (username == null) username = me.value?.let { it.user?.username.orEmpty() }
         }
     }
 
@@ -301,7 +302,7 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
 
     /** Desfaz uma decisao automatica: a regra nao volta a mexer naquele lancamento. */
     fun undoDecision(decision: AutoDecisionDto) {
-        if (!AutoDecisions.canUndo(decision)) return
+        if (busy || !AutoDecisions.canUndo(decision)) return
         undoingId = decision.id
         write(R.string.ajustes_automatico_undo_failed, { graph.review.undoAutomatic(decision.id) }, onFail = { undoingId = null }) {
             undoingId = null

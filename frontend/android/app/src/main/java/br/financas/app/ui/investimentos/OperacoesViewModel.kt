@@ -43,6 +43,8 @@ data class CorporateForm(
     val ratioTo: String = "2",
     val bonusUnitCost: String = "",
     val notes: String = "",
+    /** Um por sheet aberto: tentar de novo depois de uma resposta perdida nao registra o evento duas vezes (042). */
+    val clientId: String = OutboxRules.newClientId(),
 )
 
 /**
@@ -288,8 +290,7 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
         val form = corporate ?: return
         if (corporateSaving) return
         val body = LinkedHashMap(Operations.corporateActionPayload(form.assetId, form.actionType, form.exDate, form.ratioFrom, form.ratioTo, form.bonusUnitCost, form.notes))
-        // Um toque duplo nao registra o evento duas vezes (042).
-        body["client_id"] = OutboxRules.newClientId()
+        body["client_id"] = form.clientId
         corporateSaving = true
         corporateError = ""
         graph.appScope.launch {

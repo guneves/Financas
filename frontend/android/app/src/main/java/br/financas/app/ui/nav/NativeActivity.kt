@@ -313,8 +313,13 @@ private fun NavHostController.openSection(section: ShellNav.Section) {
 
 private const val PAGE_FADE_MS = 120
 
-/** Sem sessao: o login, e nada por baixo dele. */
+/**
+ * Sem sessao: o login, e nada por baixo dele. As paginas que a troca de aba guardou (openTab,
+ * openSection) saem junto: com os ViewModels, traziam os dados da sessao de antes ao proximo login.
+ */
 private fun NavHostController.toLogin() {
+    // O Inicio fica de fora: ele nunca e guardado, so fica embaixo.
+    (NativeRoutes.ALL - NativeRoutes.HOME + NativeRoutes.CONTA_GLOBAL).forEach { clearBackStack(it) }
     navigate(NativeRoutes.LOGIN) {
         launchSingleTop = true
         popUpTo(graph.id) { inclusive = true }
