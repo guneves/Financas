@@ -20,6 +20,7 @@ import br.financas.app.rules.ApkUpdateTexts
 import br.financas.app.rules.PendingRow
 import br.financas.app.rules.PendingRows
 import br.financas.app.ui.ajustes.AjustesViewModel
+import br.financas.app.ui.theme.ShellPrefs
 import br.financas.app.update.ApkUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +51,10 @@ class ShellViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sem rede de verdade por baixo (a VPN nao conta): a pilula diz "Sem conexão". */
     var offline by mutableStateOf(false)
+        private set
+
+    /** O modo privado (o olho das telas): os valores de Pendentes tambem somem. */
+    var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
         private set
 
     var pendingOpen by mutableStateOf(false)
@@ -117,6 +122,7 @@ class ShellViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A fila e a rede de novo (ao voltar para a frente, depois de uma escrita). */
     fun refresh() {
+        hidden = ShellPrefs.valuesHidden(app) ?: hidden
         readNetwork()
         viewModelScope.launch {
             rows = withContext(Dispatchers.IO) {

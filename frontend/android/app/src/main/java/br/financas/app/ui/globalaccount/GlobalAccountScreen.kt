@@ -39,6 +39,7 @@ import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.NativeTopBar
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.planejar.PlanejarScaffold
@@ -242,7 +243,7 @@ private fun StatementRow(row: GlobalAccount.Row, currency: String, viewModel: Gl
                     append(" ")
                     append(row.counterpart)
                 }
-                row.sourceAmount?.let { append(" · saiu ").append(formatCurrency(it)) }
+                row.sourceAmount?.let { append(" · saiu ").append(PrivacyText.money(it, viewModel.hidden)) }
                 rate?.let { append(" · ").append(formatCurrency(it)).append(" por ").append(currency) }
             }
             Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -251,7 +252,7 @@ private fun StatementRow(row: GlobalAccount.Row, currency: String, viewModel: Gl
             Text(stringResource(R.string.global_pending_value, currency), fontSize = 13.sp, color = palette.warning)
         } else {
             Text(
-                formatSignedForeignCurrency(row.native, row.direction, currency),
+                if (viewModel.hidden) MASKED_FOREIGN else formatSignedForeignCurrency(row.native, row.direction, currency),
                 fontWeight = FontWeight.SemiBold,
                 color = if (row.direction > 0) palette.gain else palette.text,
                 maxLines = 1,

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
-import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.rules.ApkUpdateTexts
 import br.financas.app.rules.PendingRow
@@ -58,6 +57,7 @@ import br.financas.app.ui.components.FitText
 import br.financas.app.ui.components.cappedFontSize
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.theme.LocalPalette
 
 // ---- A barra de baixo ----
@@ -217,11 +217,12 @@ fun PendingSheet(viewModel: ShellViewModel, onEdit: (PendingRow) -> Unit) {
                         if (index > 0) HorizontalDivider(color = palette["zinc-100"])
                         PendingRowView(
                             row = row,
+                            hidden = viewModel.hidden,
                             onEdit = { onEdit(row) },
                             onDiscard = {
                                 confirm = ConfirmRequest(
                                     title = discardTitle,
-                                    message = PendingRows.discardMessage(row, ::formatCurrency),
+                                    message = PendingRows.discardMessage(row) { PrivacyText.money(it, viewModel.hidden) },
                                     confirmLabel = discardLabel,
                                     onConfirm = { viewModel.discard(row) },
                                 )
@@ -236,7 +237,7 @@ fun PendingSheet(viewModel: ShellViewModel, onEdit: (PendingRow) -> Unit) {
 }
 
 @Composable
-private fun PendingRowView(row: PendingRow, onEdit: () -> Unit, onDiscard: () -> Unit) {
+private fun PendingRowView(row: PendingRow, hidden: Boolean, onEdit: () -> Unit, onDiscard: () -> Unit) {
     val palette = LocalPalette.current
     val fix = stringResource(R.string.shell_pending_fix)
     val discard = stringResource(R.string.shell_pending_discard)
@@ -263,7 +264,7 @@ private fun PendingRowView(row: PendingRow, onEdit: () -> Unit, onDiscard: () ->
             row.lastError?.let { Text(it, color = palette["amber-800"], fontSize = 12.sp, fontWeight = FontWeight.Medium) }
         }
         Text(
-            formatCurrency(row.amount),
+            PrivacyText.money(row.amount, hidden),
             color = palette.text,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
