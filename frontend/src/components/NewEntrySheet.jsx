@@ -194,7 +194,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
     if (editingItem) {
       const updated = await updateItem(editingItem.client_id, { kind, payload })
       if (!updated) {
-        throw new Error('Este lançamento foi enviado enquanto você o corrigia, com os valores antigos. Corrija-o na tela de lançamentos.')
+        throw new Error('Este lançamento já foi enviado ao servidor com os valores antigos. Corrija-o no Extrato ou em Cartões.')
       }
       flush().catch(() => {})
       await finish(`${label} pendente atualizada.`, { tone: 'info' })
