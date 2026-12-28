@@ -192,7 +192,10 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
   // aberto para correcao e regravado na fila com o mesmo client_id.
   const submitEntry = async (kind, payload, label) => {
     if (editingItem) {
-      await updateItem(editingItem.client_id, { kind, payload })
+      const updated = await updateItem(editingItem.client_id, { kind, payload })
+      if (!updated) {
+        throw new Error('Este lançamento foi enviado enquanto você o corrigia, com os valores antigos. Corrija-o na tela de lançamentos.')
+      }
       flush().catch(() => {})
       await finish(`${label} pendente atualizada.`, { tone: 'info' })
       return
