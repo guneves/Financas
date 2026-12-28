@@ -219,12 +219,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         when (val cause = load.error) {
             is ApiException.Network, is ApiException.BadResponse -> {
                 offline = true
+                // O que se ve e a copia da ultima leitura: o aviso diz a hora dela.
+                cachedAt = load.cached?.storedAt ?: cachedAt
                 if (!hadData && load.cached == null) loadError = app.getString(R.string.data_offline)
             }
             is ApiException.Unauthorized -> expire(cause.serverMessage)
             is ApiException.Http ->
                 if (cause.status in 300..399) {
                     offline = true
+                    cachedAt = load.cached?.storedAt ?: cachedAt
                 } else {
                     loadError = cause.serverMessage ?: app.getString(R.string.home_load_failed)
                 }
