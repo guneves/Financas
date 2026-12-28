@@ -55,7 +55,13 @@ def get_db():
     # Vale por conexao, nao fica no arquivo: sem isto cada gravacao espera um
     # fsync (FULL). Em WAL, NORMAL nao corrompe o banco.
     conn.execute("PRAGMA synchronous = NORMAL")
+    # O LIKE do SQLite so ignora caixa em ASCII: "ÁGUA" nao casava com "água".
+    conn.create_function("casefold", 1, _casefold, deterministic=True)
     return conn
+
+
+def _casefold(value):
+    return None if value is None else str(value).casefold()
 
 
 def begin_write(conn):

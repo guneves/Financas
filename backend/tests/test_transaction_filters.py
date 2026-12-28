@@ -197,3 +197,10 @@ def test_filter_by_another_users_account_returns_nothing(client, auth, other_use
     theirs = create_account(client, other_user["headers"], "Conta deles")
     create_transaction(client, other_user["headers"], account_id=theirs["id"], description="x")
     assert search(client, auth, account_id=theirs["id"]) == []
+
+
+def test_text_search_ignores_case_in_accented_letters(client, auth):
+    create_transaction(client, auth, description="PÃO DE AÇÚCAR", category="Alimentação")
+    create_transaction(client, auth, description="Cinema", category="Lazer")
+    assert descriptions(search(client, auth, q="pão de açúcar")) == ["PÃO DE AÇÚCAR"]
+    assert descriptions(search(client, auth, q="ALIMENTAÇÃO")) == ["PÃO DE AÇÚCAR"]

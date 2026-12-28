@@ -90,9 +90,9 @@ def transaction_filter_clause(conn, current_user_id, args):
     if len(text) > 100:
         raise ValidationError("Busca deve ter no maximo 100 caracteres.")
     if text:
-        pattern = f"%{escape_like(text)}%"
+        pattern = f"%{escape_like(text.casefold())}%"
         clauses.append(
-            "(description LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"
+            "(casefold(description) LIKE ? ESCAPE '\\' OR casefold(category) LIKE ? ESCAPE '\\')"
         )
         params.extend([pattern, pattern])
 
