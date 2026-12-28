@@ -1,0 +1,61 @@
+"""Cotacao digitada na Posicao ("Editar cotação", PATCH price-by-asset).
+
+Um ativo de "Outros" sem fonte de mercado tem uma cotacao por operacao, gravada
+no lancamento, e ela vence a do ativo: a cotacao manual gravava so a do ativo,
+a tela dizia "Cotação salva" e o valor nao mudava.
+"""
+
+import pytest
+
+
+def trade(client, auth, quantity, price, date, *, sale_price=True):
+    metadata = {"purchase_date": date}
+    if quantity < 0:
+        metadata = {"sale_date": date, **({"sale_price": price} if sale_price else {})}
+    response = client.post("/api/investments", headers=auth, json={
+        "asset_class": "OTHER", "ticker_or_name": "OURO", "quantity": quantity,
+        "average_price": price, "current_price": price, "metadata": metadata,
+    })
+    assert response.status_code == 201, response.get_data(as_text=True)
+    body = response.get_json()
+    return body[0] if isinstance(body, list) else body
+
+
+def set_price(client, auth, asset_id, price):
+    return client.patch(
+        f"/api/investments/price-by-asset/{asset_id}", headers=auth,
+        json={"asset_class": "OTHER", "current_price": price},
+    )
+
+
+def portfolio(client, auth):
+    body = client.get("/api/investments/portfolio?refresh_prices=false", headers=auth).get_json()
+    [asset] = [item for item in body["assets"] if item["ticker"] == "OURO"]
+    return asset, body["realized_result"]
+
+
+def test_the_manual_price_is_the_price_of_the_position(client, auth):
+    asset_id = trade(client, auth, 10, 100.0, "2026-01-10")["asset_id"]
+    trade(client, auth, 10, 120.0, "2026-02-10")
+    for price in (150.0, 140.0):
+        assert set_price(client, auth, asset_id, price).get_json() == {"updated": 1}
+        asset, _ = portfolio(client, auth)
+        assert (asset["current_price"], asset["current_value"]) == (price, 20 * price)
+
+
+@pytest.mark.parametrize("sale_price", [True, False])
+def test_a_past_sale_keeps_its_result(client, auth, sale_price):
+    asset_id = trade(client, auth, 10, 100.0, "2026-01-10")["asset_id"]
+    trade(client, auth, -4, 130.0, "2026-02-10", sale_price=sale_price)
+    _, before = portfolio(client, auth)
+    set_price(client, auth, asset_id, 200.0)
+    asset, after = portfolio(client, auth)
+    assert after == before
+    if sale_price:
+        assert asset["current_value"] == 1200
+
+
+def test_another_users_asset_is_not_found(client, auth, other_user):
+    asset_id = trade(client, auth, 10, 100.0, "2026-01-10")["asset_id"]
+    assert set_price(client, other_user["headers"], asset_id, 1.0).status_code == 404
+    assert portfolio(client, auth)[0]["current_value"] == 1000
