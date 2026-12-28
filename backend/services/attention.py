@@ -106,8 +106,12 @@ def autopay_shortfalls(conn, current_user_id, invoices, accounts, today):
         due = invoice["due_date"]
         if not account_id or due < today_text or due > limit_text:
             continue
+        # O que o debito tira da conta (payment_total): o credito de uma fatura
+        # anterior abate, e uma fatura em credito nao paga a de outro cartao.
+        if invoice["payment_total"] <= 0:
+            continue
         entry = by_account.setdefault(account_id, {"total": Decimal("0"), "first_due": due})
-        entry["total"] += invoice["total"]
+        entry["total"] += invoice["payment_total"]
         entry["first_due"] = min(entry["first_due"], due)
 
     accounts_by_id = {account["id"]: account for account in accounts}
