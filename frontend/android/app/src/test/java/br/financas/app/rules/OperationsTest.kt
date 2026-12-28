@@ -166,6 +166,22 @@ class OperationsTest {
     }
 
     @Test
+    fun theFixedIncomeValueReadsADotAsThousandsLikeEveryAmountInReais() {
+        val fixed = LaunchForm(assetType = "FIXED_INCOME", tickerOrName = "CDB", date = "2026-10-01", price = "1.500", fixedIncome = FixedIncome.emptyFixedIncomeForm().copy(rate = "100"), cashLink = PortfolioAccount.CashLink(true, "c1", false))
+        assertEquals(0, money("1500").compareTo(Operations.launchTotal(fixed)))
+        assertEquals(0, money("1500").compareTo(Operations.buyPayload(fixed, null, existing = false)["average_price"] as BigDecimal))
+        // O preco unitario de uma acao continua com o ponto como decimal.
+        assertEquals(0, money("15").compareTo(Operations.launchTotal(LaunchForm(quantity = "10", price = "1.500"))))
+    }
+
+    @Test
+    fun editingAFixedIncomeValueReadsADotAsThousandsToo() {
+        val saved = movement("1", average = "1000", assetClass = "FIXED_INCOME", metadata = """{"purchase_date":"2026-09-01","fixed_income_type":"CDB","rate_type":"POST_FIXED","indexer":"CDI","cdi_percentage":100}""")
+        val form = Operations.editForm(saved, "CDB", Operations.fixedIncomeMetadata(saved.metadata)).copy(averagePrice = "1.500")
+        assertEquals(0, money("1500").compareTo(Operations.editPayload(form, saved.metadata)["average_price"] as BigDecimal))
+    }
+
+    @Test
     fun buyBodyLikeTheWeb() {
         val form = LaunchForm(tickerOrName = " petr4 ", date = "2026-10-22", quantity = "3", price = "10", otherCosts = "1", cashLink = PortfolioAccount.CashLink(true, "c1", false))
         val body = Operations.buyPayload(form, null, existing = false)
