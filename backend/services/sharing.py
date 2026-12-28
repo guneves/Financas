@@ -54,7 +54,7 @@ def parse_share(payload, amount):
     """Os campos de divisao de um payload contra o valor total `amount`.
 
     Devolve as colunas a gravar. `share_mode` vazio (ou "MINE") volta a ser so
-    do dono e limpa tudo, inclusive o "pago".
+    do dono e limpa tudo, inclusive o "pago" e a receita que pagou.
     """
     raw_mode = str(payload.get("share_mode") or "").strip().upper()
     if raw_mode in ("", "MINE"):
@@ -63,6 +63,7 @@ def parse_share(payload, amount):
             "share_others_amount": None,
             "share_person": None,
             "share_settled_at": None,
+            "share_paid_by": None,
         }
     if raw_mode not in SHARE_MODES:
         raise ValidationError("De quem e: opcao invalida.")
@@ -134,17 +135,14 @@ def update_purchase_share(conn, current_user_id, expense_id, payload):
         raise ValidationError("Um estorno nao se divide.")
     amounts = [safe_float(row["amount"]) for row in rows]
     share = parse_share(payload, sum(amounts))
-    settled = share.pop("share_settled_at", "keep")
+    mine = share["share_mode"] is None
     if share["share_mode"] == "SPLIT":
         per_row = split_across_installments(amounts, share["share_others_amount"])
     else:
         per_row = [None] * len(rows)
     for row, others in zip(rows, per_row):
         values = [share["share_mode"], others, share["share_person"]]
-        settled_clause = ""
-        if settled != "keep":
-            settled_clause = ", share_settled_at = ?"
-            values.append(settled)
+        settled_clause = ", share_settled_at = NULL, share_paid_by = NULL" if mine else ""
         conn.execute(
             f"""
             UPDATE cc_expenses
@@ -153,6 +151,7 @@ def update_purchase_share(conn, current_user_id, expense_id, payload):
             """,
             (*values, row["id"], current_user_id),
         )
+    relink_incomes(conn, current_user_id, rows)
     return [row_to_dict(row) for row in purchase_rows(conn, current_user_id, expense_id)]
 
 
@@ -383,6 +382,14 @@ def link_income(conn, current_user_id, income_id):
             current_user_id,
         ),
     )
+
+
+def relink_incomes(conn, current_user_id, rows):
+    """Um item de A receber ja pago mudou, saiu ou voltou: a receita que o pagou e
+    recalculada. `rows` sao as linhas com o `share_paid_by` que valia antes; sem
+    isto ela continuava abatida por um item que nao existe mais."""
+    for income_id in {row["share_paid_by"] for row in rows if row["share_paid_by"]}:
+        link_income(conn, current_user_id, income_id)
 
 
 CANDIDATE_DAYS_BEFORE = 7

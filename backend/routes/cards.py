@@ -62,7 +62,7 @@ from services.invoices import (
     signed_amount_sql,
     undo_invoice_payment,
 )
-from services.sharing import update_purchase_share
+from services.sharing import relink_incomes, update_purchase_share
 from source_types import CC_INVOICE_PAYMENT_SOURCE_TYPE
 from validators import (
     MAX_YEAR,
@@ -374,10 +374,16 @@ def cc_expenses(current_user_id):
                 )
             # Os comprovantes saem pelo CASCADE; os arquivos, depois do commit.
             stored_names = cc_expense_attachment_names(conn, current_user_id, expense_ids=ids)
+            settled = conn.execute(
+                "SELECT share_paid_by FROM cc_expenses WHERE user_id = ? AND share_paid_by IS NOT NULL"
+                f" AND id IN ({placeholders})",
+                [current_user_id, *ids],
+            ).fetchall()
             cursor = conn.execute(
                 f"DELETE FROM cc_expenses WHERE user_id = ? AND id IN ({placeholders})",
                 [current_user_id, *ids],
             )
+            relink_incomes(conn, current_user_id, settled)
         remove_attachment_files(current_user_id, stored_names)
         return jsonify({"deleted": cursor.rowcount}), 200
 
@@ -557,11 +563,12 @@ def delete_cc_purchase(current_user_id, item_id):
         # Desfazer (060): as parcelas e os comprovantes vao para deleted_items;
         # os arquivos ficam no disco ate a entrada expirar.
         open_placeholders = ",".join("?" for _ in open_ids)
+        open_rows = conn.execute(
+            f"SELECT * FROM cc_expenses WHERE user_id = ? AND id IN ({open_placeholders})",
+            [current_user_id, *open_ids],
+        ).fetchall()
         undo_id = trash.stash(conn, current_user_id, "cc_purchase", {
-            "cc_expenses": conn.execute(
-                f"SELECT * FROM cc_expenses WHERE user_id = ? AND id IN ({open_placeholders})",
-                [current_user_id, *open_ids],
-            ).fetchall(),
+            "cc_expenses": open_rows,
             "cc_expense_attachments": conn.execute(
                 f"SELECT * FROM cc_expense_attachments WHERE user_id = ? AND cc_expense_id IN ({open_placeholders})",
                 [current_user_id, *open_ids],
@@ -571,6 +578,7 @@ def delete_cc_purchase(current_user_id, item_id):
             f"DELETE FROM cc_expenses WHERE user_id = ? AND status = 'OPEN' AND id IN ({open_placeholders})",
             [current_user_id, *open_ids],
         )
+        relink_incomes(conn, current_user_id, open_rows)
         expired = trash.purge_expired(conn, current_user_id)
     trash.remove_purged_files(expired)
     return jsonify({

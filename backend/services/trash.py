@@ -18,6 +18,7 @@ import uuid
 
 from db import get_db
 from services.attachments import remove_attachment_files
+from services.sharing import relink_incomes
 
 # Quanto tempo o "Desfazer" vale (o aviso some antes; a folga cobre a rede lenta).
 UNDO_SECONDS = 600
@@ -91,6 +92,8 @@ def restore(conn, current_user_id, undo_id):
             except sqlite3.IntegrityError as exc:  # a chave de origem (source_type/source_id) ja voltou
                 raise UndoConflict("Esse lançamento já voltou por outro caminho.") from exc
         restored[table] = [item["id"] for item in rows]
+        if table not in ATTACHMENT_TABLES:
+            relink_incomes(conn, current_user_id, rows)
     conn.execute("DELETE FROM deleted_items WHERE id = ? AND user_id = ?", (undo_id, current_user_id))
     return {"kind": row["kind"], "restored": restored}
 

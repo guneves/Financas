@@ -186,3 +186,111 @@ def test_the_income_must_be_an_income_of_the_owner(client, auth, account, other_
         response = client.post("/api/receivables/settle", headers=auth, json={"cc_expense_ids": [item], "income_id": bad})
         assert response.status_code == 400
     assert client.get("/api/receivables", headers=auth).get_json()[0]["settled_at"] is None
+
+
+def march_income(user):
+    return flow(user, "2026-03")["income"]
+
+
+def settled_purchase(client, auth, account, total=230.28, received=300):
+    pix = income(client, auth, account, received, "2026-03-02")
+    item = purchase_for(client, auth, "Tio", total=total)
+    settle(client, auth, cc_expense_ids=[item], income_id=pix)
+    return pix, item
+
+
+def settled_expense(client, auth, account, amount=100, received=300):
+    pix = income(client, auth, account, received, "2026-03-02")
+    item = expense_for(client, auth, account, "Tio", amount, "2026-03-01")
+    settle(client, auth, transaction_ids=[item], income_id=pix)
+    return pix, item
+
+
+def test_an_expense_back_to_mine_gives_the_income_back(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    assert march_income(user) == 200
+    client.patch(f"/api/transactions/{item}", headers=auth, json={"share_mode": "MINE"})
+    assert march_income(user) == 300
+    assert row_of(item)["share_paid_by"] is None
+    # De outra pessoa outra vez: a receber, sem a receita que ja pagou.
+    client.patch(f"/api/transactions/{item}", headers=auth, json={"share_mode": "OTHERS", "share_person": "Tio"})
+    [listed] = client.get("/api/receivables", headers=auth).get_json()
+    assert listed["paid_by"] is None
+    assert row_of(pix)["share_mode"] is None
+
+
+def test_a_purchase_back_to_mine_gives_the_income_back(client, auth, user, account):
+    pix, item = settled_purchase(client, auth, account)
+    client.patch(f"/api/cc-expenses/{item}/share", headers=auth, json={"share_mode": "MINE"})
+    assert row_of(pix)["share_mode"] is None
+    assert march_income(user) == 300
+
+
+def test_a_new_share_of_a_paid_item_changes_the_income(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    client.patch(f"/api/transactions/{item}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 40, "share_person": "Tio",
+    })
+    assert (row_of(pix)["share_others_amount"], march_income(user)) == (40, 260)
+
+
+def test_a_new_share_of_a_paid_purchase_changes_the_income(client, auth, user, account):
+    pix, item = settled_purchase(client, auth, account)
+    client.patch(f"/api/cc-expenses/{item}/share", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 100, "share_person": "Tio",
+    })
+    assert row_of(pix)["share_others_amount"] == 100
+
+
+def test_a_new_amount_of_a_paid_item_changes_the_income(client, auth, account):
+    pix, item = settled_expense(client, auth, account)
+    client.patch(f"/api/transactions/{item}", headers=auth, json={"amount": 150})
+    assert row_of(pix)["share_others_amount"] == 150
+
+
+def test_a_larger_income_keeps_the_change(client, auth, user, account):
+    pix, _item = settled_expense(client, auth, account, amount=230, received=200)
+    assert row_of(pix)["share_mode"] == "OTHERS"
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={"amount": 300})
+    saved = row_of(pix)
+    assert (saved["share_mode"], saved["share_others_amount"]) == ("SPLIT", 230)
+    assert march_income(user) == 70
+
+
+def test_a_paid_item_that_becomes_a_transfer_gives_the_income_back(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    other = client.post("/api/accounts", json={"name": "Poupanca", "type": "SAVINGS"}, headers=auth).get_json()["id"]
+    response = client.patch(f"/api/transactions/{item}", headers=auth, json={
+        "type": "TRANSFER", "account_id": account, "transfer_account_id": other,
+    })
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert (row_of(pix)["share_mode"], march_income(user)) == (None, 300)
+
+
+@pytest.mark.parametrize("kind", ["expense", "purchase"])
+def test_deleting_a_paid_item_gives_the_income_back_and_the_undo_takes_it(client, auth, user, account, kind):
+    if kind == "expense":
+        pix, item = settled_expense(client, auth, account)
+        path, theirs = f"/api/transactions/{item}", 100
+    else:
+        pix, item = settled_purchase(client, auth, account)
+        path, theirs = f"/api/cc-expenses/purchases/{item}", 230.28
+    undo_id = client.delete(path, headers=auth).get_json()["undo_id"]
+    assert (row_of(pix)["share_mode"], march_income(user)) == (None, 300)
+    assert client.post(f"/api/deleted/{undo_id}/restore", headers=auth).status_code == 200
+    assert row_of(pix)["share_others_amount"] == theirs
+
+
+def test_deleting_card_rows_by_id_gives_the_income_back(client, auth, user, account):
+    pix, item = settled_purchase(client, auth, account)
+    assert client.delete("/api/cc-expenses", headers=auth, json={"ids": [item]}).status_code == 200
+    assert (row_of(pix)["share_mode"], march_income(user)) == (None, 300)
+
+
+def test_an_income_the_owner_split_by_hand_is_left_alone(client, auth, account):
+    pix = income(client, auth, account, 300, "2026-03-02")
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 50, "share_person": "Tio",
+    })
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={"amount": 400})
+    assert row_of(pix)["share_others_amount"] == 50
