@@ -22,6 +22,8 @@ import br.financas.app.rules.CategoryOption
 import br.financas.app.rules.EntryOptions
 import br.financas.app.rules.GlobalAccount
 import br.financas.app.rules.InboxNotice
+import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.theme.ShellPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -236,7 +238,8 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
             (type == EntryType.CARD && cards.isEmpty())
 
     fun save() {
-        if (saving || cannotSave) return
+        // Ja gravou e a tela esta fechando: outro toque gravaria de novo, com outro client_id.
+        if (saving || finished != null || cannotSave) return
         val options = categoryOptions
         val submission = when (type) {
             EntryType.TRANSFER -> NewEntryForms.prepareTransfer(transfer)
@@ -257,8 +260,8 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
         graph.appScope.launch {
             try {
                 if (clientId != null) {
-                    updatePending(clientId, ready)
-                    finish(NewEntryForms.updatedNotice(ready.label))
+                    if (updatePending(clientId, ready)) finish(NewEntryForms.updatedNotice(ready.label))
+                    else fail(app.getString(R.string.newentry_already_sent))
                 } else {
                     handle(withContext(Dispatchers.IO) { saver.create(ready.kind, ready.payload) }, ready)
                 }
@@ -291,7 +294,9 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun finish(notice: EntryNotice) {
-        if (cleared) EntryDelivery.notice(app, notice) else finished = notice
+        val hidden = ShellPrefs.valuesHidden(app) ?: false
+        val shown = notice.copy(message = PrivacyText.maskAmounts(notice.message, hidden))
+        if (cleared) EntryDelivery.notice(app, shown) else finished = shown
     }
 
     private fun fail(message: String) {
@@ -299,18 +304,20 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Pendentes › Corrigir: o mesmo client_id, de volta a pendente (OutboxRules.editedItem, o
-    // updateItem() da web), e uma rodada de envio ja (o flush() da web).
-    private suspend fun updatePending(clientId: String, ready: Submission.Ready) {
-        withContext(Dispatchers.IO) {
+    // updateItem() da web), e uma rodada de envio ja (o flush() da web). false: o item saiu da fila
+    // (foi enviado) com a tela aberta, e a correcao nao tem onde entrar.
+    private suspend fun updatePending(clientId: String, ready: Submission.Ready): Boolean {
+        val updated = withContext(Dispatchers.IO) {
             val store = OutboxStore.get(app)
-            val current = store.find(clientId)
-            if (current != null) {
-                store.put(OutboxRules.editedItem(current, ready.kind, NewEntryForms.payloadJson(ready.payload)))
-            }
+            val current = store.find(clientId) ?: return@withContext false
+            store.put(OutboxRules.editedItem(current, ready.kind, NewEntryForms.payloadJson(ready.payload)))
+            true
         }
+        if (!updated) return false
         Thread {
             val summary = OutboxSender.run(app, false)
             if (OutboxWorker.retries(summary.stopped)) OutboxWorker.schedule(app)
         }.start()
+        return true
     }
 }
