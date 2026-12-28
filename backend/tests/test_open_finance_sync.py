@@ -523,3 +523,26 @@ class TestBackgroundRound:
         results = refresh.refresh_all_users(__import__("time").time() + 7 * 3600)
         assert any(item_id in value for value in results.values())
         assert len(world.pending()) == 1
+
+    def test_one_side_of_a_waiting_transfer_leaves_the_other_alone(self, world):
+        """The Pix that the bank undid no longer proves that the money left: the
+        side that stays is income, never the whole transfer (bug hunt 2026-12-28)."""
+        fake = world.fake
+        pluggy_item = fake.add_item("MeuPluggy")
+        out_pluggy = fake.add_account(pluggy_item, "BANK", name="Itaú", number="1")
+        in_pluggy = fake.add_account(pluggy_item, "BANK", name="BTG Banking", number="2")
+        body = world.connect(pluggy_item)
+        numbers = {entry["number"]: entry["id"] for entry in body["items"][0]["accounts"]}
+        origin, destination = world.account("Itaú"), world.account("BTG")
+        world.map(numbers["1"], account_id=origin)
+        world.map(numbers["2"], account_id=destination)
+        out_id = fake.add_tx(out_pluggy, bank_tx(-500, "2026-10-21", "PIX TRANSF", category_id="04000000"))
+        fake.add_tx(out_pluggy, bank_tx(-1, "2026-10-21", "OUTRA"))
+        fake.add_tx(in_pluggy, bank_tx(500, "2026-10-21", "PIX TRANSF", category_id="04000000"))
+        world.sync(body["item_id"])
+        [item] = [entry for entry in world.pending() if entry["amount"] == 500]
+        assert (item["entry_type"], item["account_id"], item["transfer_account_id"]) == ("TRANSFER", origin, destination)
+        fake.drop_tx(out_pluggy, out_id)
+        world.sync(body["item_id"])
+        [item] = [entry for entry in world.pending() if entry["amount"] == 500]
+        assert (item["entry_type"], item["account_id"], item["transfer_account_id"]) == ("INCOME", destination, None)

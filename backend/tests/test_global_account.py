@@ -465,3 +465,30 @@ class TestNotifiedPixToWise:
         world.fake.add_tx(ids["wise_pluggy"], usd_tx(46.10, "2026-10-06"))
         pull(world, ids["item"])
         self.check(world, user, ids)
+
+
+class TestSplitCrossCurrency:
+    """"Nao e a mesma" on the reais side: the dollar side that stays is 30 USD,
+    never R$ 170 as dollars (bug hunt 2026-12-28)."""
+
+    def test_the_dollar_side_keeps_its_own_amount(self, world, user):
+        ids = global_world(world)
+        world.call("patch", SETTINGS, json={"auto_record": False})
+        world.fake.add_tx(ids["btg_pluggy"], pix_to_wise(170.0, "2026-10-20"))
+        world.fake.add_tx(ids["wise_pluggy"], usd_tx(30.0, "2026-10-20"))
+        pull(world, ids["item"])
+        [item] = world.pending()
+        assert (item["entry_type"], item["amount"], item["transfer_amount"]) == ("TRANSFER", 170.0, 30.0)
+        db = importlib.import_module("db")
+        with db.get_db() as conn:
+            [real] = conn.execute(
+                "SELECT id FROM open_finance_transactions WHERE user_id = ? AND currency = 'BRL'", (user["id"],),
+            ).fetchall()
+        world.call("post", f"/api/inbox/{item['id']}/split", json={
+            "version": item["version"], "source": "open_finance", "source_id": real["id"],
+        })
+        [dollar] = [entry for entry in world.pending() if entry["id"] == item["id"]]
+        assert (dollar["entry_type"], dollar["amount"], dollar["currency"]) == ("INCOME", 30.0, "USD")
+        assert (dollar["account_id"], dollar["transfer_amount"], dollar["needs"]) == (ids["wise"], None, [])
+        world.approve(dollar)
+        assert balance(world, ids["wise"])["balance"] == 30.0

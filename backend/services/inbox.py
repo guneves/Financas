@@ -204,6 +204,7 @@ from services.inbox_transfers import (  # noqa: F401  (reexportados: o resto do 
     _transfer_description,
     absorb_recorded_side,
     approved_transfer_awaiting,
+    back_to_one_side,
     finish_absorb,
     guess_other_side,
     guessed_transfer_awaiting,

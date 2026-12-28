@@ -1550,6 +1550,10 @@ def vanish(conn, current_user_id, row, reason="vanished"):
             conn, current_user_id, inbox.item_dict(item_row),
             {"state": inbox.REMOVED, "reason": reason, "decided_at": utc_timestamp()},
         )
+    elif item_row and item_row["state"] == inbox.PENDING:
+        # A transferencia que esperava com as duas pontas: a que ficou nao prova
+        # que o dinheiro saiu da outra conta.
+        inbox.back_to_one_side(conn, current_user_id, inbox.item_dict(item_row), reason="new")
     return True
 
 

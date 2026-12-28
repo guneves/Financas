@@ -752,29 +752,6 @@ def _live_open_finance(conn, current_user_id, item_id):
     return inbox.open_finance_sources(conn, current_user_id, item_id, roles=(inbox.SOURCE, inbox.PAIRED))
 
 
-def _back_to_one_side(conn, current_user_id, item):
-    """Uma transferencia que perdeu uma ponta volta a despesa ou receita da
-    ponta que ficou (o dono disse que nao era a mesma coisa)."""
-    if item["entry_type"] != "TRANSFER" or "entry_type" in (item.get("edited") or []):
-        return
-    sides = inbox._source_directions(conn, current_user_id, item["id"])
-    if len(sides) != 1:
-        return
-    side = next(iter(sides))
-    account_id = item["account_id"] if side == "OUT" else item["transfer_account_id"]
-    entry_type = "EXPENSE" if side == "OUT" else "INCOME"
-    changes = {
-        "entry_type": entry_type, "direction": side, "account_id": account_id,
-        "transfer_account_id": None, "reason": "split",
-    }
-    if "category" not in (item.get("edited") or []):
-        changes["category"], changes["category_id"] = inbox.suggest_category(
-            conn, current_user_id, item.get("description"), entry_type, item["amount"], account_id,
-        )
-    changes["needs"] = inbox.recompute_needs({**item, **changes})
-    inbox.save_item(conn, current_user_id, item, changes)
-
-
 def split_item(conn, current_user_id, item_id, payload):
     """"Nao e a mesma": a fonte escolhida sai para um item so dela."""
     item = _load(conn, current_user_id, item_id, version=payload.get("version"))
@@ -817,7 +794,7 @@ def split_item(conn, current_user_id, item_id, payload):
     else:
         raise ValidationError("Fonte invalida.")
     item = inbox.item_dict(inbox.fetch_item(conn, current_user_id, item["id"]))
-    _back_to_one_side(conn, current_user_id, item)
+    inbox.back_to_one_side(conn, current_user_id, item)
     inbox.save_item(conn, current_user_id, item, {"reason": item.get("reason") or "split"})
     return inbox.fetch_item(conn, current_user_id, item_id), inbox.fetch_item(conn, current_user_id, new_id_)
 
