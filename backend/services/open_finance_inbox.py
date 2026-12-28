@@ -277,6 +277,10 @@ def place(conn, current_user_id, row, account, rules=None):
     if target is None:
         _update_row(conn, current_user_id, row["id"], role="UNMAPPED", item_id=None)
         return "unmapped"
+    if row["role"] == "UNMAPPED":
+        old = _retired_twin(conn, current_user_id, row, account)
+        if old is not None and take_over_retired(conn, current_user_id, old, row, account):
+            return "succeeded"
     if row["movement"] == "INVOICE_PAYMENT":
         link = invoice_payment_link(conn, current_user_id, row, account) if account["type"] == "BANK" else None
         if link:
@@ -416,6 +420,81 @@ def place(conn, current_user_id, row, account, rules=None):
     # 4. Um item novo.
     new_item_for_row(conn, current_user_id, row, account, rules)
     return "new"
+
+
+def _retired_twin(conn, current_user_id, row, account):
+    """The same bank movement as a disconnected connection brought it. Disconnecting
+    deletes the item at Pluggy, so connecting the bank again gives every account and
+    transaction another id: without this, each movement of the first window was
+    recorded a second time. Same target, direction, amount (or the bank amount a
+    `changed` flag keeps) and installment; same day, or up to SUCCESSION_DAYS with
+    the same text. None when a row of this account with that text is the better one."""
+    column = "card_id" if account["type"] == "CREDIT" else "account_id"
+    cents, wanted = int(row["amount_cents"]), plain_text(row["description"] or "")
+    found = [
+        row_to_dict(entry) for entry in conn.execute(
+            f"""
+            SELECT o.* FROM open_finance_transactions o
+            JOIN open_finance_accounts a ON a.id = o.of_account_id AND a.user_id = o.user_id
+            JOIN open_finance_items i ON i.id = a.of_item_id AND i.user_id = a.user_id
+            WHERE o.user_id = ? AND i.archived_at IS NOT NULL AND a.type = ? AND a.{column} = ? AND a.id <> ?
+              AND o.role NOT IN ('REMOVED', 'UNMAPPED') AND o.direction = ? AND o.date BETWEEN ? AND ?
+              AND (o.amount_cents = ? OR (o.conflict = 'changed' AND o.conflict_amount_cents = ?))
+              AND COALESCE(o.installment_number, 1) = ? AND COALESCE(o.total_installments, 1) = ?
+            ORDER BY o.created_at, o.id
+            """,
+            (
+                current_user_id, account["type"], account[column], account["id"], row["direction"],
+                inbox._shift(row["date"], -SUCCESSION_DAYS), inbox._shift(row["date"], SUCCESSION_DAYS), cents, cents,
+                row["installment_number"] or 1, row["total_installments"] or 1,
+            ),
+        ).fetchall()
+    ]
+
+    def same_text(entry):
+        return plain_text(entry["description"] or "") == wanted
+
+    found = [entry for entry in found if entry["date"] == row["date"] or same_text(entry)]
+    if not found:
+        return None
+    best = min(found, key=lambda entry: (not same_text(entry), inbox._date_gap(entry["date"], row["date"])))
+    if same_text(best):
+        return best
+    text = plain_text(best["description"] or "")
+    rivals = conn.execute(
+        """
+        SELECT description FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND id <> ? AND role = 'UNMAPPED' AND direction = ?
+          AND amount_cents = ? AND date = ?
+        """,
+        (current_user_id, account["id"], row["id"], row["direction"], cents, best["date"]),
+    ).fetchall()
+    return None if any(plain_text(entry["description"] or "") == text for entry in rivals) else best
+
+
+def take_over_retired(conn, current_user_id, old, row, account):
+    """The new connection's row takes the place of `old` (hand_over). True when it
+    is done; False when the old row only let go of its entry and `row` is placed as
+    usual: an invoice payment finds the app's one again, and a broker statement line
+    is written under the new id."""
+    broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
+    if old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT" or (
+        broker and not old.get("item_id")
+    ):
+        if _broker_line(old):
+            broker_statement.remove_line(conn, current_user_id, old)
+        _update_row(
+            conn, current_user_id, old["id"], role="REMOVED", superseded_by=row["id"], item_id=None, target_table=None,
+            target_id=None, conflict=None, conflict_amount_cents=None,
+        )
+        return False
+    conn.execute(
+        "DELETE FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row["id"], current_user_id),
+    )
+    hand_over(conn, current_user_id, old, row, account, row["last_seen_at"])
+    if int(old["amount_cents"]) != int(row["amount_cents"]):
+        follow_after_succession(conn, current_user_id, fetch_row(conn, current_user_id, row["dedup_key"]), row)
+    return True
 
 
 def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
