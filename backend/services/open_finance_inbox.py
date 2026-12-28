@@ -1481,18 +1481,39 @@ def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
     """As transacoes vivas desta conta na janela do pull que a Pluggy nao
     devolveu (sem gravar nada): SOURCE e UNMAPPED, MATCHED e PAIRED (que antes
     ficavam vivas para sempre, a raiz do defeito A) e a linha do caixa da
-    corretora. Fora: COVERED e INVOICE_PAYMENT (`_kept_payment()` ja liga o
-    pagamento que voltou com outra id)."""
+    corretora. As duas pontas COVERED de uma portabilidade entram so para a
+    sucessao (`vanish_rows()` as deixa). Fora: o resto do COVERED e INVOICE_PAYMENT
+    (`_kept_payment()` ja liga o pagamento que voltou com outra id)."""
     rows = conn.execute(
         """
         SELECT * FROM open_finance_transactions
         WHERE user_id = ? AND of_account_id = ? AND date BETWEEN ? AND ?
-          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED')
+          AND role IN ('SOURCE', 'UNMAPPED', 'MATCHED', 'PAIRED', 'COVERED')
         ORDER BY date, created_at, id
         """,
         (current_user_id, account["id"], date_from, date_to),
     ).fetchall()
-    return [row_to_dict(row) for row in rows if row["pluggy_transaction_id"] not in seen_ids]
+    broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
+    return [
+        row_to_dict(row) for row in rows
+        if row["pluggy_transaction_id"] not in seen_ids
+        and (row["role"] != "COVERED" or (account["type"] == "BANK" and not broker and _portability_side(row)))
+    ]
+
+
+def _portability_side(row):
+    """A COVERED row of a bank account that a salary portability cancelled: the
+    debit says so; the credit is the only covered one that is not auto invest."""
+    return is_portability_out(row) if row["direction"] == "OUT" else not is_auto_invest_row(row)
+
+
+def _covered_successor(old, tx):
+    """What may continue a COVERED portability side under a new id: another
+    portability debit, or the same credit by its text. Any other movement of the
+    same amount is a real one, never swallowed."""
+    if old["direction"] == "OUT":
+        return is_portability_out(tx)
+    return plain_text(old["description"] or "") == plain_text(tx["description"] or "")
 
 
 def vanish_rows(conn, current_user_id, rows, seen_ids):
@@ -1502,7 +1523,7 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
     count = 0
     for row in rows:
         fresh = _by_id(conn, current_user_id, row["id"])
-        if fresh is None or fresh["role"] == "REMOVED":
+        if fresh is None or fresh["role"] in ("REMOVED", "COVERED"):
             continue
         row = row_to_dict(fresh)
         if _broker_line(row):
@@ -1583,6 +1604,7 @@ def successor_for(conn, current_user_id, account, tx, missing, pulled=None):
         row for row in missing
         if row["of_account_id"] == account["id"] and row["direction"] == tx["direction"]
         and not _broker_line(row)
+        and (row["role"] != "COVERED" or _covered_successor(row, tx))
         and _same_amount(row["amount_cents"], tx["amount_cents"], rounds_up)
         and (
             (
@@ -1651,7 +1673,8 @@ def _near_successor(conn, current_user_id, account, tx, missing, pulled):
     e a nova a unica deste pull para ela (um de cada lado)."""
     found = [
         row for row in missing
-        if row["of_account_id"] == account["id"] and not _broker_line(row) and _near_twin(row, tx)
+        if row["of_account_id"] == account["id"] and row["role"] != "COVERED" and not _broker_line(row)
+        and _near_twin(row, tx)
     ]
     if len(found) != 1:
         return None

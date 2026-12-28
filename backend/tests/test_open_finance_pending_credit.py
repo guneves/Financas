@@ -261,3 +261,35 @@ class TestNotifiedPix:
                 "SELECT role, target_id FROM open_finance_transactions WHERE pluggy_transaction_id = ?", (posted_id,),
             ).fetchall()
         assert of_row["role"] != "REMOVED"
+
+
+class TestPortabilityNewId:
+    """A side of the portability that comes back under another id (the pending one
+    that posted) still cancels the other (bug hunt 2026-12-28)."""
+
+    def _pair(self, world, monkeypatch, invoices_module):
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        credit = salary(status="POSTED", tx_id="sal-a")
+        debit = {**portability(tx_id="port-a"), "status": "PENDING"}
+        world.fake.add_tx(pluggy_account, credit, debit)
+        world.sync(item_id)
+        assert world.transactions(mine) == []
+        return item_id, pluggy_account, mine, credit, debit
+
+    @pytest.mark.parametrize("side", ["debit", "credit"])
+    def test_nothing_is_recorded(self, world, monkeypatch, invoices_module, side):
+        item_id, pluggy_account, mine, credit, debit = self._pair(world, monkeypatch, invoices_module)
+        old = debit if side == "debit" else credit
+        world.fake.drop_tx(pluggy_account, old["id"])
+        world.fake.add_tx(pluggy_account, {**old, "id": "novo-id", "status": "POSTED"})
+        world.sync(item_id)
+        world.sync(item_id)
+        assert world.transactions(mine) == []
+        assert [item for item in world.pending() if item.get("amount") == 1680.0] == []
+
+    def test_another_debit_never_takes_its_place(self, world, monkeypatch, invoices_module):
+        item_id, pluggy_account, mine, _credit, debit = self._pair(world, monkeypatch, invoices_module)
+        world.fake.drop_tx(pluggy_account, debit["id"])
+        world.fake.add_tx(pluggy_account, bank_tx(-1680, "2026-11-30", "ALUGUEL", category_id="05010000"))
+        world.sync(item_id)
+        assert [(row["type"], row["amount"]) for row in world.transactions(mine)] == [("EXPENSE", 1680.0)]
