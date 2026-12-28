@@ -8,6 +8,10 @@ import { useLayer } from '../lib/layers'
 import { usePrivateFormatter } from '../lib/privacy'
 import { cx } from './ui'
 
+// "Ver no Extrato" fala dos lancamentos das contas: sem `ver`, o Extrato abre na
+// ultima visao escolhida, que pode ser a dos investimentos.
+const attentionPath = (link) => (link.to === '/lancamentos/extrato' ? `${link.to}?ver=contas` : link.to)
+
 // Os avisos de "Precisa de atencao" (GET /api/attention) desenhados: os
 // cartoes do Inicio e a lista do sino do cabecalho usam o mesmo texto. O
 // servidor manda so os numeros; o texto e daqui.
@@ -63,7 +67,7 @@ export function AttentionCards({ items, actions = {} }) {
         const { title, detail } = text(item)
         const link = attentionLink(item.kind)
         const action = actions[item.kind]
-        const linkElement = link ? <AttentionLink to={link.to}>{link.label}</AttentionLink> : null
+        const linkElement = link ? <AttentionLink to={attentionPath(link)}>{link.label}</AttentionLink> : null
         return (
           <li key={item.key} className="flex min-w-0 flex-col gap-3 rounded-[1.25rem] border border-zinc-200/60 bg-white p-4">
             <AttentionIcon item={item} />
@@ -147,7 +151,7 @@ export function AttentionBell() {
                 return (
                   <li key={item.key}>
                     <Link
-                      to={link?.to || '/inicio'}
+                      to={link ? attentionPath(link) : '/inicio'}
                       onClick={() => setOpen(false)}
                       className="flex items-start gap-3 rounded-xl px-3 py-2.5 transition hover:bg-zinc-100"
                     >

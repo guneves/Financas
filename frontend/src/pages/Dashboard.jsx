@@ -291,7 +291,7 @@ export default function Dashboard() {
             categoria"; o grafico cresce junto em vez de deixar um vazio embaixo. */}
         <Panel className="flex flex-col xl:col-span-3">
           <PanelHeader
-            title={<PanelLink to="/lancamentos/extrato">Fluxo de caixa</PanelLink>}
+            title={<PanelLink to="/lancamentos/extrato?ver=contas">Fluxo de caixa</PanelLink>}
             description={[
               flowSummary.hasInvestment
                 ? 'Receitas, despesas e investimentos (aportes menos resgates, Reserva incluída) dos últimos 12 meses.'

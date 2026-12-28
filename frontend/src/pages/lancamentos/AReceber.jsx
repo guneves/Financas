@@ -96,7 +96,7 @@ export default function AReceber() {
                 icon={Coins}
                 title="Nada a receber"
                 message="Ao editar uma despesa no Extrato ou uma compra em Cartões, escolha De quem é? › Dividida ou De outra pessoa e informe o nome."
-                action={<Link to="/lancamentos/extrato"><Button type="button" variant="secondary">Abrir o Extrato</Button></Link>}
+                action={<Link to="/lancamentos/extrato?ver=contas"><Button type="button" variant="secondary">Abrir o Extrato</Button></Link>}
               />
             </Panel>
           ) : (
