@@ -528,7 +528,7 @@ def _int(value, label, minimum=None, maximum=None):
         raise ValidationError(f"{label} invalido.")
     try:
         number = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValidationError(f"{label} invalido.") from exc
     if isinstance(value, float) and value != number:
         raise ValidationError(f"{label} invalido.")

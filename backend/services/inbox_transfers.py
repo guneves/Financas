@@ -30,6 +30,7 @@ from services.inbox_rules import (
     _shift,
     _side_need,
     _source_direction,
+    bank_of_text,
     counterparties_conflict,
     issuer_of_institution,
     item_dict,
@@ -226,6 +227,28 @@ def guess_other_side(conn, current_user_id, detection, own_account_id):
         and (_mentions(row["name"], ISSUER_ALIASES[issuer]) or _mentions(row["institution"], ISSUER_ALIASES[issuer]))
     ]
     return found[0]["id"] if len(found) == 1 else None
+
+
+# Palavras que nao dizem qual e a conta ("Conta corrente" nao e citada por "CONTA DE LUZ").
+GENERIC_ACCOUNT_WORDS = {
+    "banco", "carteira", "cartao", "conta", "corrente", "credito", "debito", "dinheiro", "pagamento", "pagamentos",
+    "poupanca", "reserva",
+}
+
+
+def names_account(conn, current_user_id, account_id, *texts):
+    """Um dos textos cita esta conta do dono: o nome dela inteiro, ou o banco dela."""
+    account = conn.execute(
+        "SELECT name, institution FROM accounts WHERE id = ? AND user_id = ?", (account_id, current_user_id),
+    ).fetchone()
+    if not account:
+        return False
+    name = normalized(account["name"])
+    bank = bank_of_text(account["institution"]) or bank_of_text(account["name"])
+    said = any(len(word) >= 4 and word not in GENERIC_ACCOUNT_WORDS for word in name.split())
+    return any(
+        text and ((said and _mentions(text, (name,))) or (bank and bank_of_text(text) == bank)) for text in texts
+    )
 
 
 def remembered_transfer(conn, current_user_id, *, account_id, direction, description):

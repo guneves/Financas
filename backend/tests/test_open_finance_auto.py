@@ -802,3 +802,38 @@ class TestTransferWithoutPluggyOnTheOtherSide:
         world.sync(item_id)
         assert [row["id"] for row in world.transactions()] == [moved]
         assert of_tx(user["id"], "boleto")["target_id"] == moved
+
+    @pytest.mark.parametrize("name, description, category", [
+        ("Flash", "FLASH TECNOLOGIA", "16000000"),
+        ("Flash Benefícios", "FLASH APP RECARGA", "11000000"),
+        ("Mercado Pago", "MERCADO PAGO", "08000000"),
+        ("Vale da firma", "VALE DA FIRMA LTDA", "16000000"),
+    ])
+    def test_a_purchase_category_that_names_the_other_account_is_its_side(self, world, user, name, description, category):
+        """A Pluggy chama de "Servicos" a saida para a outra conta: gravada de novo,
+        ela contava em dobro (a do Mercado Pago, ja sem a etiqueta Revisar)."""
+        item_id, _pluggy_item, made = connected(world)
+        pluggy_account, _of_id, mine = made["bank"]
+        auto_on(world)
+        world.call("post", "/api/transfers", json={
+            "account_id": mine, "transfer_account_id": world.account(name), "amount": 50, "date": "2026-10-20",
+        })
+        world.fake.add_tx(pluggy_account, bank_tx(-50, "2026-10-20", description, category_id=category))
+        world.sync(item_id)
+        world.sync(item_id)
+        assert [row["type"] for row in world.transactions()] == ["TRANSFER"]
+        assert_identity(user["id"])
+
+    @pytest.mark.parametrize("name, description", [("Flash", "PAGAMENTO"), ("Conta", "CONTA DE LUZ")])
+    def test_a_purchase_category_that_names_nothing_waits_in_review(self, world, name, description):
+        """Sem saber, o app nao engole: grava, com a etiqueta Revisar."""
+        item_id, _pluggy_item, made = connected(world)
+        pluggy_account, _of_id, mine = made["bank"]
+        auto_on(world)
+        world.call("post", "/api/transfers", json={
+            "account_id": mine, "transfer_account_id": world.account(name), "amount": 50, "date": "2026-10-20",
+        })
+        world.fake.add_tx(pluggy_account, bank_tx(-50, "2026-10-20", description, category_id="16000000"))
+        world.sync(item_id)
+        [expense] = [row for row in world.transactions() if row["type"] == "EXPENSE"]
+        assert expense["needs_review"] == 1

@@ -9,7 +9,9 @@ O que estes testes protegem:
 
 import pytest
 
-from open_finance_world import World, bank_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
+from identity_check import assert_identity
+from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
+from test_open_finance_auto import auto_on
 from test_open_finance_check import account_of, bank_moved_on
 
 
@@ -57,6 +59,56 @@ class TestRecord:
     def test_an_unknown_row(self, world):
         connected(world)
         world.call("post", "/api/open-finance/check/record", expected=404, json={"row_id": "nada"})
+
+
+class TestRecordInvoicePayment:
+    """"Lancar" no pagamento de fatura que so o banco tem respondia 400
+    ("nao precisa de lancamento"), com o botao na tela (2026-12-29)."""
+
+    def _missing(self, world):
+        item_id, pluggy_item, made = connected(world, card=True)
+        world.fake.add_tx(made["card"][0], card_tx(100, "2026-09-28", "LOJA", docs_sign=True))
+        world.fake.add_tx(made["bank"][0], bank_tx(-100, "2026-10-10", "PAGAMENTO FATURA", category_id="05100000", tx_id="pago"))
+        world.sync(item_id)
+        for item in world.pending():
+            world.approve(item)
+        return item_id, made
+
+    def _record(self, world, status=200):
+        [row] = account_of(world)["check"]["bank_only"]
+        response = world.client.post("/api/open-finance/check/record", json={"row_id": row["id"]}, headers=world.auth)
+        assert response.status_code == status, response.get_data(as_text=True)
+        return row["id"]
+
+    def _payments(self, world, made):
+        return [row for row in world.transactions(made["bank"][2]) if row["source_type"] == "CC_INVOICE_PAYMENT"]
+
+    def test_with_the_automatic_recording_off_it_pays_the_invoice(self, world, user):
+        item_id, made = self._missing(world)
+        assert self._payments(world, made) == []
+        row_id = self._record(world)
+        [payment] = self._payments(world, made)
+        assert (payment["amount"], payment["date"]) == (100, "2026-10-10")
+        assert world.card_rows(made["card"][2])[0]["status"] == "PAID"
+        assert account_of(world)["check"]["bank_only"] == []
+        again = world.client.post("/api/open-finance/check/record", json={"row_id": row_id}, headers=world.auth)
+        assert again.status_code == 400
+        auto_on(world)
+        world.sync(item_id)
+        assert [row["id"] for row in self._payments(world, made)] == [payment["id"]]
+        assert_identity(user["id"])
+
+    def test_the_one_the_owner_undid_can_be_recorded_again(self, world, user):
+        item_id, made = self._missing(world)
+        self._record(world)
+        [payment] = self._payments(world, made)
+        world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+        world.sync(item_id)
+        assert self._payments(world, made) == []
+        self._record(world)
+        assert len(self._payments(world, made)) == 1
+        assert world.card_rows(made["card"][2])[0]["status"] == "PAID"
+        assert_identity(user["id"])
 
 
 class TestConfirm:

@@ -161,15 +161,16 @@ def _take_claim(claims, row, card_ids=None):
 
 
 def _known_cards(row, account, cards, claims):
-    """Os cartoes que esta saida pode pagar com certeza (nao so pelo valor)."""
+    """(os cartoes que esta saida pode pagar com certeza, nao so pelo valor; se o
+    credito na conta do cartao o prova: ai nenhum outro entra na escolha)."""
     claim = _take_claim(claims, row, {card["id"] for card in cards})
     if claim:
-        return [card for card in cards if card["id"] == claim["card_id"]]
+        return [card for card in cards if card["id"] == claim["card_id"]], True
     same_item = [card for card in cards if card["of_item_id"] == account["of_item_id"]]
     if same_item:
-        return same_item
+        return same_item, False
     issuer = inbox.issuer_of_institution(account["name"])
-    return [card for card in cards if issuer and inbox.issuer_of_institution(card["of_name"]) == issuer]
+    return [card for card in cards if issuer and inbox.issuer_of_institution(card["of_name"]) == issuer], False
 
 
 def _exact_invoice(options, lowest, cents):
@@ -182,15 +183,15 @@ def _exact_invoice(options, lowest, cents):
     return ranked[0] if ranked else None
 
 
-def _pick_invoice(conn, current_user_id, row, account, known, cards):
+def _pick_invoice(conn, current_user_id, row, account, known, proven, cards):
     """(cartao, fatura) ou None."""
     cents = int(row["amount_cents"])
     rounds_up = inbox.open_finance_rounds_up(conn, current_user_id, account["id"])
     lowest = cents - 99 if rounds_up and cents % 100 == 0 else cents
     paid_on = date_type.fromisoformat(row["date"])
-    others = [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
+    others = [] if proven else [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
     usable = {}
-    for group in [*([card] for card in known), others]:
+    for group in (known, others):
         for card in group:
             usable[card["id"]] = [
                 (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
@@ -204,14 +205,10 @@ def _pick_invoice(conn, current_user_id, row, account, known, cards):
             if invoice["owed"] > 0:
                 return card, invoice
     # Pago antes de fechar (BTG, 31/07): so de um cartao certo, com o valor exato.
-    for card in known:
-        found = _exact_invoice([
-            (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
-            if invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
-        ], lowest, cents)
-        if found:
-            return found
-    return None
+    return _exact_invoice([
+        (card, invoice) for card in known for invoice in open_invoices(conn, current_user_id, card)
+        if invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
+    ], lowest, cents)
 
 
 def _purchase_groups(rows):
@@ -434,6 +431,18 @@ def record_bank_payments(conn, current_user_id):
     return counts
 
 
+def record_payment_row(conn, current_user_id, row, account):
+    """"Lancar" na Conferencia: o dono manda gravar este pagamento (com o gravar
+    sozinho desligado, ou o que ele tinha desfeito). Devolve o id do lancamento."""
+    mirror_cards(conn, current_user_id)
+    _link(conn, current_user_id, row, None)
+    cards = mapped_cards(conn, current_user_id)
+    _record_one(conn, current_user_id, row, account, cards, _card_side_claims(conn, current_user_id))
+    return conn.execute(
+        "SELECT target_id FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row["id"], current_user_id),
+    ).fetchone()["target_id"]
+
+
 def _link(conn, current_user_id, row, transaction_id):
     conn.execute(
         "UPDATE open_finance_transactions SET target_table = 'transactions', target_id = ?, updated_at = ?"
@@ -449,7 +458,7 @@ def _near_autopay(app_cents, bank_cents):
 
 def _kept_payment(conn, current_user_id, row, account):
     """O pagamento de fatura do app, sem transacao, que esta saida do banco explica:
-    no mesmo dia (qualquer valor), de mesmo valor ate CARD_SIDE_DAYS, ou o debito
+    no mesmo dia (qualquer valor; o que sumiu do banco, so o mesmo), de mesmo valor ate CARD_SIDE_DAYS, ou o debito
     automatico do app ate CARD_SIDE_DAYS com valor perto (AUTOPAY_NEAR_PERCENT: o banco
     debita no dia util seguinte, e a fatura do app nem sempre fecha no centavo da do
     banco). Outro valor, longe, em outro dia, e outro pagamento."""
@@ -459,7 +468,12 @@ def _kept_payment(conn, current_user_id, row, account):
     found = [
         payment for payment in conn.execute(
             f"""
-            SELECT t.id, t.date, t.amount, t.source_type FROM transactions t
+            SELECT t.id, t.date, t.amount, t.source_type, EXISTS (
+                SELECT 1 FROM open_finance_transactions o
+                WHERE o.user_id = t.user_id AND o.target_table = 'transactions' AND o.target_id = t.id
+                  AND o.role <> 'REMOVED' AND o.conflict = 'vanished'
+            ) AS gone
+            FROM transactions t
             WHERE t.user_id = ? AND t.account_id = ? AND t.source_type IN ({', '.join('?' for _ in kinds)})
               AND NOT EXISTS (
                   SELECT 1 FROM open_finance_transactions o
@@ -469,7 +483,7 @@ def _kept_payment(conn, current_user_id, row, account):
             """,
             (current_user_id, account["account_id"], *kinds),
         ).fetchall()
-        if payment["date"] == row["date"] or (
+        if (payment["date"] == row["date"] and not payment["gone"]) or (
             abs(_ordinal(payment["date"]) - day) <= CARD_SIDE_DAYS
             and (
                 to_cents(payment["amount"]) == cents
@@ -515,8 +529,8 @@ def _record_one(conn, current_user_id, row, account, cards, claims):
         open_finance_inbox.take_place_of_gone_payment(conn, current_user_id, row, kept["id"])
         _link(conn, current_user_id, row, kept["id"])
         return "linked"
-    known = _known_cards(row, account, cards, claims)
-    picked = _pick_invoice(conn, current_user_id, row, account, known, cards)
+    known, proven = _known_cards(row, account, cards, claims)
+    picked = _pick_invoice(conn, current_user_id, row, account, known, proven, cards)
     if picked:
         card, invoice = picked
         payment = invoices.settle_invoice(

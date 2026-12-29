@@ -210,6 +210,7 @@ from services.inbox_transfers import (  # noqa: F401  (reexportados: o resto do 
     guessed_transfer_awaiting,
     make_transfer,
     move_guessed_side,
+    names_account,
     remembered_transfer,
     settle_transfer_review,
     transfer_confirmed,
