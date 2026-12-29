@@ -82,6 +82,35 @@ class TestWhichCard:
         assert_identity(user["id"])
 
 
+    def _paid_card(self, bank):
+        [payment] = bank.payments().values()
+        return next(number for number, card in bank.cards.items() if payment["source_id"].startswith(f"{card}:"))
+
+    def test_a_covered_invoice_of_the_first_card_does_not_take_it(self, world, user):
+        """Dois cartoes no mesmo banco: a fatura do primeiro, ja coberta por um credito,
+        ficava com o pagamento da do segundo, que continuava aberta."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10")],
+                    first=[refund(100, "2026-08-20"), bought(100, "2026-09-20")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+        assert_identity(user["id"])
+
+    def test_the_whole_invoice_comes_before_what_is_left_of_another(self, world, user):
+        bank = Bank(world, bank=[bill(100, "2026-10-10")],
+                    first=[refund(50, "2026-08-20"), bought(150, "2026-09-20")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+
+    def test_the_card_that_received_it_wins_over_an_equal_invoice(self, world, user):
+        """O credito no cartao prova qual foi pago: o mesmo valor na fatura do outro nao o toma."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10")], first=[bought(100, "2026-09-20")],
+                    second=[bought(101, "2026-09-20"), received(100, "2026-10-10")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+        assert rows_of("cc_expenses", "card_id = ?", (bank.cards["1111"],))[0]["status"] == "OPEN"
+        assert_identity(user["id"])
+
+
 def refund(amount, day):
     return card_tx(-amount, day, "ESTORNO LOJA", docs_sign=True)
 
