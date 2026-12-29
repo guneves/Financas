@@ -41,6 +41,10 @@ class IrViewModel(application: Application) : AndroidViewModel(application) {
     var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
         private set
 
+    /** Os anos com dado da ultima resposta: num ano sem copia e sem conexao, o seletor segue com eles. */
+    var availableYears by mutableStateOf<List<Int>>(emptyList())
+        private set
+
     private var reportJob: Job? = null
 
     fun toggleHidden() {
@@ -56,10 +60,11 @@ class IrViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun readReport() {
         reportJob?.cancel()
-        reportJob = viewModelScope.launch { report.collect(app, repo.taxReport(year), R.string.inv_ir_failed) }
+        reportJob = viewModelScope.launch { report.collect(app, repo.taxReport(year), R.string.inv_ir_failed, query = year) }
     }
 
     fun changeYear(next: Int) {
+        availableYears = report.value?.availableYears ?: availableYears
         year = next
         readReport()
     }

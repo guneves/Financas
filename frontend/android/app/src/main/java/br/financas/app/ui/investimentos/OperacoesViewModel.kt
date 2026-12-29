@@ -155,10 +155,12 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
 
     // ---- Aportes e resgates ----
 
-    private fun readAportes() {
+    fun readAportes() {
         if (!aportesOpen) return
         aportesJob?.cancel()
-        aportesJob = viewModelScope.launch { contributions.collect(app, repo.contributions(aportesMonths, aportesClass), R.string.inv_aportes_failed) }
+        aportesJob = viewModelScope.launch {
+            contributions.collect(app, repo.contributions(aportesMonths, aportesClass), R.string.inv_aportes_failed, query = aportesMonths to aportesClass)
+        }
     }
 
     fun toggleAportes() {

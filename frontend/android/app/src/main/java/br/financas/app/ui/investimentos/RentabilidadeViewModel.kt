@@ -48,7 +48,7 @@ class RentabilidadeViewModel(application: Application) : AndroidViewModel(applic
 
     private fun read() {
         job?.cancel()
-        job = viewModelScope.launch { returns.collect(app, repo.returns(months, assetClass), R.string.inv_returns_failed) }
+        job = viewModelScope.launch { returns.collect(app, repo.returns(months, assetClass), R.string.inv_returns_failed, query = months to assetClass) }
     }
 
     fun toggleHidden() {

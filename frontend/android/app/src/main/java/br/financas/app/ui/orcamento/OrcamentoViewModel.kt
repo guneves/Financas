@@ -187,7 +187,7 @@ class OrcamentoViewModel(application: Application) : AndroidViewModel(applicatio
         val shown = month
         // O mes de antes fica na tela ate o novo chegar (keepPreviousData).
         planJob = viewModelScope.launch {
-            plan.collect(app, repo.monthlyPlan(shown), R.string.orc_load_failed) { it.invest != null && it.month.ifEmpty { shown } == shown }
+            plan.collect(app, repo.monthlyPlan(shown), R.string.orc_load_failed, query = shown) { it.invest != null && it.month.ifEmpty { shown } == shown }
         }
     }
 

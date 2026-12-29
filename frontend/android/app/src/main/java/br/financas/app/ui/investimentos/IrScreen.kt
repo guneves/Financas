@@ -41,6 +41,7 @@ import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.planejar.LoadAlerts
 import br.financas.app.ui.planejar.LoadFailedState
 import br.financas.app.ui.planejar.PlanejarScaffold
+import br.financas.app.ui.planejar.ScreenLoad
 import br.financas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.math.BigDecimal
@@ -68,12 +69,12 @@ fun IrScreen(viewModel: IrViewModel, onBack: () -> Unit, onTab: (InvestimentosTa
                 Text(stringResource(R.string.inv_ir_full_report), fontSize = 13.sp, color = palette.muted)
             }
         }
-        item(key = "meter") { ExemptionPanel(viewModel.month, viewModel.exemption.value, viewModel.exemption.error, dismiss, viewModel.hidden) }
+        item(key = "meter") { ExemptionPanel(viewModel.month, viewModel.exemption, dismiss, viewModel.hidden) }
         item(key = "year") {
             val report = viewModel.report.value
             SelectField(
                 viewModel.year.toString(),
-                AllocationRules.yearOptions(viewModel.year, report?.availableYears.orEmpty(), viewModel.currentYear)
+                AllocationRules.yearOptions(viewModel.year, report?.availableYears ?: viewModel.availableYears, viewModel.currentYear)
                     .map { SelectOption(it.toString(), stringResource(R.string.inv_ir_year, it)) },
                 { viewModel.changeYear(it.toInt()) },
             )
@@ -93,8 +94,9 @@ fun IrScreen(viewModel: IrViewModel, onBack: () -> Unit, onTab: (InvestimentosTa
 }
 
 @Composable
-private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, dismiss: String, hidden: Boolean) {
+private fun ExemptionPanel(month: String, load: ScreenLoad<ExemptionDto>, dismiss: String, hidden: Boolean) {
     val palette = LocalPalette.current
+    val data = load.value
     // O limite (R$ 20 mil da lei) nao e do dono: fica a vista; o resto segue o modo privado.
     val money = { value: BigDecimal? -> PrivacyText.money(value, hidden) }
     Panel {
@@ -105,9 +107,10 @@ private fun ExemptionPanel(month: String, data: ExemptionDto?, error: String, di
                     if (data.exempt) Badge(stringResource(R.string.inv_ir_exempt), BadgeTone.SUCCESS) else Badge(stringResource(R.string.inv_ir_over), BadgeTone.DANGER)
                 }
             }
-            AlertMessage(error, AlertTone.DANGER, dismiss)
+            AlertMessage(load.error, AlertTone.DANGER, dismiss)
             if (data == null) {
-                ListSkeleton(rows = 1)
+                // Sem conexao e sem copia: o porque, no lugar de um esqueleto que nunca acaba.
+                if (!load.loaded) ListSkeleton(rows = 1) else if (load.error.isEmpty()) AlertMessage(load.offlineText, AlertTone.WARNING, dismiss)
                 return@Column
             }
             Text(stringResource(R.string.inv_ir_sold_of, money(data.stockSales), formatCurrency(data.limit)), color = palette["zinc-700"], fontSize = 14.sp)

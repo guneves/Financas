@@ -62,9 +62,9 @@ class AlocacaoViewModel(application: Application) : AndroidViewModel(application
         allocationJob = viewModelScope.launch { allocation.collect(app, repo.allocation(param), R.string.inv_allocation_failed) }
     }
 
-    private fun readSectors() {
+    fun readSectors() {
         sectorsJob?.cancel()
-        sectorsJob = viewModelScope.launch { sectors.collect(app, repo.sectors(sectorClass), R.string.inv_sectors_failed) }
+        sectorsJob = viewModelScope.launch { sectors.collect(app, repo.sectors(sectorClass), R.string.inv_sectors_failed, query = sectorClass) }
     }
 
     fun toggleHidden() {
