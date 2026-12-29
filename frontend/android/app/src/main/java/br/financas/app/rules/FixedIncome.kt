@@ -129,10 +129,10 @@ object FixedIncome {
 
     fun emptyFixedIncomeForm(): Form = Form(fixedIncomeType = "CDB", rateType = "POS", indexer = "CDI", rate = "")
 
-    // String(Number((valor * 100).toFixed(4))): o toFixed do JS arredonda o valor exato, meio para cima.
+    // String(Number((valor * 100).toFixed(8))): o toFixed do JS arredonda o valor exato, meio para cima.
     private fun formatRateInput(fraction: Double): String {
         if (!fraction.isFinite()) return ""
-        val fixed = BigDecimal(fraction * 100).setScale(4, RoundingMode.HALF_UP).toDouble()
+        val fixed = BigDecimal(fraction * 100).setScale(8, RoundingMode.HALF_UP).toDouble()
         return Js.numberToString(fixed)
     }
 
