@@ -4,13 +4,15 @@ import { ArrowDownRight, ArrowUpRight, CalendarDays } from 'lucide-react'
 import { investmentsApi, marketApi, refreshQuotes } from '../lib/dataApi'
 import { AlertMessage, Button, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency, formatQuantity, getLocalDateString } from '../lib/format'
-import { usePrivateFormatter } from '../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter } from '../lib/privacy'
+import { tickerLookupMessage } from '../lib/assetSearch'
+import { moneyInputValue, parseMoneyInput } from '../lib/monthlyPlan'
 import { toast } from '../lib/toast'
 import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
 import FixedIncomeFields from './FixedIncomeFields'
 import { parseTreasuryUnits } from '../lib/treasury'
-import { launchFormFromPrefill, opKeyMetadata } from '../lib/investmentPrefill'
+import { launchFormFromPrefill, normalizeAssetName, opKeyMetadata, requestedSaleAsset } from '../lib/investmentPrefill'
 import CashLinkField, { cashLinkMetadata, emptyCashLink } from './CashLinkField'
 import { SaleExemptionNotice } from './ExemptionMeter'
 import {
@@ -106,7 +108,7 @@ const initialForm = () => ({
 // Preco sugerido na venda: a cotacao da carteira. O app e so em reais.
 function saleUnitPrice(asset) {
   if (!asset) return ''
-  return asset.current_price ? String(asset.current_price) : ''
+  return asset.current_price ? moneyInputValue(asset.current_price) : ''
 }
 
 function parseAmount(value) {
@@ -116,10 +118,6 @@ function parseAmount(value) {
     : rawValue
   const parsed = Number(normalized)
   return Number.isFinite(parsed) ? parsed : 0
-}
-
-function normalizeAssetName(value) {
-  return String(value || '').trim().toUpperCase()
 }
 
 export default function InvestmentLaunchModal({
@@ -132,21 +130,16 @@ export default function InvestmentLaunchModal({
   // `prefill` de uma linha que espera em Ajustes › Open Finance (kind `operation`).
   prefill = null,
 }) {
-  // Venda: o valor de cada posicao some no modo privado.
+  // Venda: o valor e as cotas de cada posicao somem no modo privado.
   const privateMoney = usePrivateFormatter(formatCurrency)
+  const privateQuantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
   const [mode, setMode] = useState('BUY')
   const [form, setForm] = useState(() => initialForm())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   // O ativo pedido por quem abriu na venda (linha de Posição ou `prefill`).
-  const findRequestedSaleAsset = () => {
-    const launch = launchFormFromPrefill(prefill)
-    if (!launch) return assets.find((asset) => String(asset.id) === String(initialAssetId))
-    return launch.mode === 'SELL'
-      ? assets.find((asset) => normalizeAssetName(asset.ticker || asset.name) === normalizeAssetName(launch.ticker))
-      : null
-  }
+  const findRequestedSaleAsset = () => requestedSaleAsset(assets, { prefill, initialAssetId })
 
   // So ao abrir: a carteira que chega com o formulario aberto (busca do "+
   // Novo", cotacao em segundo plano) nao pode apagar o que ja foi digitado.
@@ -163,7 +156,7 @@ export default function InvestmentLaunchModal({
         ticker_confirmed: false,
         transaction_date: launch.date || getLocalDateString(),
         quantity: launch.quantity || '1',
-        price: launch.price,
+        price: moneyInputValue(launch.price),
         other_costs: launch.otherCosts,
         treasury_units: launch.treasuryUnits,
         fixed_income: launch.fixedIncome || fixedIncomeFormFor(launch.assetType),
@@ -211,7 +204,10 @@ export default function InvestmentLaunchModal({
 
   const isFixedIncome = movementAssetClass(form.asset_class) === 'FIXED_INCOME'
   const quantity = mode === 'BUY' && isFixedIncome ? 1 : parseAmount(form.quantity)
-  const unitPrice = parseAmount(form.price)
+  // Renda fixa: o valor aplicado, em reais ("10.000" e dez mil, parseInvested no
+  // APK). Preco por cota segue parseAmount ("10.123" e 10,123). O que o app
+  // preenche vai com virgula, que as duas leituras entendem igual.
+  const unitPrice = mode === 'BUY' && isFixedIncome ? parseMoneyInput(form.price) || 0 : parseAmount(form.price)
   const otherCosts = parseAmount(form.other_costs)
   const totalValue = mode === 'SELL'
     ? Math.max((quantity * unitPrice) - otherCosts, 0)
@@ -228,11 +224,11 @@ export default function InvestmentLaunchModal({
     name: asset.name,
     meta: [
       asset.category_label,
-      `${formatQuantity(asset.quantity)} ${Number(asset.quantity) === 1 ? 'cota' : 'cotas'}`,
+      `${privateQuantity(asset.quantity)} ${Number(asset.quantity) === 1 ? 'cota' : 'cotas'}`,
       asset.name && asset.name !== asset.ticker ? asset.name : null,
     ].filter(Boolean).join(' · '),
     aside: privateMoney(asset.current_value),
-  })), [saleAssets, privateMoney])
+  })), [saleAssets, privateMoney, privateQuantity])
 
   // Nome sugerido na renda fixa: os titulos da carteira daquele tipo (e, no
   // Tesouro, os titulos que o Tesouro vende).
@@ -346,8 +342,8 @@ export default function InvestmentLaunchModal({
 
     try {
       await marketApi.ticker(ticker)
-    } catch {
-      throw new Error(`${ticker} não está na lista da B3. Selecione um ativo pela busca.`)
+    } catch (lookupError) {
+      throw new Error(tickerLookupMessage(ticker, lookupError))
     }
   }
 
@@ -561,10 +557,9 @@ export default function InvestmentLaunchModal({
 
           <Field label={isFixedIncome && mode === 'BUY' ? 'Valor aplicado em R$' : 'Preço em R$'}>
             <input
-              type="number"
-              min="0"
-              step="any"
+              type="text"
               inputMode="decimal"
+              autoComplete="off"
               value={form.price}
               onChange={(event) => updateForm('price', event.target.value)}
               placeholder="0,00"

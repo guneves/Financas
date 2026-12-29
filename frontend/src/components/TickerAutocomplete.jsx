@@ -36,6 +36,8 @@ export default function TickerAutocomplete({
   const [query, setQuery] = useState(value || '')
   const [options, setOptions] = useState([])
   const [loading, setLoading] = useState(false)
+  // A busca falhou (sem rede, servidor fora): nao e o mesmo que nao achar.
+  const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState(0)
   const containerRef = useRef(null)
@@ -83,9 +85,12 @@ export default function TickerAutocomplete({
           !catalogTickers.has(asset.ticker) && (!needle || asset.ticker.includes(needle))
         ))
         setOptions([...catalog, ...extras])
+        setFailed(false)
         setHighlight(0)
       } catch {
-        if (active) setOptions([])
+        if (!active) return
+        setOptions([])
+        setFailed(true)
       } finally {
         if (active) setLoading(false)
       }
@@ -179,7 +184,7 @@ export default function TickerAutocomplete({
         >
           {options.length === 0 && !loading ? (
             <li className="px-3 py-3 text-sm text-zinc-500">
-              Nenhum ativo encontrado para "{query}".
+              {failed ? 'Não foi possível buscar os ativos agora.' : `Nenhum ativo encontrado para "${query}".`}
             </li>
           ) : null}
 

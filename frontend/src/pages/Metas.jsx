@@ -22,7 +22,7 @@ import {
 } from '../components/ui'
 import { BudgetProgressBar } from '../components/BudgetProgress'
 import { getClassLabel } from './investimentos/helpers'
-import { forecastHint, forecastText, goalBadge } from '../lib/goals'
+import { forecastHint, forecastText, formFromGoal, goalBadge, payloadFromForm } from '../lib/goals'
 
 const KINDS = [
   { value: 'PORTFOLIO', label: 'Carteira' },
@@ -47,31 +47,6 @@ const emptyForm = () => ({
   annual_return_percent: '',
   target_date: '',
 })
-
-function formFromGoal(goal) {
-  return {
-    name: goal.name,
-    kind: goal.kind,
-    asset_class: goal.asset_class || 'STOCKS',
-    target_amount: String(goal.target_amount),
-    monthly_contribution: goal.monthly_contribution ? String(goal.monthly_contribution) : '',
-    annual_return_percent: goal.annual_return_percent !== null ? String(goal.annual_return_percent) : '',
-    target_date: goal.target_date || '',
-  }
-}
-
-function payloadFromForm(form) {
-  const number = (value) => (value === '' ? null : Number(String(value).replace(',', '.')))
-  return {
-    name: form.name,
-    kind: form.kind,
-    asset_class: form.kind === 'ASSET_CLASS' ? form.asset_class : null,
-    target_amount: number(form.target_amount),
-    monthly_contribution: number(form.monthly_contribution) ?? 0,
-    annual_return_percent: number(form.annual_return_percent),
-    target_date: form.target_date || null,
-  }
-}
 
 function GoalSheet({ open, goal, onClose }) {
   const [form, setForm] = useState(emptyForm)
@@ -137,11 +112,11 @@ function GoalSheet({ open, goal, onClose }) {
             </Field>
           ) : null}
           <Field label={isIncome ? 'Renda mensal desejada' : 'Valor da meta'}>
-            <input type="number" inputMode="decimal" required min="0.01" step="0.01" placeholder="0,00" value={form.target_amount} onChange={set('target_amount')} className="app-input" />
+            <input type="text" inputMode="decimal" autoComplete="off" required placeholder="0,00" value={form.target_amount} onChange={set('target_amount')} className="app-input" />
           </Field>
           {!isIncome ? (
             <Field label="Aporte mensal" hint="Quanto você pretende pôr por mês.">
-              <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={form.monthly_contribution} onChange={set('monthly_contribution')} className="app-input" />
+              <input type="text" inputMode="decimal" autoComplete="off" placeholder="0,00" value={form.monthly_contribution} onChange={set('monthly_contribution')} className="app-input" />
             </Field>
           ) : null}
           {!isIncome ? (

@@ -21,7 +21,7 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { quoteFailureCount, quoteFailureGroups } from '../../lib/quoteUpdate'
 import { formatCurrency, formatDateBR, formatPercent, formatQuantity, formatSignedCurrency, getLocalDateString } from '../../lib/format'
-import { parseMoneyInput } from '../../lib/monthlyPlan'
+import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
 import { newClientId } from '../../lib/outboxRules'
 import { MASKED_CURRENCY, MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
@@ -30,7 +30,6 @@ import ContaInvestimento from './ContaInvestimento'
 import {
   formatDateTime,
   getClassLabel,
-  parseNumberInput,
   quoteSourceLabel,
   quoteStatusLabel,
 } from './helpers'
@@ -488,17 +487,24 @@ function QuoteSheet({ asset, onClose, onSave }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [openedFor, setOpenedFor] = useState(null)
-  // Abriu para outro ativo: recomeca do preco dele.
-  if (asset && asset !== openedFor) {
-    setOpenedFor(asset)
-    setValue(String(asset.current_price ?? '').replace('.', ','))
-    setError('')
+  const [wasOpen, setWasOpen] = useState(false)
+  // Cada abertura recomeca do preco do ativo: o que se digitou antes de Cancelar
+  // nao volta. `openedFor` fica para o titulo enquanto o sheet some.
+  if (Boolean(asset) !== wasOpen) {
+    setWasOpen(Boolean(asset))
+    if (asset) {
+      setOpenedFor(asset)
+      setValue(moneyInputValue(asset.current_price))
+      setError('')
+    }
   }
 
   const submit = async (event) => {
     event.preventDefault()
-    const price = parseNumberInput(value)
-    if (!Number.isFinite(price) || price < 0) {
+    // Em reais: "350.000" e 350 mil (parseMoneyInput). O preco que o app preenche
+    // vai com virgula: "10,123" continua 10,123.
+    const price = parseMoneyInput(value)
+    if (price === null || !Number.isFinite(price)) {
       setError('Informe uma cotação válida.')
       return
     }
@@ -550,17 +556,22 @@ function RedeemSheet({ asset, onClose, onSave }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [openedFor, setOpenedFor] = useState(null)
+  const [wasOpen, setWasOpen] = useState(false)
   // Um id por abertura (o servidor nao grava duas vezes): tentar de novo depois
   // de uma resposta perdida nao repete o resgate.
   const [clientId, setClientId] = useState('')
   useEffect(() => {
     if (asset) setClientId(newClientId())
   }, [asset])
-  if (asset && asset !== openedFor) {
-    setOpenedFor(asset)
-    setForm({ amount: '', date: getLocalDateString() })
-    setCashLink(emptyCashLink())
-    setError('')
+  // Cada abertura comeca em branco, como na cotacao.
+  if (Boolean(asset) !== wasOpen) {
+    setWasOpen(Boolean(asset))
+    if (asset) {
+      setOpenedFor(asset)
+      setForm({ amount: '', date: getLocalDateString() })
+      setCashLink(emptyCashLink())
+      setError('')
+    }
   }
 
   const submit = async (event) => {

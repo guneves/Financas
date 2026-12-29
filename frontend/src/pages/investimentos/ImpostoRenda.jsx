@@ -39,8 +39,10 @@ export default function ImpostoRenda() {
     queryFn: () => taxReportApi.get(year),
     placeholderData: keepPreviousData,
   })
-  const report = reportQuery.data
-  const years = report?.available_years?.length ? report.available_years : [year]
+  // O relatorio do ano anterior so segura a lista de anos enquanto o novo chega:
+  // os valores dele embaixo do ano escolhido enganam.
+  const report = reportQuery.isPlaceholderData ? undefined : reportQuery.data
+  const years = reportQuery.data?.available_years?.length ? reportQuery.data.available_years : [year]
   const yearOptions = [...new Set([year, ...years, new Date().getFullYear()])].sort((a, b) => b - a)
   const months = report?.renda_variavel?.months || []
   const activeMonths = months.filter((item) => item.stocks.sales || item.etfs?.sales || item.reits.sales || item.darf || item.darf_carried)
@@ -91,7 +93,7 @@ export default function ImpostoRenda() {
       <ExemptionMeter month={monthKey()} />
       {report ? <AlertMessage tone="info" message={report.disclaimer} /> : null}
 
-      {reportQuery.isPending ? (
+      {reportQuery.isPending || reportQuery.isPlaceholderData ? (
         <Panel><ListSkeleton rows={6} /></Panel>
       ) : report ? (
         <>

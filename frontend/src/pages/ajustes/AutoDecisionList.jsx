@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { AlertMessage, Badge, Button } from '../../components/ui'
 import { canUndo, decisionDetail, decisionTitle, noUndoLabel, undoToast } from '../../lib/autoDecisions'
 import { reviewApi } from '../../lib/dataApi'
-import { formatDateBR, getLocalDateString } from '../../lib/format'
+import { formatCurrency, formatDateBR, localDateOfTimestamp } from '../../lib/format'
+import { usePrivateFormatter } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
 
 // As decisoes automaticas (058) com "Desfazer": a lista de Ajustes > "Decidido
 // sozinho" e o "Resolvido automaticamente" da Conferencia. O servidor diz o que
 // se desfaz aqui (`undoable`); o resto mostra como desfazer.
 export default function AutoDecisionList({ items, compact = false }) {
+  const money = usePrivateFormatter(formatCurrency)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
 
@@ -37,8 +39,8 @@ export default function AutoDecisionList({ items, compact = false }) {
               <p className={titleClass}>{decisionTitle(decision)}</p>
               <p className={lineClass}>
                 {/* O instante vem em UTC: o dia e o de quem le. */}
-                {decision.created_at ? formatDateBR(getLocalDateString(new Date(decision.created_at))) : ''}
-                {decisionDetail(decision) ? ` · ${decisionDetail(decision)}` : ''}
+                {formatDateBR(localDateOfTimestamp(decision.created_at), '')}
+                {decisionDetail(decision, money) ? ` · ${decisionDetail(decision, money)}` : ''}
               </p>
             </div>
             {canUndo(decision) ? (

@@ -121,3 +121,14 @@ export function groupEntriesByDay(entries) {
   })
   return groups
 }
+
+// "10 un. · R$ 20,00": os formatadores sao os da tela (modo privado).
+export function entryDetail(entry, { quantity, unitMoney, money }) {
+  const parts = []
+  if (entry.quantity) {
+    parts.push(`${quantity(entry.quantity)} ${entry.source === 'proceed' ? 'cotas' : 'un.'}`)
+  }
+  if (entry.unitPrice) parts.push(`${unitMoney(entry.unitPrice)}${entry.source === 'proceed' ? '/cota' : ''}`)
+  if (entry.tax) parts.push(`IR ${money(entry.tax)}`)
+  return parts.join(' · ')
+}

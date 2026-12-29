@@ -35,10 +35,9 @@ export default function ShareFields({ form, onChange, type = 'EXPENSE', disabled
       {form.share_mode === 'SPLIT' ? (
         <Field label="Parte dela (R$)">
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
-            step="0.01"
-            min="0"
+            autoComplete="off"
             value={form.share_others_amount}
             onChange={set('share_others_amount')}
             className="app-input"

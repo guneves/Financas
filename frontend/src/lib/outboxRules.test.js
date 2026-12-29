@@ -19,6 +19,7 @@ import {
   newClientId,
   outcomeOf,
   pendingAccountDeltas,
+  queuedCardId,
   queuesCreation,
   pendingAsTransactions,
   sendOrder,
@@ -349,4 +350,13 @@ test('home: a Reserva do servidor passa adiante e entra no liquido do mes', () =
   assert.equal(result.flow[1].net, -1350)
   assert.equal(result.summary.reserved, 1400)
   assert.equal(result.summary.reserve_net, 1400)
+})
+
+test('a compra no debito corrigida na fila continua do cartao, na mesma conta', () => {
+  const debit = item('CARD', { card_id: 'visa', account_id: 'itau', amount: 10 })
+  assert.equal(queuedCardId(debit, { type: 'EXPENSE', accountId: 'itau' }), 'visa')
+  assert.equal(queuedCardId(debit, { type: 'EXPENSE', accountId: 'nubank' }), undefined)
+  assert.equal(queuedCardId(debit, { type: 'INCOME', accountId: 'itau' }), undefined)
+  assert.equal(queuedCardId(item('EXPENSE', { account_id: 'itau' }), { type: 'EXPENSE', accountId: 'itau' }), undefined)
+  assert.equal(queuedCardId(null, { type: 'EXPENSE', accountId: 'itau' }), undefined)
 })

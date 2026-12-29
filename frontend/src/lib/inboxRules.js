@@ -363,3 +363,10 @@ export function recurringText(item) {
 export function recurringToggle(item, on) {
   return { version: item?.version, recurring: Boolean(on) }
 }
+
+// O sheet depois de um 409: com a versao da lista nova, ou fechado (null) se o
+// item ja saiu dela. Aberto em outro item, fica nele.
+export function refreshedEditing(editing, itemId, items = []) {
+  if (editing?.id !== itemId) return editing
+  return items.find((entry) => entry.id === itemId) || null
+}

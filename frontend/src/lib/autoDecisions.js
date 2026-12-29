@@ -2,6 +2,7 @@
 // decide sozinho por uma regra escrita, e cada decisao fica visivel com
 // "Desfazer" (GET /api/review/auto, POST /api/review/auto/<id>/undo).
 // Puro: o texto de cada decisao.
+import { formatCurrency } from './format.js'
 
 // A Conferencia (Ajustes > Open Finance) mostra o que ela antes apontava e o app
 // resolveu sozinho (o conflito com o banco, a linha da carteira) nestes dias.
@@ -45,14 +46,11 @@ export function decisionTitle(decision) {
   return TITLES[decision?.kind] || 'Decisão automática'
 }
 
-function cents(value) {
-  if (!Number.isFinite(value)) return ''
-  return (value / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
-// Uma linha do que mudou, sem nada que o servidor nao mandou.
-export function decisionDetail(decision) {
+// Uma linha do que mudou, sem nada que o servidor nao mandou. `money`: o
+// formatador do modo privado (usePrivateFormatter) na tela.
+export function decisionDetail(decision, money = formatCurrency) {
   const detail = decision?.detail || {}
+  const cents = (value) => (Number.isFinite(value) ? money(value / 100) : '')
   switch (decision?.kind) {
     case 'pluggy_category':
       return detail.before?.[0] && detail.after?.[0] ? `${detail.before[0]} → ${detail.after[0]}` : ''

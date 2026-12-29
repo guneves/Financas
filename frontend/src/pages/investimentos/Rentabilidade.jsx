@@ -18,7 +18,7 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { formatCurrency, formatPercent, shortMonthLabel } from '../../lib/format'
 import { usePrivateFormatter } from '../../lib/privacy'
-import { keepPreviousData, queryErrorMessage, useQuery } from '../../lib/queries'
+import { queryErrorMessage, useQuery } from '../../lib/queries'
 import { ASSET_CLASSES, getClassLabel } from './helpers'
 import { countText } from '../../lib/plural'
 
@@ -360,7 +360,9 @@ export default function Rentabilidade() {
   const returnsQuery = useQuery({
     queryKey: ['investimentos', 'rentabilidade', months, assetClass],
     queryFn: () => investmentsApi.returns({ months, asset_class: assetClass || undefined }),
-    placeholderData: keepPreviousData,
+    // Ao trocar o periodo, a tela segura a leitura anterior (o periodo vem escrito
+    // nela). De outra classe, nao: o rotulo diz a classe escolhida.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[3] === assetClass ? previous : undefined),
   })
   const data = returnsQuery.data
   const error = queryErrorMessage(returnsQuery, 'Não foi possível calcular a rentabilidade.')

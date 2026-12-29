@@ -34,6 +34,7 @@ import {
   reasonText,
   recurringText,
   recurringToggle,
+  refreshedEditing,
   sourceLabel,
   splittableSources,
   targetFields,
@@ -512,8 +513,8 @@ export default function WaitingItems() {
     // 409: a lista ja veio com a versao nova; o sheet reabre com ela (ou fecha,
     // se o item ja foi decidido). Com a antiga, salvar de novo cairia sempre
     // no mesmo aviso.
-    const fresh = queryClient.getQueryData(['aprovar', 'pending'])?.items.find((entry) => entry.id === item.id)
-    setEditing((current) => (current?.id === item.id ? fresh || null : current))
+    const items = queryClient.getQueryData(['aprovar', 'pending'])?.items
+    setEditing((current) => refreshedEditing(current, item.id, items))
   }
 
   if (!inboxQuery.isPending && !items.length && !error) return null

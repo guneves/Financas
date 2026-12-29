@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OP_KEY_METADATA, launchFormFromPrefill, opKeyMetadata } from './investmentPrefill.js'
+import { OP_KEY_METADATA, launchFormFromPrefill, opKeyMetadata, requestedSaleAsset } from './investmentPrefill.js'
 
 test('an equity buy that waits opens the buy form with its cash in the Corretora', () => {
   const form = launchFormFromPrefill({
@@ -50,4 +50,15 @@ test('only operations open the form', () => {
   assert.equal(launchFormFromPrefill({ kind: 'proceed' }), null)
   assert.deepEqual(opKeyMetadata(''), {})
   assert.deepEqual(opKeyMetadata('k'), { [OP_KEY_METADATA]: 'k' })
+})
+
+test('a venda acha o ativo pedido: pelo id da linha ou pelo ticker do prefill', () => {
+  const assets = [{ id: 1, ticker: 'PETR4' }, { id: 2, ticker: null, name: 'Bitcoin' }]
+  assert.equal(requestedSaleAsset(assets, { prefill: null, initialAssetId: '1' }), assets[0])
+  assert.equal(requestedSaleAsset(assets, { prefill: null, initialAssetId: '' }), undefined)
+  assert.equal(requestedSaleAsset([], { prefill: null, initialAssetId: '1' }), undefined)
+  const operation = (quantity, ticker) => ({ kind: 'operation', asset_class: 'STOCKS', ticker_or_name: ticker, quantity, average_price: 10, metadata: {} })
+  assert.equal(requestedSaleAsset(assets, { prefill: operation(-5, 'petr4 '), initialAssetId: '2' }), assets[0])
+  assert.equal(requestedSaleAsset(assets, { prefill: operation(-5, 'BITCOIN'), initialAssetId: '' }), assets[1])
+  assert.equal(requestedSaleAsset(assets, { prefill: operation(5, 'PETR4'), initialAssetId: '1' }), null)
 })

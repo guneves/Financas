@@ -114,6 +114,12 @@ export function attentionLink(kind) {
   return ATTENTION_LINKS[kind] || null
 }
 
+// "Ver no Extrato" fala dos lancamentos das contas: sem `ver`, o Extrato abre na
+// ultima visao escolhida, que pode ser a dos investimentos.
+export function attentionPath(link) {
+  return link.to === '/lancamentos/extrato' ? `${link.to}?ver=contas` : link.to
+}
+
 // O numero no sino: todos os avisos de agora, dispensados inclusive; acima de
 // 9, "9+". Sem aviso, nada.
 export function bellBadge(count) {

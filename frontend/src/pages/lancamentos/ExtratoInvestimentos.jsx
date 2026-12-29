@@ -20,7 +20,7 @@ import { formatCurrency, formatSignedCurrency, formatUnitCurrency, getLocalDateS
 import { MASKED_TEXT, usePrivateFormatter } from '../../lib/privacy'
 import { queryErrorMessage, useQuery } from '../../lib/queries'
 import { useProceedsSync } from '../../lib/proceedsSync'
-import { buildInvestmentStatement, groupEntriesByDay, statementTotals } from '../../lib/investmentStatement'
+import { buildInvestmentStatement, entryDetail, groupEntriesByDay, statementTotals } from '../../lib/investmentStatement'
 import { confirmAction } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { countText } from '../../lib/plural'
@@ -56,16 +56,6 @@ function amountClass(entry) {
 }
 
 const quantityText = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
-
-function detailText(entry, { quantity, unitMoney, money }) {
-  const parts = []
-  if (entry.quantity) {
-    parts.push(`${quantity(entry.quantity)} ${entry.source === 'proceed' ? 'cotas' : 'un.'}`)
-  }
-  if (entry.unitPrice) parts.push(`${unitMoney(entry.unitPrice)}${entry.source === 'proceed' ? '/cota' : ''}`)
-  if (entry.tax) parts.push(`IR ${money(entry.tax)}`)
-  return parts.join(' · ')
-}
 
 export default function ExtratoInvestimentos({ viewSwitch }) {
   useProceedsSync()
@@ -187,7 +177,7 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
                           {entry.scheduled ? <Badge tone="info">Agendado</Badge> : null}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-zinc-500">
-                          {[detailText(entry, { quantity, unitMoney, money }), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
+                          {[entryDetail(entry, { quantity, unitMoney, money }), entry.inStatement ? 'no extrato da conta' : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <p className={cx('shrink-0 whitespace-nowrap font-semibold tabular', amountClass(entry))}>

@@ -279,10 +279,9 @@ export default function Alocacao() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
                 <Field label="Quanto vai aportar?" className="sm:w-64" hint="Divide o valor entre o que está abaixo da meta, sem vender nada.">
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    min="0"
-                    step="0.01"
+                    autoComplete="off"
                     placeholder="0,00"
                     value={contributionInput}
                     onChange={(event) => setContributionInput(event.target.value)}

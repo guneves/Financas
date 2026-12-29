@@ -13,6 +13,7 @@ import { useEffect } from 'react'
 import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { setMutationListener } from './api'
 import { changesPositions, scheduleProceedsSync } from './proceedsSync'
+import { firstQueryError, reportError } from './queryErrors'
 import { changeCachedRows, withoutRow, withRow } from './transactionPages'
 
 // O mesmo prazo de lib/queryPersist.js (que importa daqui): uma copia mais
@@ -78,14 +79,9 @@ export function queryErrorMessage(query, fallback) {
 // dar certo o aviso sai sozinho, se ainda for ele o que esta na tela. Varias
 // queries na mesma tela: o primeiro erro da lista.
 export function useReportQueryError(queries, report, fallback) {
-  const error = [].concat(queries).find((query) => query.error)?.error
-  useEffect(() => {
-    if (!error) return undefined
-    const message = error.message || fallback
-    report(message)
-    return () => report((current) => (current === message ? '' : current))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error])
+  const error = firstQueryError(queries)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => reportError(error, report, fallback), [error])
 }
 
 // Cache antigo das telas, de antes do TanStack Query: dados financeiros no

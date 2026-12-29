@@ -8,6 +8,7 @@ import {
   ownAmount,
   settlePayload,
   shareFormError,
+  shareFormFrom,
   sharePayload,
   shareSummary,
 } from './sharing.js'
@@ -44,6 +45,17 @@ test('the payload clears with null and trims the name', () => {
   assert.deepEqual(sharePayload({ share_mode: 'SPLIT', share_person: 'Ana', share_others_amount: '12.5' }), {
     share_mode: 'SPLIT', share_person: 'Ana', share_others_amount: 12.5,
   })
+})
+
+test('a parte dela em reais: "1.500" e mil e quinhentos, e a gravada volta igual', () => {
+  const form = { share_mode: 'SPLIT', share_person: 'Ana', share_others_amount: '1.500' }
+  assert.equal(sharePayload(form).share_others_amount, 1500)
+  assert.match(shareFormError(form, 1000), /menor/)
+  assert.equal(shareFormError({ ...form, share_others_amount: '1.500,50' }, 2000), '')
+  assert.match(shareFormError({ ...form, share_others_amount: 'abc' }, 2000), /parte/)
+  const saved = shareFormFrom({ share_mode: 'SPLIT', share_person: 'Ana', share_others_amount: 1234.5 })
+  assert.equal(saved.share_others_amount, '1234,5')
+  assert.equal(sharePayload(saved).share_others_amount, 1234.5)
 })
 
 test('receivables group by person, case and spaces aside, biggest first', () => {

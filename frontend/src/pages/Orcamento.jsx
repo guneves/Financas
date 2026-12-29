@@ -19,7 +19,7 @@ import { budgetsApi, categoriesApi, monthlyPlanApi } from '../lib/dataApi'
 import { formatCurrency, monthKey, monthLabel, shiftMonth } from '../lib/format'
 import { categoryAmountPreview, formatPlanPercent, percentRoom } from '../lib/monthlyPlan'
 import { usePrivateFormatter } from '../lib/privacy'
-import { invalidateServerData, keepPreviousData, useQuery, useReportQueryError } from '../lib/queries'
+import { invalidateServerData, useQuery, useReportQueryError } from '../lib/queries'
 import {
   AlertMessage,
   Badge,
@@ -90,10 +90,11 @@ export default function Orcamento() {
   // O plano do mes inteiro numa leitura (services/monthly_plan.py): renda,
   // Investir, Gastar, Saldo do plano, Disponivel por dia e as categorias.
   // Categorias arquivadas inclusive: um orcamento antigo pode apontar para uma.
+  // Sem keepPreviousData: o plano de um mes embaixo do nome de outro engana, e
+  // "Editar plano" gravaria esses valores no mes errado.
   const planQuery = useQuery({
     queryKey: ['plano-do-mes', month],
     queryFn: () => monthlyPlanApi.month(month),
-    placeholderData: keepPreviousData,
   })
   const categoriesQuery = useQuery({
     queryKey: ['categorias', 'todas'],

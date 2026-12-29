@@ -178,10 +178,10 @@ export default function Calculadora() {
       <Panel className="p-4 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Valor inicial">
-            <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={form.initial} onChange={set('initial')} className="app-input" />
+            <input type="text" inputMode="decimal" autoComplete="off" placeholder="0,00" value={form.initial} onChange={set('initial')} className="app-input" />
           </Field>
           <Field label="Aporte mensal">
-            <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={form.monthly} onChange={set('monthly')} className="app-input" />
+            <input type="text" inputMode="decimal" autoComplete="off" placeholder="0,00" value={form.monthly} onChange={set('monthly')} className="app-input" />
           </Field>
           <Field label="Reajuste anual do aporte (%)" hint={growthHint}>
             {/* Sem inputMode decimal: o reajuste pode ser negativo e o teclado decimal nao tem o sinal. */}
