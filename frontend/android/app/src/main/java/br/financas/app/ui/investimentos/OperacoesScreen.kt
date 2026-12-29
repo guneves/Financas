@@ -84,6 +84,7 @@ fun OperacoesScreen(viewModel: OperacoesViewModel, onBack: () -> Unit, onTab: (I
     PlanejarScaffold(
         notices = viewModel.notices,
         onRefresh = viewModel::refreshAll,
+        changes = viewModel.quotesChanged,
         topBar = {
             InvestimentosTopBar(stringResource(R.string.inv_operacoes_title), InvestimentosTab.OPERACOES, hidden, onBack, viewModel::toggleHidden, onTab)
         },

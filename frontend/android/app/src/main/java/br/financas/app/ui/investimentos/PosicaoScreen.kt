@@ -96,6 +96,7 @@ fun PosicaoScreen(viewModel: PosicaoViewModel, onBack: () -> Unit, onTab: (Inves
     PlanejarScaffold(
         notices = viewModel.notices,
         onRefresh = viewModel::refreshAll,
+        changes = viewModel.quotesChanged,
         topBar = {
             InvestimentosTopBar(stringResource(R.string.inv_posicao_title), InvestimentosTab.POSICAO, hidden, onBack, viewModel::toggleHidden, onTab)
         },
