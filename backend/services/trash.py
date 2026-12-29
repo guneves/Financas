@@ -39,7 +39,7 @@ class UndoExpired(LookupError):
 
 
 class UndoConflict(Exception):
-    """A linha ja existe de novo (outra fonte a trouxe de volta)."""
+    """A linha ja existe de novo (outra fonte a trouxe de volta), ou o cartao dela saiu."""
 
 
 def stash(conn, current_user_id, kind, tables):
@@ -126,6 +126,14 @@ def restore(conn, current_user_id, undo_id):
         for item in rows:
             if item.get("user_id") != current_user_id:
                 raise UndoExpired("Não dá mais para desfazer.")
+            if item.get("card_id") and not conn.execute(
+                "SELECT 1 FROM credit_cards WHERE id = ? AND user_id = ?", (item["card_id"], current_user_id),
+            ).fetchone():
+                # O cartao, ja sem compras, foi excluido nesse meio. A compra no debito
+                # so perde o cartao, como as que ficaram; a da fatura nao tem onde voltar.
+                if table == "cc_expenses":
+                    raise UndoConflict("O cartão dessa compra foi excluído: não dá para trazê-la de volta.")
+                item["card_id"] = None
             exists = conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (item["id"],)).fetchone()
             if exists:
                 raise UndoConflict("Esse lançamento já voltou por outro caminho.")
