@@ -217,6 +217,25 @@ from services.inbox_transfers import (  # noqa: F401  (reexportados: o resto do 
 )
 from validators import ValidationError
 
+# A primeira busca de uma conta do Open Finance: quantos dias para tras (Ajustes).
+# A Pluggy guarda ate 12 meses de transacoes.
+FIRST_SYNC_SETTING = "open_finance_first_days"
+DEFAULT_FIRST_SYNC_DAYS = 30
+MAX_FIRST_SYNC_DAYS = 365
+
+
+def first_sync_days(conn, current_user_id):
+    row = conn.execute(
+        "SELECT value FROM user_settings WHERE user_id = ? AND setting_key = ?",
+        (current_user_id, FIRST_SYNC_SETTING),
+    ).fetchone()
+    try:
+        value = int(row["value"]) if row else DEFAULT_FIRST_SYNC_DAYS
+    except (TypeError, ValueError):
+        value = DEFAULT_FIRST_SYNC_DAYS
+    return min(max(value, 1), MAX_FIRST_SYNC_DAYS)
+
+
 MATCHED = "MATCHED"
 DENIED = "DENIED"
 REMOVED = "REMOVED"

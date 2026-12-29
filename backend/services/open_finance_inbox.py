@@ -505,8 +505,6 @@ def _retired_twin(conn, current_user_id, row, account):
 def _first_listed_day(conn, current_user_id, account):
     """The first day this account's connection asked for: the owner's window counted
     from when it was connected, or an older day it already brought."""
-    from services import open_finance_settings  # it imports this module (open_finance_auto)
-
     first = conn.execute(
         """
         SELECT MIN(COALESCE(posted_on, date)) AS first FROM open_finance_transactions
@@ -514,7 +512,7 @@ def _first_listed_day(conn, current_user_id, account):
         """,
         (current_user_id, account["id"]),
     ).fetchone()["first"]
-    days = open_finance_settings.first_sync_days(conn, current_user_id)
+    days = inbox.first_sync_days(conn, current_user_id)
     window = inbox._shift(str(account["created_at"])[:10], -days)
     return min(window, first or window)
 
