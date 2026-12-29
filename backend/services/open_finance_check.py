@@ -7,7 +7,7 @@ services/open_finance_resolve.py). Para cada conta mapeada, na janela ja puxada
 - `bank_only`: movimentos do banco sem lancamento no app — o dono recusou o
   item no Aprovar, ou o lancamento tem outro valor/data;
 - `app_only`: lancamentos do app que o banco nao tem — digitado errado, em
-  dobro, na conta errada;
+  dobro, na conta errada, ou o pagamento de fatura que sumiu do banco;
 - `confirmed`: lancamentos que o banco nao tem e o dono disse que aconteceram;
 - `awaiting`: movimentos do banco que ainda esperam no Aprovar (nao sao
   inconsistencia, so ainda nao decididos);
@@ -148,12 +148,14 @@ def _bank_reason(conn, current_user_id, row):
 def _conflicts(conn, current_user_id, of_account):
     """Gravados sozinhos que o banco mudou ou apagou depois que o dono editou:
     o app nao mexeu, o dono decide. O apagado do banco cujo lancamento o dono (ou a
-    prova do saldo) ja tirou do app nao tem mais o que decidir."""
+    prova do saldo) ja tirou do app nao tem mais o que decidir, e o pagamento de
+    fatura que sumiu esta em `app_only`."""
     rows = conn.execute(
         """
         SELECT date, direction, amount_cents, conflict_amount_cents, description, conflict
         FROM open_finance_transactions
         WHERE user_id = ? AND of_account_id = ? AND conflict IS NOT NULL
+          AND NOT (conflict = 'vanished' AND role = 'INVOICE_PAYMENT')
           AND (
               conflict <> 'vanished'
               OR (target_table = 'transactions' AND target_id IN (SELECT id FROM transactions WHERE user_id = ?))
@@ -174,6 +176,19 @@ def _conflicts(conn, current_user_id, of_account):
             "reason": row["conflict"],
         }
         for row in rows[:MAX_LISTED]
+    ]
+
+
+def _gone_payment_days(conn, current_user_id, of_account):
+    return [
+        row["date"] for row in conn.execute(
+            """
+            SELECT t.date FROM open_finance_transactions o
+            JOIN transactions t ON t.id = o.target_id AND t.user_id = o.user_id
+            WHERE o.user_id = ? AND o.of_account_id = ? AND o.role = 'INVOICE_PAYMENT' AND o.conflict = 'vanished'
+            """,
+            (current_user_id, of_account["id"]),
+        ).fetchall()
     ]
 
 
@@ -322,7 +337,10 @@ def account_check(conn, current_user_id, of_account, difference_cents=None, bala
     conflicts = _conflicts(conn, current_user_id, of_account)
     # O que o saldo confirma entra na janela mesmo sem linha da Pluggy (a compra
     # em processamento: a Pluggy nao lista nada ainda).
+    # O pagamento de fatura que sumiu do banco tambem, senao ele sairia da janela
+    # (e da lista) justo por ter sumido.
     dates = [entry["date"] for entry in bank + awaiting] + [day for day in (balance_confirmed or {}).values() if day]
+    dates += _gone_payment_days(conn, current_user_id, of_account)
     if not dates:
         return {"from": None, "to": of_account["synced_until"], "bank_only": [], "app_only": [], "awaiting": [],
                 "awaiting_bank": [], "confirmed": [], "balance_confirmed": [], "bank_only_count": 0,

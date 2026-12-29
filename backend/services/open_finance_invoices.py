@@ -52,7 +52,7 @@ from datetime import date as date_type
 from db import new_id, row_to_dict, utc_timestamp
 from money import rounded_money, to_cents
 from open_finance_categories import plain_text
-from services import inbox, invoices
+from services import inbox, invoices, open_finance_inbox
 from source_types import CC_AUTOPAY_SOURCE_TYPE, CC_INVOICE_PAYMENT_SOURCE_TYPE, INVOICE_PAYMENT_SOURCE_TYPES
 
 CARD_SIDE_DAYS = 5
@@ -464,7 +464,7 @@ def _kept_payment(conn, current_user_id, row, account):
               AND NOT EXISTS (
                   SELECT 1 FROM open_finance_transactions o
                   WHERE o.user_id = t.user_id AND o.target_table = 'transactions' AND o.target_id = t.id
-                    AND o.role <> 'REMOVED'
+                    AND o.role <> 'REMOVED' AND COALESCE(o.conflict, '') <> 'vanished'
               )
             """,
             (current_user_id, account["account_id"], *kinds),
@@ -512,6 +512,7 @@ def _record_one(conn, current_user_id, row, account, cards, claims):
             "UPDATE transactions SET amount = ?, date = ? WHERE id = ? AND user_id = ?",
             (amount, row["date"], kept["id"], current_user_id),
         )
+        open_finance_inbox.take_place_of_gone_payment(conn, current_user_id, row, kept["id"])
         _link(conn, current_user_id, row, kept["id"])
         return "linked"
     known = _known_cards(row, account, cards, claims)
