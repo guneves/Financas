@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, CreditCard, Download, Landmark, Paperclip, Pencil, Plus, Receipt, Search, SlidersHorizontal, Trash2, TrendingUp, Undo2, X } from 'lucide-react'
 import { ccExpensesApi, investmentsApi, transactionsApi } from '../../lib/dataApi'
@@ -61,6 +61,9 @@ function paramsFromFilters(filters, previous) {
   })
   return next
 }
+
+// Os filtros como ficam na URL (um campo so com espacos nao entra).
+const filtersKey = (filters) => paramsFromFilters(filters).toString()
 
 function hasActiveFilters(filters) {
   return Object.values(filters).some((value) => String(value).trim() !== '')
@@ -318,13 +321,31 @@ function ExtratoContas({ viewSwitch }) {
   // Sem filtro, o extrato usa a lista completa ja carregada por useLancamentos.
   // replace: digitar na busca nao empilha uma entrada de historico por letra.
   const [searchParams, setSearchParams] = useSearchParams()
-  const filters = useMemo(() => filtersFromParams(searchParams), [searchParams])
-  const setFilters = useCallback((next) => {
-    setSearchParams((previous) => {
-      const value = typeof next === 'function' ? next(filtersFromParams(previous)) : next
-      return paramsFromFilters(value, previous)
-    }, { replace: true })
-  }, [setSearchParams])
+  // Os campos leem daqui, e a URL segue 250 ms depois da ultima tecla: o roteador
+  // a troca numa transicao, e um campo ligado direto nela perdia letras.
+  const [filters, setFilters] = useState(() => filtersFromParams(searchParams))
+  const debouncedFilters = useDebouncedValue(filters, 250)
+  const urlKey = useRef(filtersKey(filters))
+  const ownWrites = useRef([])
+  useEffect(() => {
+    const key = filtersKey(debouncedFilters)
+    if (key === urlKey.current) return
+    urlKey.current = key
+    ownWrites.current.push(key)
+    setSearchParams((previous) => paramsFromFilters(debouncedFilters, previous), { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedFilters])
+  // A URL mudou por fora (um link para o Extrato com ele aberto): vale a dela.
+  useEffect(() => {
+    const fromUrl = filtersFromParams(searchParams)
+    const key = filtersKey(fromUrl)
+    const own = ownWrites.current.indexOf(key)
+    if (own >= 0) ownWrites.current.splice(0, own + 1)
+    else if (key !== urlKey.current) {
+      urlKey.current = key
+      setFilters(fromUrl)
+    }
+  }, [searchParams])
   const filtersActive = hasActiveFilters(filters)
   const hiddenFilterCount = countHiddenFilters(filters)
   // Chegando com filtros da URL, o painel ja abre mostrando-os.
@@ -337,7 +358,6 @@ function ExtratoContas({ viewSwitch }) {
   // invalida (lib/queries.js).
   // Vem em paginas de 200 (keyset, lib/transactionPages.js), com os totais do
   // filtro inteiro; "Carregar mais" pede a seguinte.
-  const debouncedFilters = useDebouncedValue(filters, 250)
   const filteredQuery = useInfiniteQuery({
     queryKey: ['lancamentos', 'filtrado-paginas', debouncedFilters],
     queryFn: ({ pageParam }) => transactionsApi.list({ ...statementQuery(debouncedFilters), limit: STATEMENT_PAGE_LIMIT, cursor: pageParam }),
