@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.SystemClock;
 
 import br.financas.app.notify.DetectionWorker;
 
@@ -12,6 +13,8 @@ import br.financas.app.notify.DetectionWorker;
  * de envio ja ("Sincronizar agora"). Quem envia e sempre o OutboxSender, aqui ou no WorkManager.
  */
 public final class Outbox {
+
+    private static long lastResume = OutboxRules.NEVER;
 
     private Outbox() {}
 
@@ -67,11 +70,17 @@ public final class Outbox {
     }
 
     /**
-     * Ao abrir: os pendentes de uma sessao anterior (o app foi atualizado ou morto no meio) e as
-     * deteccoes dos bancos que esperavam. Sem nada guardado, os dois jobs terminam na hora.
+     * Ao abrir e a cada volta para a frente: os pendentes e as deteccoes dos bancos que esperavam,
+     * sem o resto da espera do WorkManager. No maximo uma vez por minuto (OutboxRules.retriesOnOpen):
+     * trocar de app toda hora nao martela um servidor desligado. Le o banco: fora da tela.
      */
     public static void resume(Context context) {
-        OutboxWorker.schedule(context);
+        long now = SystemClock.elapsedRealtime();
+        synchronized (Outbox.class) {
+            if (!OutboxRules.retriesOnOpen(lastResume, now)) return;
+            lastResume = now;
+        }
+        OutboxWorker.scheduleOnOpen(context);
         DetectionWorker.schedule(context);
     }
 }
