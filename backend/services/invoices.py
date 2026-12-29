@@ -416,6 +416,89 @@ def _bank_paid_loose(conn, current_user_id, account_id, due):
     ).fetchone() is not None
 
 
+def autopay_invoices(conn, current_user_id, today=None):
+    """(cartoes, alcanca): os cartoes com debito automatico que vale, por id, e
+    `alcanca(card_id, mes, ano)`, se ele ainda paga aquela fatura.
+
+    Vale so com a conta ativa e em reais, num cartao ativo e com credito. Uma
+    fatura fica de fora quando o pagamento dela foi desfeito (cc_invoice_manual,
+    037), quando venceu antes de o debito ser ligado ou, num cartao conectado a
+    Pluggy, AUTOPAY_CONNECTED_DAYS depois do vencimento. Quem debita
+    (`apply_due_autopay()`), o aviso de saldo e a tela Cartoes leem esta regra.
+    """
+    today = today or local_today()
+    cards = {
+        row["id"]: row for row in conn.execute(
+            """
+            SELECT cc.*,
+                   EXISTS (
+                       SELECT 1 FROM open_finance_accounts o
+                       JOIN open_finance_items i ON i.id = o.of_item_id AND i.user_id = o.user_id
+                       WHERE o.user_id = cc.user_id AND o.card_id = cc.id AND i.archived_at IS NULL
+                         AND o.ignored_at IS NULL
+                   ) AS connected
+            FROM credit_cards cc
+            JOIN accounts a ON a.id = cc.autopay_account_id AND a.user_id = cc.user_id
+            WHERE cc.user_id = ? AND a.archived_at IS NULL
+              -- A Conta global (047, em dolar) nao paga fatura: um cartao gravado
+              -- com ela no debito fica para o Pagar.
+              AND COALESCE(a.currency, 'BRL') = 'BRL'
+              AND cc.archived_at IS NULL AND cc.credit_enabled = 1
+            """,
+            (current_user_id,),
+        ).fetchall()
+    }
+    manual = {
+        (row["card_id"], int(row["invoice_month"]), int(row["invoice_year"]))
+        for row in conn.execute(
+            "SELECT card_id, invoice_year, invoice_month FROM cc_invoice_manual WHERE user_id = ?",
+            (current_user_id,),
+        ).fetchall()
+    } if cards else set()
+
+    def reaches(card_id, invoice_month, invoice_year):
+        card = cards.get(card_id)
+        if card is None or (card_id, int(invoice_month), int(invoice_year)) in manual:
+            return False
+        due = invoice_due_date(invoice_month, invoice_year, card["due_day"])
+        start = parse_iso_date(card["autopay_start_date"])
+        if start and due < start.date():
+            return False
+        return not (card["connected"] and (today - due).days > AUTOPAY_CONNECTED_DAYS)
+
+    return cards, reaches
+
+
+def autopay_will_debit(conn, current_user_id, today=None):
+    """`vai(card_id, mes, ano)`: o debito automatico ainda vai pagar esta fatura em
+    aberto? A regra de `autopay_invoices()` e o que so o pagamento descobre: o
+    debito dela que ja saiu (uma linha que entrou depois fica para o dono) e, num
+    cartao conectado, o pagamento do banco ja no extrato. Nao olha saldo nem
+    credito de estorno."""
+    today = today or local_today()
+    cards, reaches = autopay_invoices(conn, current_user_id, today)
+    debited = {
+        row["source_id"] for row in conn.execute(
+            "SELECT source_id FROM transactions WHERE user_id = ? AND source_type = ?",
+            (current_user_id, CC_AUTOPAY_SOURCE_TYPE),
+        ).fetchall()
+    } if cards else set()
+
+    def will_debit(card_id, invoice_month, invoice_year):
+        if not reaches(card_id, invoice_month, invoice_year):
+            return False
+        if autopay_source_id(card_id, invoice_month, invoice_year) in debited:
+            return False
+        card = cards[card_id]
+        due = invoice_due_date(invoice_month, invoice_year, card["due_day"])
+        return not (
+            card["connected"] and (due - today).days <= AUTOPAY_CONNECTED_DAYS
+            and _bank_paid_loose(conn, current_user_id, card["autopay_account_id"], due)
+        )
+
+    return will_debit
+
+
 def apply_due_autopay(conn, current_user_id, today=None):
     """Debito automatico: paga toda fatura vencida de cartao com conta de debito,
     quando a conta tem saldo para ela no dia do vencimento (dono, 2026-11-05).
@@ -440,30 +523,10 @@ def apply_due_autopay(conn, current_user_id, today=None):
     depois do vencimento, e nunca com um pagamento solto do banco por perto.
     """
     today = today or local_today()
-    cards = conn.execute(
-        """
-        SELECT cc.*,
-               EXISTS (
-                   SELECT 1 FROM open_finance_accounts o
-                   JOIN open_finance_items i ON i.id = o.of_item_id AND i.user_id = o.user_id
-                   WHERE o.user_id = cc.user_id AND o.card_id = cc.id AND i.archived_at IS NULL
-                     AND o.ignored_at IS NULL
-               ) AS connected
-        FROM credit_cards cc
-        JOIN accounts a ON a.id = cc.autopay_account_id AND a.user_id = cc.user_id
-        WHERE cc.user_id = ? AND a.archived_at IS NULL
-          -- A Conta global (047, em dolar) nao paga fatura: um cartao gravado
-          -- com ela no debito fica para o Pagar.
-          AND COALESCE(a.currency, 'BRL') = 'BRL'
-          AND cc.archived_at IS NULL AND cc.credit_enabled = 1
-        """,
-        (current_user_id,),
-    ).fetchall()
+    cards, reaches = autopay_invoices(conn, current_user_id, today)
 
     due_invoices = []
-    for card in cards:
-        start = parse_iso_date(card["autopay_start_date"])
-        start = start.date() if start else None
+    for card in cards.values():
         invoices = conn.execute(
             """
             SELECT DISTINCT invoice_month, invoice_year FROM cc_expenses
@@ -474,9 +537,7 @@ def apply_due_autopay(conn, current_user_id, today=None):
         ).fetchall()
         for invoice in invoices:
             due = invoice_due_date(invoice["invoice_month"], invoice["invoice_year"], card["due_day"])
-            if due > today or (start and due < start):
-                continue
-            if card["connected"] and (today - due).days > AUTOPAY_CONNECTED_DAYS:
+            if due > today or not reaches(card["id"], invoice["invoice_month"], invoice["invoice_year"]):
                 continue
             due_invoices.append((due, card, invoice))
 
@@ -484,14 +545,6 @@ def apply_due_autopay(conn, current_user_id, today=None):
     # Pela ordem do vencimento: uma conta que paga dois cartoes paga primeiro o
     # que vence antes, e o saldo do segundo ja conta o primeiro debito.
     for due, card, invoice in sorted(due_invoices, key=lambda entry: (entry[0], entry[1]["created_at"] or "", entry[1]["id"])):
-        if conn.execute(
-            """
-            SELECT 1 FROM cc_invoice_manual
-            WHERE user_id = ? AND card_id = ? AND invoice_year = ? AND invoice_month = ?
-            """,
-            (current_user_id, card["id"], invoice["invoice_year"], invoice["invoice_month"]),
-        ).fetchone():
-            continue
         _lines, total = invoice_open_lines(
             conn, current_user_id, card["id"], invoice["invoice_month"], invoice["invoice_year"],
         )

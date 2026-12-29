@@ -386,3 +386,88 @@ def test_user_isolation(client, world, other_user, clock):
     other = World(client, other_user)
     assert other.invoices()["cards"] == []
     assert other.home()["next_invoices"] == []
+
+
+def autopay_of(world):
+    return {item["key"]: item["autopay"] for item in world.invoices()["cards"][0]["invoices"]}
+
+
+def test_autopay_is_told_per_invoice(world, clock):
+    """`autopay`: o debito automatico ainda vai pagar ESTA fatura. Desfeito o
+    pagamento dela, nao vai mais (037), e a tela nao pode prometer o debito."""
+    bank = world.account("Banco", initial=1000)
+    clock.set("2026-09-01")
+    card = world.card(autopay_account_id=bank["id"])
+    world.purchase(card, 200, "2026-10-12", installments=2)   # 11 e 12/2026
+    clock.set("2026-11-05")
+    assert autopay_of(world) == {"2026-11": True, "2026-12": True}
+
+    payment = world.pay(card, 11, 2026, bank)["transaction"]
+    world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+    assert autopay_of(world) == {"2026-11": False, "2026-12": True}
+    # E cumpre: no vencimento de dezembro so ela sai da conta.
+    clock.set("2026-12-10")
+    assert autopay_of(world) == {"2026-11": False}
+
+    # Trocar a conta nao traz a desfeita de volta; sem debito, nenhuma tem.
+    world.call("patch", f"/api/credit-cards/{card['id']}", json={"autopay_account_id": None})
+    world.purchase(card, 10, "2026-12-12")
+    assert set(autopay_of(world).values()) == {False}
+
+
+def test_autopay_is_false_where_the_debit_never_runs(world, clock):
+    """Vencida antes de ligar o debito, ou com o debito dela ja feito e uma linha
+    que entrou depois: as duas ficam para o dono."""
+    bank = world.account("Banco", initial=1000)
+    card = world.card()
+    world.purchase(card, 30, "2026-10-12")
+    world.purchase(card, 40, "2026-11-12")
+    clock.set("2026-11-20")
+    world.call("patch", f"/api/credit-cards/{card['id']}", json={"autopay_account_id": bank["id"]})
+    assert autopay_of(world) == {"2026-11": False, "2026-12": True}
+
+    clock.set("2026-12-10")
+    assert autopay_of(world) == {"2026-11": False}
+    world.set_rows(
+        "UPDATE cc_expenses SET status = 'OPEN', paid_by = NULL WHERE card_id = ? AND invoice_month = 12", (card["id"],)
+    )
+    assert autopay_of(world) == {"2026-11": False, "2026-12": False}
+    assert len([row for row in world.get("/api/transactions") if row["source_type"] == "CC_AUTOPAY"]) == 1
+
+
+def test_autopay_is_false_on_a_global_account(world, clock):
+    """A conta do debito virou global (dolar) depois: ela nao paga fatura (047)."""
+    wise = world.account("Wise")
+    clock.set("2026-09-01")
+    card = world.card(autopay_account_id=wise["id"])
+    world.purchase(card, 100, "2026-10-12")
+    assert autopay_of(world) == {"2026-11": True}
+    world.call("patch", f"/api/accounts/{wise['id']}", json={"currency": "USD"})
+    assert autopay_of(world) == {"2026-11": False}
+
+
+def test_autopay_on_a_connected_card_follows_the_bank(world, clock):
+    """Cartao conectado a Pluggy: o debito do app vale ate 5 dias depois do
+    vencimento e nunca com o pagamento do banco ja no extrato."""
+    bank = world.account("Banco", initial=10)
+    clock.set("2026-09-01")
+    card = world.card(autopay_account_id=bank["id"])
+    world.purchase(card, 100, "2026-10-12")
+    item = f"of-{card['id']}"
+    world.set_rows(
+        "INSERT INTO open_finance_items (id, user_id, pluggy_item_id) VALUES (?, ?, ?)", (item, world.user["id"], item),
+    )
+    world.set_rows(
+        "INSERT INTO open_finance_accounts (id, user_id, of_item_id, pluggy_account_id, type, name, card_id)"
+        " VALUES (?, ?, ?, ?, 'CREDIT', 'Cartao', ?)",
+        (item, world.user["id"], item, item, card["id"]),
+    )
+    clock.set("2026-11-15")
+    assert autopay_of(world) == {"2026-11": True}
+    clock.set("2026-11-16")
+    assert autopay_of(world) == {"2026-11": False}
+
+    clock.set("2026-11-08")
+    payment = world.insert_tx("EXPENSE", 99, "2026-11-08", bank, source_type="CC_INVOICE_PAYMENT")
+    world.set_rows("UPDATE transactions SET source_id = 'pluggy:x' WHERE id = ?", (payment,))
+    assert autopay_of(world) == {"2026-11": False}

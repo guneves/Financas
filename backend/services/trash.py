@@ -49,12 +49,13 @@ def stash(conn, current_user_id, kind, tables):
             raise ValueError(f"Tabela fora do Desfazer: {table}")
         if rows:
             payload[table] = [dict(row) for row in rows]
-    # As receitas divididas por A receber (053), e nao a mao: a volta refaz a conta.
-    linked = [
-        row["id"] for row in payload.get("transactions", [])
-        if row["type"] == "INCOME" and linked_others_cents(conn, current_user_id, row["id"])
-    ]
-    if linked:
+    # Quanto cada receita pagou de A receber (053), em centavos: a volta so refaz a
+    # divisao dela se isto mudou, e a que o dono ajustou a mao volta como estava.
+    linked = {
+        row["id"]: linked_others_cents(conn, current_user_id, row["id"])
+        for row in payload.get("transactions", []) if row["type"] == "INCOME"
+    }
+    if any(linked.values()):
         payload[LINKED_INCOMES] = linked
     undo_id = str(uuid.uuid4())
     conn.execute(
@@ -104,9 +105,9 @@ def restore(conn, current_user_id, undo_id):
             relink_incomes(conn, current_user_id, rows)
     # Os itens que a receita pagou podem ter mudado enquanto ela estava fora
     # (desmarcados, apagados, de volta): a parte dos outros e a de agora.
-    linked = set(payload.get(LINKED_INCOMES) or [])
+    linked = payload.get(LINKED_INCOMES) or {}
     for item in payload.get("transactions") or []:
-        if item["type"] == "INCOME" and (item["id"] in linked or linked_others_cents(conn, current_user_id, item["id"])):
+        if item["type"] == "INCOME" and linked_others_cents(conn, current_user_id, item["id"]) != linked.get(item["id"], 0):
             link_income(conn, current_user_id, item["id"])
     conn.execute("DELETE FROM deleted_items WHERE id = ? AND user_id = ?", (undo_id, current_user_id))
     return {"kind": row["kind"], "restored": restored}
