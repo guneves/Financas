@@ -59,7 +59,7 @@ def _load(conn, current_user_id, item_id, *, version=None, states=(inbox.PENDING
     if version is not None:
         try:
             wanted = int(version)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValidationError("Versao invalida.") from exc
         if wanted != int(row["version"]):
             raise Conflict("Este item mudou em outro aparelho. Confira antes de decidir.", row)
@@ -159,7 +159,7 @@ def parse_changes(conn, current_user_id, item, payload):
         elif field == "installments":
             try:
                 value = int(value)
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise ValidationError("Parcelas invalidas.") from exc
             if not 1 <= value <= 72:
                 raise ValidationError("Parcelas invalidas.")

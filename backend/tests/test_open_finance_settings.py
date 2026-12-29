@@ -13,11 +13,13 @@ O que estes testes protegem:
 """
 
 import importlib
+import json
 from datetime import datetime, timezone
 
 import pytest
 
 from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
+from test_inbox import detection
 
 SETTINGS = "/api/open-finance/settings"
 
@@ -252,3 +254,38 @@ class TestIncludePending:
         other_item, _p, made = connected(other_world)
         other_world.fake.add_tx(made["bank"][0], bank_tx(-10, "2026-10-26", status="PENDING"))
         assert other_world.sync(other_item)["result"]["counts"] == {"skipped_pending": 1}
+
+
+class TestInfiniteNumbers:
+    """O JSON do Python aceita Infinity, e int(inf) e OverflowError: cada um era um 500."""
+
+    def _post(self, world, method, path, body):
+        return getattr(world.client, method)(path, headers={**world.auth, "Content-Type": "application/json"}, data=body)
+
+    @pytest.mark.parametrize("method, path, body", [
+        ("patch", "", '{"version": Infinity, "description": "x"}'),
+        ("patch", "", '{"version": %d, "installments": Infinity}'),
+        ("post", "/split", '{"version": Infinity}'),
+        ("post", "/approve", '{"version": -Infinity}'),
+        ("post", "/deny", '{"version": 1e400}'),
+    ])
+    def test_a_draft(self, world, method, path, body):
+        item_id, _pluggy_item, made = connected(world)
+        world.fake.add_tx(made["bank"][0], bank_tx(-10, "2026-10-20", "CAFE"))
+        world.sync(item_id)
+        [item] = world.pending()
+        body = body.replace("%d", str(item["version"]))
+        assert self._post(world, method, f"/api/inbox/{item['id']}{path}", body).status_code == 400
+        assert world.pending() == [item]
+
+    @pytest.mark.parametrize("method, path, body", [
+        ("patch", "/api/open-finance/settings", '{"first_sync_days": Infinity}'),
+        ("post", "/api/open-finance/history/preview", '{"days": Infinity}'),
+    ])
+    def test_the_days(self, world, method, path, body):
+        assert self._post(world, method, path, body).status_code == 400
+
+    def test_a_notification(self, world):
+        good = detection("DEBIT_PURCHASE", 4590)
+        body = json.dumps({"detections": [{**good, "posted_ms": float("inf")}]})
+        assert self._post(world, "post", "/api/inbox/detections", body).status_code < 500

@@ -160,7 +160,7 @@ def _parse_first_sync_days(value):
         raise ValidationError("Informe os dias da primeira busca.")
     try:
         days = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValidationError("Informe os dias da primeira busca.") from exc
     if not 1 <= days <= MAX_FIRST_SYNC_DAYS:
         raise ValidationError(f"A primeira busca vai de 1 a {MAX_FIRST_SYNC_DAYS} dias.")

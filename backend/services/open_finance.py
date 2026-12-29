@@ -642,7 +642,7 @@ def _parse_history_days(value):
         raise ValidationError("Informe os dias do histórico.")
     try:
         days = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValidationError("Informe os dias do histórico.") from exc
     if not 1 <= days <= MAX_FIRST_SYNC_DAYS:
         raise ValidationError(f"O histórico vai de 1 a {MAX_FIRST_SYNC_DAYS} dias.")
