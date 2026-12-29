@@ -33,6 +33,7 @@ public final class Session {
     private static final int IV_BYTES = 12;
 
     private static final String DEVICE_KEY = "device_key";
+    private static final String LAST_USER = "last_user_id";
 
     public final String baseUrl;
     public final String token;
@@ -62,7 +63,21 @@ public final class Session {
 
     /** "Sair" ou um 401 do app: o login sai, a chave de acesso remoto fica. */
     public static synchronized void clear(Context context) {
-        prefs(context).edit().remove("base_url").remove("user_id").remove("token").apply();
+        SharedPreferences prefs = prefs(context);
+        SharedPreferences.Editor edit = prefs.edit();
+        String user = prefs.getString("user_id", "");
+        if (!user.isEmpty()) edit.putString(LAST_USER, user);
+        edit.remove("base_url").remove("user_id").remove("token").apply();
+    }
+
+    /**
+     * De quem e o que o aparelho captura agora: o usuario do login ou, sem login, o ultimo que saiu
+     * ("" = ninguem entrou ainda). Nao toca no Keystore.
+     */
+    public static synchronized String owner(Context context) {
+        SharedPreferences prefs = prefs(context);
+        String user = prefs.getString("user_id", "");
+        return user.isEmpty() ? prefs.getString(LAST_USER, "") : user;
     }
 
     /** Guarda a chave de acesso remoto (cifrada); vazia apaga. */
