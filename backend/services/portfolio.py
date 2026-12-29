@@ -70,7 +70,8 @@ def investment_movement_date(investment):
         parsed = parse_iso_date(metadata.get(key))
         if parsed:
             return parsed
-    return parse_iso_date(investment.get("created_at")) or local_now()
+    # A data gravada na operacao; o created_at e UTC (o dia seguinte depois das 21h).
+    return parse_iso_date(investment.get("transaction_date") or investment.get("created_at")) or local_now()
 
 
 def historical_price_for_month(historical_prices, ticker, target_month_key):

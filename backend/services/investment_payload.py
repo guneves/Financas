@@ -29,7 +29,7 @@ from services.investments import (
     investment_fee_amount,
     investment_gross_amount,
     investment_movement_type,
-    investment_transaction_date,
+    investment_operation_date,
 )
 from services.prices import (
     ticker_key,
@@ -76,7 +76,7 @@ def movement_export_item(investment):
         unit_price = float(investment.get("average_price") or 0)
     realized_fee = investment.get("realized_fee_amount")
     return {
-        "date": investment_transaction_date(metadata, investment.get("created_at")),
+        "date": investment_operation_date(investment),
         "movement_type": movement_type,
         "ticker": investment.get("ticker_or_name"),
         "asset_class": investment.get("asset_class"),

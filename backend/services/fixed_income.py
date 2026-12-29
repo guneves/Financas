@@ -348,7 +348,7 @@ def start_fixed_income_refresh(investments_to_update):
             continue
 
         try:
-            date_str = meta.get("purchase_date") or (inv.get("created_at") or "")[:10]
+            date_str = meta.get("purchase_date") or (inv.get("transaction_date") or inv.get("created_at") or "")[:10]
             purchase_date = datetime.strptime(date_str, "%Y-%m-%d")
         except ValueError:
             logger.warning(f"Data invalida para {inv['ticker_or_name']}; pulando correcao.")

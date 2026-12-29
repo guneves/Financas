@@ -94,6 +94,7 @@ from services.investments import (
     investment_gross_amount,
     investment_metadata_dict,
     investment_movement_type,
+    investment_operation_date,
     investment_transaction_date,
     portfolio_cash_account_id,
     resolve_catalog_ticker,
@@ -727,7 +728,9 @@ def investment_detail(current_user_id, investment_id):
             validate_fixed_income_metadata(asset_class, quantity, metadata)
         except ValidationError as exc:
             return validation_error(str(exc))
-        transaction_date = investment_transaction_date(metadata, existing.get("created_at"))
+        # Sem data no metadata, a data gravada: o created_at e UTC, e depois das
+        # 21h ele ja e o dia seguinte.
+        transaction_date = investment_operation_date({**existing, "metadata": metadata})
         try:
             ensure_outside_corporate_actions(
                 conn, current_user_id, existing["asset_id"], transaction_date,
@@ -1122,7 +1125,7 @@ def load_history_inputs(current_user_id, months_back, asset_class_filter):
         and not (inv.get("metadata") or {}).get("is_redemption")
     ]
     if fixed_titles:
-        first_purchase = min(parse_iso_date(investment_transaction_date(inv.get("metadata") or {}, inv.get("created_at"))) for inv in fixed_titles)
+        first_purchase = min(parse_iso_date(investment_operation_date(inv)) for inv in fixed_titles)
         need_ipca = any((inv.get("metadata") or {}).get("indexer") == "IPCA" for inv in fixed_titles)
         pending_index = start_index_history(first_purchase, need_ipca, needs_selic(fixed_titles))
 
