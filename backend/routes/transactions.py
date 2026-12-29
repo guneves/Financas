@@ -10,7 +10,7 @@ import sqlite3
 from flask import Blueprint, jsonify, request
 
 from auth import token_required
-from db import get_db, serialize_transaction
+from db import begin_write, get_db, serialize_transaction
 from export_csv import ColumnError
 from money import parse_money, rounded_money
 from responses import export_response, read_export_options
@@ -211,6 +211,7 @@ def update_transaction(current_user_id, item_id):
     """
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)  # outra aba nao edita nem exclui entre conferir e gravar
         item = conn.execute(
             "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
             (item_id, current_user_id),
@@ -363,6 +364,7 @@ def update_transaction(current_user_id, item_id):
 @token_required
 def delete_transaction(current_user_id, item_id):
     with get_db() as conn:
+        begin_write(conn)  # o Desfazer guarda a linha como ela esta ao sair
         item = conn.execute(
             "SELECT source_type, share_paid_by FROM transactions WHERE id = ? AND user_id = ?",
             (item_id, current_user_id),
@@ -408,6 +410,7 @@ def restore_deleted(current_user_id, undo_id):
     linhas com os mesmos ids. 404 depois de UNDO_SECONDS; 409 se a linha ja
     voltou por outro caminho (nada muda)."""
     with get_db() as conn:
+        begin_write(conn)  # dois "Desfazer" nao se cruzam
         try:
             result = trash.restore(conn, current_user_id, undo_id)
         except trash.UndoExpired as exc:
