@@ -41,7 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -347,7 +349,7 @@ private fun FiltersBlock(viewModel: ExtratoViewModel) {
             AppButton(text = stringResource(R.string.extrato_clear_filters), onClick = viewModel::clearFilters, variant = ButtonVariant.SUBTLE)
         }
         if (viewModel.filtersOpen) FilterPanel(viewModel)
-        if (viewModel.filterError.isNotEmpty()) Text(viewModel.filterError, color = palette.loss, fontSize = 13.sp)
+        if (viewModel.filterError.isNotEmpty()) Text(viewModel.filterError, color = palette.loss, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

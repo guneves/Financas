@@ -13,7 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,7 +57,8 @@ fun AlertMessage(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = ink,
-                modifier = Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                // O leitor de tela le o aviso quando ele aparece: sem isso, um Salvar recusado era silencio.
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             )
             if (onDismiss != null) {
                 Surface(
