@@ -12,6 +12,7 @@
 //
 // Puro: sem navegador, React ou lib/api.js (testado com node --test).
 import { formatCurrency } from './format.js'
+import { moneyInputValue, parseMoneyInput } from './monthlyPlan.js'
 
 export const SHARE_OPTIONS = [
   { value: '', label: 'Só minha' },
@@ -49,7 +50,7 @@ export function shareFormFrom(item) {
   return {
     share_mode: item?.share_mode || '',
     share_person: item?.share_person || '',
-    share_others_amount: item?.share_mode === 'SPLIT' ? String(item.share_others_amount ?? '') : '',
+    share_others_amount: item?.share_mode === 'SPLIT' ? moneyInputValue(item.share_others_amount) : '',
   }
 }
 
@@ -58,8 +59,9 @@ export function shareFormError(form, amount) {
   if (!form?.share_mode) return ''
   if (!String(form.share_person || '').trim()) return 'Informe o nome da pessoa.'
   if (form.share_mode === 'SPLIT') {
-    const others = Number(form.share_others_amount)
-    if (!Number.isFinite(others) || others <= 0) return 'Informe a parte da outra pessoa.'
+    // Em reais, como o valor ao lado: "1.500" e mil e quinhentos.
+    const others = parseMoneyInput(form.share_others_amount)
+    if (!(others > 0)) return 'Informe a parte da outra pessoa.'
     if (toCents(others) >= toCents(amount)) return 'A parte da outra pessoa deve ser menor que o valor. Se é tudo dela, escolha "De outra pessoa".'
   }
   return ''
@@ -69,7 +71,7 @@ export function shareFormError(form, amount) {
 export function sharePayload(form) {
   if (!form?.share_mode) return { share_mode: null }
   const payload = { share_mode: form.share_mode, share_person: String(form.share_person || '').trim() }
-  if (form.share_mode === 'SPLIT') payload.share_others_amount = Number(form.share_others_amount)
+  if (form.share_mode === 'SPLIT') payload.share_others_amount = parseMoneyInput(form.share_others_amount)
   return payload
 }
 
