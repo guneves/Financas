@@ -23,7 +23,7 @@ import { investmentsApi } from '../../lib/dataApi'
 import { parseTreasuryUnits } from '../../lib/treasury'
 import { formatCurrency, formatSignedCurrency } from '../../lib/format'
 import { parseMoneyInput } from '../../lib/monthlyPlan'
-import { usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import {
   FIXED_INCOME_METADATA_KEYS,
   fixedIncomeFormFromMetadata,
@@ -49,9 +49,12 @@ import { countText, pluralWord } from '../../lib/plural'
 
 const EDIT_FORM_ID = 'investment-movement-edit'
 
+const formatUnits = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+
 // Leitura de uma linha do historico, usada pela tabela e pelos cartoes.
-// `money` escreve o valor do resgate no rotulo (mascarado no modo privado).
-function describeMovement(mov, money = formatCurrency) {
+// `money` escreve o valor do resgate no rotulo e `quantity`, as cotas (os dois
+// mascarados no modo privado).
+function describeMovement(mov, { money, quantity }) {
   const isFixed = mov.asset_class === 'FIXED_INCOME'
   const isSale = mov.quantity < 0
   const isRedemption = !!mov.metadata?.is_redemption
@@ -81,7 +84,7 @@ function describeMovement(mov, money = formatCurrency) {
   const isBonus = Boolean(mov.metadata?.corporate_action_id)
   const adjusted = (mov.metadata?.corporate_adjustments || []).length > 0
   const kind = isBonus ? 'Bonificação' : isFixed ? (isSale ? 'Resgate' : 'Aporte') : (isSale ? 'Venda' : 'Compra')
-  const quantityText = Math.abs(Number(mov.quantity)).toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+  const quantityText = quantity(Math.abs(Number(mov.quantity)))
   const kindDetail = isRedemption
     ? money(totalValue)
     : isFixed ? '' : `${quantityText} un.${adjusted ? ' · ajustada por evento' : ''}`
@@ -116,8 +119,9 @@ function describeMovement(mov, money = formatCurrency) {
 }
 
 export default function Operacoes() {
-  // Todo valor em reais some no modo privado (como no APK); percentuais ficam.
+  // Todo valor em reais e as cotas somem no modo privado; percentuais ficam.
   const money = usePrivateFormatter(formatCurrency)
+  const quantity = usePrivateFormatter(formatUnits, MASKED_TEXT)
   const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const hidden = useValuesHidden()
   const {
@@ -346,7 +350,7 @@ export default function Operacoes() {
                 <MovementCard
                   key={mov.id}
                   mov={mov}
-                  info={describeMovement(mov, money)}
+                  info={describeMovement(mov, { money, quantity })}
                   onEdit={() => openEditModal(mov)}
                   onDelete={() => handleDeleteMovement(mov.id)}
                 />
@@ -380,7 +384,7 @@ export default function Operacoes() {
                     <MovementRow
                       key={mov.id}
                       mov={mov}
-                      info={describeMovement(mov, money)}
+                      info={describeMovement(mov, { money, quantity })}
                       onEdit={() => openEditModal(mov)}
                       onDelete={() => handleDeleteMovement(mov.id)}
                     />

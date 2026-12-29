@@ -4,7 +4,7 @@ import { ArrowDownRight, ArrowUpRight, CalendarDays } from 'lucide-react'
 import { investmentsApi, marketApi, refreshQuotes } from '../lib/dataApi'
 import { AlertMessage, Button, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency, formatQuantity, getLocalDateString } from '../lib/format'
-import { usePrivateFormatter } from '../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter } from '../lib/privacy'
 import { toast } from '../lib/toast'
 import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
@@ -132,8 +132,9 @@ export default function InvestmentLaunchModal({
   // `prefill` de uma linha que espera em Ajustes › Open Finance (kind `operation`).
   prefill = null,
 }) {
-  // Venda: o valor de cada posicao some no modo privado.
+  // Venda: o valor e as cotas de cada posicao somem no modo privado.
   const privateMoney = usePrivateFormatter(formatCurrency)
+  const privateQuantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
   const [mode, setMode] = useState('BUY')
   const [form, setForm] = useState(() => initialForm())
   const [saving, setSaving] = useState(false)
@@ -228,11 +229,11 @@ export default function InvestmentLaunchModal({
     name: asset.name,
     meta: [
       asset.category_label,
-      `${formatQuantity(asset.quantity)} ${Number(asset.quantity) === 1 ? 'cota' : 'cotas'}`,
+      `${privateQuantity(asset.quantity)} ${Number(asset.quantity) === 1 ? 'cota' : 'cotas'}`,
       asset.name && asset.name !== asset.ticker ? asset.name : null,
     ].filter(Boolean).join(' · '),
     aside: privateMoney(asset.current_value),
-  })), [saleAssets, privateMoney])
+  })), [saleAssets, privateMoney, privateQuantity])
 
   // Nome sugerido na renda fixa: os titulos da carteira daquele tipo (e, no
   // Tesouro, os titulos que o Tesouro vende).

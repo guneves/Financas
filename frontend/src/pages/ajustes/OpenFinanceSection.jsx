@@ -7,7 +7,7 @@ import { apiFetch } from '../../lib/api'
 import InvestmentLaunchModal from '../../components/InvestmentLaunchModal'
 import { AlertMessage, Badge, Button, Collapsible, EmptyState, Field, ListSkeleton, Menu, Panel, PanelHeader } from '../../components/ui'
 import { confirmAction } from '../../lib/confirm'
-import { formatCurrency, formatDateBR, getLocalDateString } from '../../lib/format'
+import { formatCurrency, formatDateBR, formatQuantity, getLocalDateString } from '../../lib/format'
 import {
   IGNORE_CHOICE,
   accountLabel,
@@ -33,7 +33,7 @@ import {
   syncHoursChoices,
   syncSummary,
 } from '../../lib/openFinance'
-import { usePrivateFormatter } from '../../lib/privacy'
+import { MASKED_TEXT, usePrivateFormatter } from '../../lib/privacy'
 import { queryClient, queryErrorMessage, useQuery } from '../../lib/queries'
 import { toast } from '../../lib/toast'
 import { countText } from '../../lib/plural'
@@ -233,6 +233,8 @@ function PortfolioCheck({ investments, money }) {
   const [assets, setAssets] = useState(NO_ITEMS)
   const [busyKey, setBusyKey] = useState('')
   const [launchError, setLaunchError] = useState('')
+  // As cotas somem no modo privado, como na Posição.
+  const quantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
   const summary = portfolioSummary(investments)
   if (summary.state === 'none') return null
 
@@ -297,7 +299,7 @@ function PortfolioCheck({ investments, money }) {
               <ul className="space-y-1">
                 {mismatched.map((row) => (
                   <li key={row.code} className="num">
-                    {row.code}: corretora {row.pluggy_quantity} (em {formatDateBR(row.position_date)}) · app {row.app_quantity}
+                    {row.code}: corretora {quantity(row.pluggy_quantity)} (em {formatDateBR(row.position_date)}) · app {quantity(row.app_quantity)}
                   </li>
                 ))}
               </ul>
