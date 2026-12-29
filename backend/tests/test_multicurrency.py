@@ -201,6 +201,18 @@ def test_weekend_uses_the_previous_business_day(app_module, user, ptax):
         assert ptax.rate_on(conn, user["id"], "BRL", "2026-05-30") == 1.0
 
 
+def test_a_month_between_two_purchases_uses_its_own_dollar(app_module, user, ptax):
+    """Cada compra guarda so a PTAX da data dela: a Evolucao via "ha cambio antigo" e
+    avaliava os meses do meio pelo dolar da primeira compra."""
+    db = importlib.import_module("db")
+    with db.get_db() as conn:
+        assert ptax.rate_on(conn, user["id"], "USD", "2026-01-15") == 5.0
+        assert ptax.rate_on(conn, user["id"], "USD", "2026-09-15") == 5.5
+        assert ptax.monthly_rates(conn, user["id"], "USD", ["2026-02", "2026-07", "2026-09"]) == {
+            "2026-02": 5.0, "2026-07": 5.5, "2026-09": 5.5,
+        }
+
+
 def test_usd_account_shows_its_balance_in_reais(client, auth):
     account = client.post(
         "/api/accounts", headers=auth,
