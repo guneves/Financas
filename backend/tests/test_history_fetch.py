@@ -46,10 +46,19 @@ def fake_bcb(code, start, end=None, calls=None):
 
 
 @pytest.fixture()
-def history_cache(prices_module, fixed_income_module):
+def history_cache(prices_module, fixed_income_module, monkeypatch):
+    """Os caches vazios e nenhuma atualizacao em segundo plano, antes e depois do teste.
+
+    Quem le um historico vencido agenda uma atualizacao, e a thread dela e a mesma
+    para todos os testes. Sem esperar por ela aqui, com a maquina carregada ela so
+    rodava no teste seguinte: chamava o download falso *dele* e somava uma busca
+    (3 em vez de 2) ou mexia no cache. Pede `monkeypatch` para ser desfeita antes
+    dele: o que falta terminar ainda usa o download falso, nunca a rede."""
+    prices_module.wait_history_refreshes(timeout=30)
     prices_module._daily_history_cache.clear()
     fixed_income_module._index_history_cache.clear()
     yield
+    prices_module.wait_history_refreshes(timeout=30)
     prices_module._daily_history_cache.clear()
     fixed_income_module._index_history_cache.clear()
 
