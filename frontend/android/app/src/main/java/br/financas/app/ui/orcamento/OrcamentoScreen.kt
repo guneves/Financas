@@ -66,6 +66,7 @@ import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.planejar.BudgetProgressBar
 import br.financas.app.ui.components.HowItWorks
@@ -392,7 +393,7 @@ private fun AddCategory(viewModel: OrcamentoViewModel) {
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = viewModel::toggleAdd).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = viewModel::toggleAdd).expandedState(viewModel.addOpen).padding(horizontal = 16.dp),
         ) {
             Text(stringResource(R.string.orc_add_category), fontWeight = FontWeight.SemiBold, color = palette.text, modifier = Modifier.weight(1f))
             Icon(AppIcons.ChevronDown, null, tint = palette.muted, modifier = Modifier.size(18.dp).rotate(if (viewModel.addOpen) 180f else 0f))

@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import br.financas.app.R
 import br.financas.app.ui.theme.LocalPalette
 
 /** Os tons do Badge de components/ui.jsx. */
@@ -295,4 +298,11 @@ fun AmountRow(
             right.placeRelative(width - right.width, if (beside) top(right.height) else height - right.height)
         }
     }
+}
+
+/** O leitor de tela diz se uma linha que abre e fecha esta aberta (o chevron so se ve). */
+@Composable
+fun Modifier.expandedState(open: Boolean): Modifier {
+    val state = stringResource(if (open) R.string.inv_group_open else R.string.inv_group_closed)
+    return semantics { stateDescription = state }
 }

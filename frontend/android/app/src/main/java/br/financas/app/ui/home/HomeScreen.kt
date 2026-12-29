@@ -87,6 +87,7 @@ import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
 import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -611,7 +612,7 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().clickable { open = !open }.expandedState(open).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 val toPay = CardRules.toPay(invoice.total, invoice.paymentTotal)
                 Column(Modifier.weight(1f)) {

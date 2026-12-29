@@ -70,6 +70,7 @@ import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.lancamentos.AttachmentsSheet
 import br.financas.app.ui.lancamentos.LancamentosTab
@@ -229,6 +230,7 @@ private fun CardPanel(card: InvoiceCardDto, viewModel: CartoesViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.toggleFuture(card.cardId) }
+                        .expandedState(open)
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
@@ -293,6 +295,7 @@ private fun DebitBlock(card: DebitCardDto, viewModel: CartoesViewModel, withoutI
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { viewModel.toggleDebit(card.cardId, withoutInvoices) }
+                .expandedState(open)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
@@ -388,7 +391,7 @@ private fun InvoiceBlock(card: InvoiceCardDto, invoice: CardInvoiceDto, viewMode
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable { viewModel.toggle(card, invoice) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable { viewModel.toggle(card, invoice) }.expandedState(expanded),
             ) {
                 Chevron(expanded)
                 Column(Modifier.weight(1f)) {

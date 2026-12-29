@@ -48,6 +48,7 @@ import br.financas.app.ui.components.countText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.lancamentos.AmountInput
 import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.LoadAlerts
@@ -243,7 +244,7 @@ private fun NewForm(viewModel: RecorrentesViewModel) {
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = viewModel::toggleForm).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = viewModel::toggleForm).expandedState(viewModel.formOpen).padding(horizontal = 16.dp),
         ) {
             Text(stringResource(R.string.rec_new), fontWeight = FontWeight.SemiBold, color = palette.text, modifier = Modifier.weight(1f))
             Icon(AppIcons.ChevronDown, null, tint = palette.muted, modifier = Modifier.size(18.dp).rotate(if (viewModel.formOpen) 180f else 0f))
