@@ -36,7 +36,7 @@ from datetime import datetime, timedelta
 
 from applog import get_logger
 from dates import parse_iso_date
-from db import get_db, new_id, row_to_dict, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, utc_timestamp
 from money import rounded_money
 from services import (
     balance_yield,
@@ -220,10 +220,18 @@ def register_item(current_user_id, pluggy_item_id, first_pull=True):
         raise ValidationError("A Pluggy nao reconheceu esta conexao.")
     accounts = client().list_accounts(pluggy_item_id)
     with get_db() as conn:
+        begin_write(conn)  # dois usuarios ao mesmo tempo nao registram a mesma conexao
         existing = conn.execute(
             "SELECT id FROM open_finance_items WHERE user_id = ? AND pluggy_item_id = ?",
             (current_user_id, pluggy_item_id),
         ).fetchone()
+        if not existing and conn.execute(
+            "SELECT 1 FROM open_finance_items WHERE pluggy_item_id = ? AND user_id <> ?",
+            (pluggy_item_id, current_user_id),
+        ).fetchone():
+            # As chaves da Pluggy sao do servidor: o id bastava para ler o banco de outro
+            # usuario. A mensagem e a de um id desconhecido: nao diz que ele existe.
+            raise ValidationError("A Pluggy nao reconheceu esta conexao.")
         if existing:
             of_item_id = existing["id"]
             conn.execute(

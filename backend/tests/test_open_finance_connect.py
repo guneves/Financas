@@ -394,3 +394,35 @@ def test_an_id_that_is_not_text_is_refused_never_a_500(world, value):
     world.call("post", "/api/open-finance/connect-token", expected=400, json={"item_id": value})
     world.call("post", "/api/open-finance/check/record", expected=400, json={"row_id": value})
     world.call("post", "/api/open-finance/check/confirm", expected=400, json={"table": "transactions", "id": value})
+
+
+class TestAnotherUsersConnection:
+    """As chaves da Pluggy sao do servidor: o id de uma conexao bastava para outro
+    usuario ligar o banco de alguem e ler o extrato (2026-12-29)."""
+
+    def _theirs(self, world, other_user, pluggy_item):
+        return world.client.post("/api/open-finance/items", json={"pluggy_item_id": pluggy_item}, headers=other_user["headers"])
+
+    @pytest.mark.parametrize("disconnected", [False, True])
+    def test_it_is_refused_without_saying_whose_it_is(self, world, user, other_user, disconnected):
+        item_id, pluggy_item, made = connected(world)
+        world.fake.add_tx(made["bank"][0], bank_tx(-10, "2026-10-20", "SEGREDO"))
+        world.sync(item_id)
+        if disconnected:
+            kept = world.fake.items[pluggy_item]
+            world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+            world.fake.items[pluggy_item] = kept  # a Pluggy nao apagou
+        refused = self._theirs(world, other_user, pluggy_item)
+        assert refused.status_code == 400
+        assert user["id"] not in refused.get_data(as_text=True) and "usu" not in refused.get_data(as_text=True)
+        with importlib.import_module("db").get_db() as conn:
+            for table in ("open_finance_items", "open_finance_accounts", "open_finance_transactions"):
+                assert not conn.execute(f"SELECT 1 FROM {table} WHERE user_id = ?", (other_user["id"],)).fetchall()
+
+    def test_the_owner_connects_his_own_again(self, world):
+        item_id, pluggy_item, _made = connected(world)
+        assert world.connect(pluggy_item)["item_id"] == item_id
+        kept = world.fake.items[pluggy_item]
+        world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+        world.fake.items[pluggy_item] = kept
+        assert world.connect(pluggy_item)["item_id"] == item_id
