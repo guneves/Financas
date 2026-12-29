@@ -255,7 +255,7 @@ def resolve_mapping(requested, header):
     for role, column in (requested or {}).items():
         if column in (None, ""):
             continue
-        if isinstance(column, int) or str(column).lstrip("-").isdigit():
+        if isinstance(column, int) or re.fullmatch(r"-?[0-9]+", str(column)):
             resolved[role] = int(column)
             continue
         wanted = normalize_text(column)

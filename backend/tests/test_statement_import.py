@@ -594,3 +594,10 @@ def test_a_file_imported_before_the_escapes_were_read_is_not_imported_again(clie
     account_id = body["account_id"]
     assert body["rows"][0]["source_id"] == statement_import.row_hash(account_id, "2026-09-01", 1234.56, "C&amp;A")
     assert body["rows"][0]["description"] == "C&A"
+
+
+@pytest.mark.parametrize("column", ["²", "--1"])
+def test_a_column_that_only_looks_like_a_number_is_a_400(client, auth, column):
+    response = preview(client, auth, CSV_PT, mapping={"amount": column})
+    assert response.status_code == 400
+    assert column in response.get_json()["error"]
