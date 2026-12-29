@@ -89,6 +89,53 @@ class TestConnect:
         world.sync(item["id"])
         assert not [call for call in world.fake.calls if call[0] == "update_item"]
 
+    def test_an_unexpected_error_in_the_first_pull_keeps_the_connection(self, world, monkeypatch):
+        """A conexao ja esta guardada quando o pull quebra: um 500 fazia o dono
+        conectar de novo. O motivo fica nela (bug hunt 2026-12-29)."""
+        inbox = importlib.import_module("services.open_finance_inbox")
+        original = inbox.ingest
+
+        def broken(*_args, **_kwargs):
+            raise KeyError("dado inesperado")
+
+        monkeypatch.setattr(inbox, "ingest", broken)
+        pluggy_item = world.fake.add_item("Itaú")
+        account = world.fake.add_account(pluggy_item)
+        world.fake.add_tx(account, bank_tx(-10, "2026-10-20", "CAFE"))
+        body = world.connect(pluggy_item)
+        [item] = body["items"]
+        assert item["id"] == body["item_id"] and "dado inesperado" in item["last_sync_error"]
+        monkeypatch.setattr(inbox, "ingest", original)
+        world.sync(item["id"])
+        assert world.overview()["items"][0]["last_sync_error"] is None
+
+    def test_a_failed_pull_keeps_the_mark_of_the_last_good_one(self, world, user, monkeypatch):
+        """O pull que quebra no meio nao marca a conexao como lida: a busca
+        seguinte (sync_fresh_items) puxa tudo de novo, e o motivo aparece."""
+        item_id, pluggy_item, made = connected(world)
+        service = importlib.import_module("services.open_finance")
+        inbox = importlib.import_module("services.open_finance_inbox")
+        original = inbox.ingest
+        before = world.overview()["items"][0]
+        world.fake.items[pluggy_item]["lastUpdatedAt"] = "2099-01-01T00:00:00.000Z"
+        world.fake.add_tx(made["bank"][0], bank_tx(-10, "2026-10-20", "CAFE"), bank_tx(-11, "2026-10-20", "PAO"))
+        seen = []
+
+        def half(*args, **kwargs):
+            if seen:
+                raise KeyError("no meio")
+            seen.append(1)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(inbox, "ingest", half)
+        service.sync_fresh_items(user["id"])
+        item = world.overview()["items"][0]
+        assert (item["pluggy_updated_at"], item["last_sync_at"]) == (before["pluggy_updated_at"], before["last_sync_at"])
+        assert "no meio" in item["last_sync_error"]
+        monkeypatch.setattr(inbox, "ingest", original)
+        assert item_id in service.sync_fresh_items(user["id"])
+        assert sorted(entry["amount"] for entry in world.pending()) == [10, 11]
+
     def test_a_connect_token_to_fix_an_item(self, world):
         pluggy_item = world.fake.add_item()
         our = world.connect(pluggy_item)["item_id"]

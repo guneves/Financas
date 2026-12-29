@@ -240,8 +240,12 @@ def register_item(current_user_id, pluggy_item_id, first_pull=True):
     if first_pull and pluggy_item.get("status") == "UPDATED":
         try:
             sync_item(current_user_id, of_item_id)
-        except PluggyError as exc:
+        except (PluggyError, ValidationError) as exc:
             logger.warning("Open Finance: primeiro pull falhou", extra={"error": str(exc)})
+        except Exception as exc:
+            # A conexao ja esta guardada: um erro aqui faria o dono conectar de
+            # novo. O motivo fica nela, e a busca automatica tenta outra vez.
+            _record_failure(current_user_id, of_item_id, exc)
     return of_item_id
 
 
@@ -380,6 +384,16 @@ def _record_refusal(current_user_id, of_item_id, exc):
         conn.execute(
             "UPDATE open_finance_items SET last_sync_error = ?, updated_at = ? WHERE id = ? AND user_id = ?",
             (str(exc)[:300], utc_timestamp(), of_item_id, current_user_id),
+        )
+
+
+def _record_failure(current_user_id, of_item_id, exc):
+    """O pull parou por um erro que nao e da Pluggy (nada dele foi gravado)."""
+    logger.exception("Open Finance: o pull falhou", extra={"user_id": current_user_id, "item": of_item_id})
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE open_finance_items SET last_sync_error = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            (f"Falha ao gravar o pull: {exc}"[:300], utc_timestamp(), of_item_id, current_user_id),
         )
 
 
@@ -562,15 +576,10 @@ def sync_user(current_user_id):
     for of_item_id in ids:
         try:
             results[of_item_id] = sync_item(current_user_id, of_item_id)
-        except (PluggyError, ValidationError, LookupError) as exc:
+        except (PluggyError, ValidationError) as exc:
             results[of_item_id] = {"error": str(exc)}
         except Exception as exc:  # um dado inesperado de um banco nao para os outros
-            logger.exception("Open Finance: o pull falhou", extra={"user_id": current_user_id, "item": of_item_id})
-            with get_db() as conn:
-                conn.execute(
-                    "UPDATE open_finance_items SET last_sync_error = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-                    (f"Falha ao gravar o pull: {exc}"[:300], utc_timestamp(), of_item_id, current_user_id),
-                )
+            _record_failure(current_user_id, of_item_id, exc)
             results[of_item_id] = {"error": str(exc)}
     return results
 
@@ -600,10 +609,10 @@ def sync_fresh_items(current_user_id):
             continue
         try:
             results[item["id"]] = sync_item(current_user_id, item["id"])
-        except (PluggyError, ValidationError, LookupError) as exc:
+        except (PluggyError, ValidationError) as exc:
             results[item["id"]] = {"error": str(exc)}
         except Exception as exc:  # um banco nao para os outros
-            logger.exception("Open Finance: o pull falhou", extra={"user_id": current_user_id, "item": item["id"]})
+            _record_failure(current_user_id, item["id"], exc)
             results[item["id"]] = {"error": str(exc)}
     return results
 
