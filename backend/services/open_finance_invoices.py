@@ -52,7 +52,7 @@ from datetime import date as date_type
 from db import new_id, row_to_dict, utc_timestamp
 from money import rounded_money, to_cents
 from open_finance_categories import plain_text
-from services import inbox, invoices
+from services import inbox, invoices, open_finance_inbox
 from source_types import CC_AUTOPAY_SOURCE_TYPE, CC_INVOICE_PAYMENT_SOURCE_TYPE, INVOICE_PAYMENT_SOURCE_TYPES
 
 CARD_SIDE_DAYS = 5
@@ -82,8 +82,9 @@ def mapped_cards(conn, current_user_id):
 
 
 def open_invoices(conn, current_user_id, card):
-    """[{month, year, cents, closing, due}] das faturas com item em aberto, da
-    mais antiga para a mais nova."""
+    """[{month, year, cents, owed, closing, due}] das faturas com item em aberto,
+    da mais antiga para a mais nova. `owed`: o que falta pagar, com o credito das
+    anteriores usado uma vez (invoices.invoice_open_lines)."""
     rows = conn.execute(
         f"""
         SELECT invoice_month, invoice_year, SUM({invoices.signed_amount_sql()} * amount) AS total
@@ -94,9 +95,14 @@ def open_invoices(conn, current_user_id, card):
         """,
         (current_user_id, card["id"]),
     ).fetchall()
+    owed, credit = {}, 0
+    for row in rows:
+        owed[row["invoice_year"], row["invoice_month"]] = to_cents(row["total"]) + credit
+        credit = min(owed[row["invoice_year"], row["invoice_month"]], 0)
     return [
         {
             "month": row["invoice_month"], "year": row["invoice_year"], "cents": to_cents(row["total"]),
+            "owed": owed[row["invoice_year"], row["invoice_month"]],
             "closing": invoices.invoice_closing_date(
                 row["invoice_month"], row["invoice_year"], card["due_day"], card["closing_day"],
             ),
@@ -107,8 +113,10 @@ def open_invoices(conn, current_user_id, card):
 
 
 def _card_side_claims(conn, current_user_id):
-    """Os creditos de pagamento nas contas dos cartoes, ainda sem par."""
-    return [row_to_dict(row) for row in conn.execute(
+    """Os creditos de pagamento nas contas dos cartoes, ainda sem par: o que um
+    pagamento ja gravado explica (num pull de antes) sai, senao o pagamento de
+    outro cartao, de mesmo valor e dias depois, baixava a fatura errada."""
+    claims = [row_to_dict(row) for row in conn.execute(
         """
         SELECT t.id, t.date, t.amount_cents, a.card_id FROM open_finance_transactions t
         JOIN open_finance_accounts a ON a.id = t.of_account_id AND a.user_id = t.user_id
@@ -117,22 +125,61 @@ def _card_side_claims(conn, current_user_id):
         """,
         (current_user_id,),
     ).fetchall()]
+    settled = []
+    for row in conn.execute(
+        """
+        SELECT o.date, o.amount_cents, t.source_id FROM open_finance_transactions o
+        LEFT JOIN transactions t ON t.id = o.target_id AND t.user_id = o.user_id
+        WHERE o.user_id = ? AND o.role = 'INVOICE_PAYMENT' AND o.direction = 'OUT' AND o.target_id IS NOT NULL
+          AND COALESCE(o.conflict, '') <> 'vanished'
+        ORDER BY o.date, o.id
+        """,
+        (current_user_id,),
+    ).fetchall():
+        invoice = invoices.parse_payment_source_id(row["source_id"])
+        settled.append((row, {invoice[0]} if invoice else None))
+    # Primeiro os que dizem o cartao; o solto leva o que sobrar.
+    for row, card_ids in sorted(settled, key=lambda entry: entry[1] is None):
+        _take_claim(claims, row, card_ids)
+    return claims
+
+
+def _take_claim(claims, row, card_ids=None):
+    """Tira de `claims` (e devolve) o credito desta saida: o mesmo valor, o de dia
+    mais perto, ate CARD_SIDE_DAYS. Com `card_ids`, so o de um desses cartoes."""
+    day = _ordinal(row["date"])
+    found = [
+        claim for claim in claims
+        if claim["amount_cents"] == row["amount_cents"] and abs(_ordinal(claim["date"]) - day) <= CARD_SIDE_DAYS
+        and (card_ids is None or claim["card_id"] in card_ids)
+    ]
+    if not found:
+        return None
+    best = min(found, key=lambda claim: abs(_ordinal(claim["date"]) - day))
+    claims.remove(best)
+    return best
 
 
 def _known_cards(row, account, cards, claims):
     """Os cartoes que esta saida pode pagar com certeza (nao so pelo valor)."""
-    day = _ordinal(row["date"])
-    for claim in claims:
-        if claim["amount_cents"] == row["amount_cents"] and abs(_ordinal(claim["date"]) - day) <= CARD_SIDE_DAYS:
-            claims.remove(claim)
-            found = [card for card in cards if card["id"] == claim["card_id"]]
-            if found:
-                return found
+    claim = _take_claim(claims, row, {card["id"] for card in cards})
+    if claim:
+        return [card for card in cards if card["id"] == claim["card_id"]]
     same_item = [card for card in cards if card["of_item_id"] == account["of_item_id"]]
     if same_item:
         return same_item
     issuer = inbox.issuer_of_institution(account["name"])
     return [card for card in cards if issuer and inbox.issuer_of_institution(card["of_name"]) == issuer]
+
+
+def _exact_invoice(options, lowest, cents):
+    """O (cartao, fatura) de `options` com o valor pago: o total que o banco cobrou
+    ou, senao, o que falta pagar com o credito das anteriores. Por ultimo a que
+    esse credito ja cobre: nada a baixar, mas o pagamento nao e de outra fatura."""
+    exact = [entry for entry in options if lowest <= entry[1]["cents"] <= cents]
+    left = [entry for entry in options if lowest <= entry[1]["owed"] <= cents]
+    ranked = [entry for entry in exact if entry[1]["owed"] > 0] + left + exact
+    return ranked[0] if ranked else None
 
 
 def _pick_invoice(conn, current_user_id, row, account, known, cards):
@@ -141,26 +188,29 @@ def _pick_invoice(conn, current_user_id, row, account, known, cards):
     rounds_up = inbox.open_finance_rounds_up(conn, current_user_id, account["id"])
     lowest = cents - 99 if rounds_up and cents % 100 == 0 else cents
     paid_on = date_type.fromisoformat(row["date"])
-    ordered = known + [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
+    others = [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
     usable = {}
-    for card in ordered:
-        usable[card["id"]] = [
-            invoice for invoice in open_invoices(conn, current_user_id, card)
-            if invoice["closing"] <= paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
-        ]
-        for invoice in usable[card["id"]]:
-            if lowest <= invoice["cents"] <= cents:
-                return card, invoice
+    for group in [*([card] for card in known), others]:
+        for card in group:
+            usable[card["id"]] = [
+                (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
+                if invoice["closing"] <= paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
+            ]
+        found = _exact_invoice([entry for card in group for entry in usable[card["id"]]], lowest, cents)
+        if found:
+            return found
     if len(known) == 1:
-        for invoice in usable[known[0]["id"]]:
-            if invoice["cents"] > 0:
-                return known[0], invoice
+        for card, invoice in usable[known[0]["id"]]:
+            if invoice["owed"] > 0:
+                return card, invoice
     # Pago antes de fechar (BTG, 31/07): so de um cartao certo, com o valor exato.
     for card in known:
-        for invoice in open_invoices(conn, current_user_id, card):
-            ahead = invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
-            if ahead and lowest <= invoice["cents"] <= cents:
-                return card, invoice
+        found = _exact_invoice([
+            (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
+            if invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
+        ], lowest, cents)
+        if found:
+            return found
     return None
 
 
@@ -414,7 +464,7 @@ def _kept_payment(conn, current_user_id, row, account):
               AND NOT EXISTS (
                   SELECT 1 FROM open_finance_transactions o
                   WHERE o.user_id = t.user_id AND o.target_table = 'transactions' AND o.target_id = t.id
-                    AND o.role <> 'REMOVED'
+                    AND o.role <> 'REMOVED' AND COALESCE(o.conflict, '') <> 'vanished'
               )
             """,
             (current_user_id, account["account_id"], *kinds),
@@ -462,6 +512,7 @@ def _record_one(conn, current_user_id, row, account, cards, claims):
             "UPDATE transactions SET amount = ?, date = ? WHERE id = ? AND user_id = ?",
             (amount, row["date"], kept["id"], current_user_id),
         )
+        open_finance_inbox.take_place_of_gone_payment(conn, current_user_id, row, kept["id"])
         _link(conn, current_user_id, row, kept["id"])
         return "linked"
     known = _known_cards(row, account, cards, claims)

@@ -13,7 +13,8 @@ precisa resolver:
 - `vanished` (a linha sumiu do banco e o dono a tinha mexido): sai so pela
   prova do saldo, a mesma das orfas (open_finance_orphans: velha o bastante,
   o banco ja falou depois, a diferenca banco - app e exatamente o conserto).
-  So conta bancaria em reais, so despesa/receita, nunca a protegida.
+  So conta bancaria em reais, so despesa/receita, nunca a protegida nem o
+  pagamento de fatura (quem decide e o dono).
 
 Roda no fim do pull, depois das orfas. Cada resolucao vai para o registro
 (auto_decisions `conflict_changed` / `conflict_vanished`, com o antes) e o log;
@@ -163,7 +164,8 @@ def _vanished_rows(conn, current_user_id, account_id):
                o.id AS of_id, o.item_id, o.recorded_snapshot AS of_snapshot
         FROM open_finance_transactions o
         JOIN transactions t ON t.id = o.target_id AND t.user_id = o.user_id
-        WHERE o.user_id = ? AND o.conflict = 'vanished' AND o.role <> 'REMOVED' AND o.target_table = 'transactions'
+        WHERE o.user_id = ? AND o.conflict = 'vanished' AND o.target_table = 'transactions'
+          AND o.role NOT IN ('REMOVED', 'INVOICE_PAYMENT')
           AND t.account_id = ? AND t.type IN ('EXPENSE', 'INCOME')
         ORDER BY t.date, t.created_at, t.id
         """,
