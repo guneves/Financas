@@ -82,8 +82,9 @@ def mapped_cards(conn, current_user_id):
 
 
 def open_invoices(conn, current_user_id, card):
-    """[{month, year, cents, closing, due}] das faturas com item em aberto, da
-    mais antiga para a mais nova."""
+    """[{month, year, cents, owed, closing, due}] das faturas com item em aberto,
+    da mais antiga para a mais nova. `owed`: o que falta pagar, com o credito das
+    anteriores usado uma vez (invoices.invoice_open_lines)."""
     rows = conn.execute(
         f"""
         SELECT invoice_month, invoice_year, SUM({invoices.signed_amount_sql()} * amount) AS total
@@ -94,9 +95,14 @@ def open_invoices(conn, current_user_id, card):
         """,
         (current_user_id, card["id"]),
     ).fetchall()
+    owed, credit = {}, 0
+    for row in rows:
+        owed[row["invoice_year"], row["invoice_month"]] = to_cents(row["total"]) + credit
+        credit = min(owed[row["invoice_year"], row["invoice_month"]], 0)
     return [
         {
             "month": row["invoice_month"], "year": row["invoice_year"], "cents": to_cents(row["total"]),
+            "owed": owed[row["invoice_year"], row["invoice_month"]],
             "closing": invoices.invoice_closing_date(
                 row["invoice_month"], row["invoice_year"], card["due_day"], card["closing_day"],
             ),
@@ -166,32 +172,45 @@ def _known_cards(row, account, cards, claims):
     return [card for card in cards if issuer and inbox.issuer_of_institution(card["of_name"]) == issuer]
 
 
+def _exact_invoice(options, lowest, cents):
+    """O (cartao, fatura) de `options` com o valor pago: o total que o banco cobrou
+    ou, senao, o que falta pagar com o credito das anteriores. Por ultimo a que
+    esse credito ja cobre: nada a baixar, mas o pagamento nao e de outra fatura."""
+    exact = [entry for entry in options if lowest <= entry[1]["cents"] <= cents]
+    left = [entry for entry in options if lowest <= entry[1]["owed"] <= cents]
+    ranked = [entry for entry in exact if entry[1]["owed"] > 0] + left + exact
+    return ranked[0] if ranked else None
+
+
 def _pick_invoice(conn, current_user_id, row, account, known, cards):
     """(cartao, fatura) ou None."""
     cents = int(row["amount_cents"])
     rounds_up = inbox.open_finance_rounds_up(conn, current_user_id, account["id"])
     lowest = cents - 99 if rounds_up and cents % 100 == 0 else cents
     paid_on = date_type.fromisoformat(row["date"])
-    ordered = known + [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
+    others = [card for card in cards if card["id"] not in {entry["id"] for entry in known}]
     usable = {}
-    for card in ordered:
-        usable[card["id"]] = [
-            invoice for invoice in open_invoices(conn, current_user_id, card)
-            if invoice["closing"] <= paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
-        ]
-        for invoice in usable[card["id"]]:
-            if lowest <= invoice["cents"] <= cents:
-                return card, invoice
+    for group in [*([card] for card in known), others]:
+        for card in group:
+            usable[card["id"]] = [
+                (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
+                if invoice["closing"] <= paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
+            ]
+        found = _exact_invoice([entry for card in group for entry in usable[card["id"]]], lowest, cents)
+        if found:
+            return found
     if len(known) == 1:
-        for invoice in usable[known[0]["id"]]:
-            if invoice["cents"] > 0:
-                return known[0], invoice
+        for card, invoice in usable[known[0]["id"]]:
+            if invoice["owed"] > 0:
+                return card, invoice
     # Pago antes de fechar (BTG, 31/07): so de um cartao certo, com o valor exato.
     for card in known:
-        for invoice in open_invoices(conn, current_user_id, card):
-            ahead = invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
-            if ahead and lowest <= invoice["cents"] <= cents:
-                return card, invoice
+        found = _exact_invoice([
+            (card, invoice) for invoice in open_invoices(conn, current_user_id, card)
+            if invoice["closing"] > paid_on and abs((invoice["due"] - paid_on).days) <= DUE_WINDOW_DAYS
+        ], lowest, cents)
+        if found:
+            return found
     return None
 
 

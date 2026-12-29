@@ -75,3 +75,55 @@ class TestWhichCard:
         paid = {day: row["source_id"].split(":")[0] for day, row in bank.payments().items()}
         assert paid == {"2026-10-08": bank.cards["1111"], "2026-10-10": bank.cards["2222"]}
         assert_identity(user["id"])
+
+
+def refund(amount, day):
+    return card_tx(-amount, day, "ESTORNO LOJA", docs_sign=True)
+
+
+def bought(amount, day):
+    return card_tx(amount, day, "LOJA", docs_sign=True)
+
+
+class TestInvoiceCredit:
+    """O credito de um estorno abate as faturas seguintes, uma vez so
+    (invoices.invoice_open_lines): o banco cobra o que falta, nao o total."""
+
+    # Cartoes do World: fecha dia 3, vence dia 10.
+    REFUND, COVERED, OWED = "2026-08-01", "2026-08-20", "2026-09-20"
+
+    def _open(self, bank):
+        rows = rows_of("cc_expenses", "card_id = ? AND status = 'OPEN'", (bank.cards["1111"],))
+        return sorted(row["amount"] for row in rows)
+
+    @pytest.mark.parametrize("claimed", [True, False])
+    def test_the_payment_of_what_is_left_pays_that_invoice(self, world, user, claimed):
+        first = [refund(50, self.REFUND), bought(30, self.COVERED), bought(40, self.OWED)]
+        bank = Bank(world, bank=[bill(20, "2026-10-10")], first=first + ([received(20, "2026-10-10")] if claimed else []))
+        bank.sync()
+        [payment] = bank.payments().values()
+        assert payment["source_id"].startswith(f"{bank.cards['1111']}:2026-10:") and payment["amount"] == 20
+        assert self._open(bank) == []
+
+    def test_a_covered_invoice_of_the_same_value_does_not_take_it(self, world, user):
+        bank = Bank(world, bank=[bill(30, "2026-10-10")],
+                    first=[refund(50, self.REFUND), bought(30, self.COVERED), bought(50, self.OWED)])
+        bank.sync()
+        [payment] = bank.payments().values()
+        assert payment["source_id"].startswith(f"{bank.cards['1111']}:2026-10:")
+        assert self._open(bank) == []
+
+    def test_the_gross_total_still_pays_it(self, world, user):
+        bank = Bank(world, bank=[bill(40, "2026-10-10")], first=[refund(20, self.COVERED), bought(40, self.OWED)])
+        bank.sync()
+        [payment] = bank.payments().values()
+        assert payment["source_id"].startswith(f"{bank.cards['1111']}:2026-10:") and payment["amount"] == 40
+        assert self._open(bank) == []
+
+    def test_a_payment_of_the_covered_invoice_leaves_the_next_open(self, world, user):
+        bank = Bank(world, bank=[bill(30, "2026-10-10")], first=[
+            refund(50, self.REFUND), bought(30, self.COVERED), bought(60, self.OWED), received(30, "2026-10-10")])
+        bank.sync()
+        [payment] = bank.payments().values()
+        assert payment["source_id"].startswith("pluggy:")
+        assert 60 in self._open(bank)
