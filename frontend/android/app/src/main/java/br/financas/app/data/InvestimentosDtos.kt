@@ -183,6 +183,7 @@ data class OperationDto(
     @SerialName("average_price") val averagePrice: Money? = null,
     @SerialName("current_price") val currentPrice: Money? = null,
     @SerialName("fee_amount") val feeAmount: Money? = null,
+    @SerialName("transaction_date") val transactionDate: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val metadata: JsonObject? = null,
     @SerialName("realized_profit") val realizedProfit: Money? = null,

@@ -186,6 +186,15 @@ class OperationsTest {
         assertEquals(0, money("1500").compareTo(Operations.editPayload(form, saved.metadata)["average_price"] as BigDecimal))
     }
 
+    /** Depois das 21h o created_at (UTC) ja e o dia seguinte, e salvar a edicao sem mexer gravava esse dia. */
+    @Test
+    fun withoutATypedDateTheSavedOneCountsNotCreatedAt() {
+        val late = movement("10").copy(transactionDate = "2026-06-30", createdAt = "2026-07-01T01:30:00.000Z")
+        assertEquals("30/06/2026", Operations.describe(late, zone).dateLabel)
+        assertEquals("2026-06-30", Operations.editForm(late, "PETR4", FixedIncome.Metadata()).movementDate)
+        assertEquals("2026-06-10", Operations.movementDateValue(late.copy(metadata = meta("""{"purchase_date":"2026-06-10"}"""))))
+    }
+
     @Test
     fun buyBodyLikeTheWeb() {
         val form = LaunchForm(tickerOrName = " petr4 ", date = "2026-10-22", quantity = "3", price = "10", otherCosts = "1", cashLink = PortfolioAccount.CashLink(true, "c1", false))

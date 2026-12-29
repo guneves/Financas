@@ -125,6 +125,7 @@ object Operations {
         val averagePrice: BigDecimal?,
         val currentPrice: BigDecimal?,
         val feeAmount: BigDecimal? = null,
+        val transactionDate: String? = null,
         val createdAt: String? = null,
         val metadata: JsonObject? = null,
         val realizedProfit: BigDecimal? = null,
@@ -135,11 +136,15 @@ object Operations {
         val assetCategory: String? = null,
     )
 
-    /** A data da operacao: resgate, venda ou compra digitada; senao o created_at. */
+    /**
+     * A data da operacao: resgate, venda ou compra digitada; senao a gravada (transaction_date): o
+     * created_at e UTC, e depois das 21h ele ja e o dia seguinte.
+     */
     fun movementDateValue(movement: Movement): String? =
         metaText(movement.metadata, "redemption_date")
             ?: metaText(movement.metadata, "sale_date")
             ?: metaText(movement.metadata, "purchase_date")
+            ?: movement.transactionDate?.ifEmpty { null }
             ?: movement.createdAt
 
     fun isSale(movement: Movement): Boolean = (movement.quantity ?: BigDecimal.ZERO).signum() < 0

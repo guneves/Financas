@@ -145,6 +145,14 @@ class InvestmentStatementTest {
         assertEquals(listOf("mov:m1", "prov:p3"), ids)
     }
 
+    // node: 'sem data no metadata vale a gravada na operacao, nao o created_at em UTC'
+    @Test
+    fun withoutATypedDateTheSavedOneCountsNotCreatedAt() {
+        val late = buy.copy(metadata = buildJsonObject { }, transactionDate = "2026-06-30", createdAt = "2026-07-01T01:30:00.000Z")
+        assertEquals("2026-06-30", movementEntry(late).date)
+        assertEquals("2026-06-10", movementEntry(late.copy(metadata = buildJsonObject { put("purchase_date", "2026-06-10") })).date)
+    }
+
     // Sem par no node: o detailText de ExtratoInvestimentos.jsx.
     @Test
     fun theDetailLineHasQuantityPriceAndTax() {

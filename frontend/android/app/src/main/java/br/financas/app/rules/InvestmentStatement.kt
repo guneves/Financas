@@ -86,11 +86,13 @@ object InvestmentStatement {
         return text != "false" && text.toBigDecimalOrNull()?.signum() != 0
     }
 
+    // Sem data no metadata, a gravada (transaction_date): o created_at e UTC, e depois das 21h ele
+    // ja e o dia seguinte.
     private fun movementDate(movement: InvestmentMovementDto): String {
         val meta = movement.metadata
         return day(
             metaText(meta, "redemption_date") ?: metaText(meta, "sale_date")
-                ?: metaText(meta, "purchase_date") ?: movement.createdAt,
+                ?: metaText(meta, "purchase_date") ?: movement.transactionDate?.ifEmpty { null } ?: movement.createdAt,
         )
     }
 

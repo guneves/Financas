@@ -368,6 +368,7 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
             averagePrice = movement.averagePrice,
             currentPrice = movement.currentPrice,
             feeAmount = movement.feeAmount,
+            transactionDate = movement.transactionDate,
             createdAt = movement.createdAt,
             metadata = movement.metadata,
             realizedProfit = movement.realizedProfit,
