@@ -17,14 +17,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 import br.financas.app.outbox.DeviceKey;
+import br.financas.app.outbox.OutboxRules;
 import br.financas.app.outbox.Session;
 
 /**
  * Manda a fila de deteccoes para o servidor, com o app fechado (DetectionWorker). Em lotes, na
  * ordem em que as notificacoes chegaram. Cada resposta 200 traz um resultado por deteccao, e
  * qualquer resultado (nova, juntada, repetida, ja conhecida, invalida) e final: sai da fila.
- * Sem rede, 5xx ou o 401 do proxy (chave de acesso remoto, DeviceKey): fica para a proxima
- * rodada. 401 do app ou sem login: espera o proximo login. Outro
+ * Sem rede, 5xx, 408, 429 ou o 401 do proxy (chave de acesso remoto, DeviceKey): fica para a
+ * proxima rodada. 401 do app ou sem login: espera o proximo login. Outro
  * 4xx no lote inteiro: o lote nao serve e sai (nao trava a fila para sempre).
  *
  * O servidor grava na hora o que chegou (045, services/auto_record.py): a resposta traz
@@ -60,13 +61,22 @@ public final class DetectionSender {
                     keys.add(item.optString("key"));
                 }
                 Answer answer = post(session, list);
-                if (answer.proxyAuth) return "key";
-                int status = answer.status;
-                if (status == -1 || status >= 500) return "offline";
-                if (status == 401) return "login";
-                if (status != 200) Log.w(TAG, "Lote de deteccoes recusado: HTTP " + status);
+                String stopped = stoppedBy(answer);
+                if (!stopped.isEmpty()) return stopped;
+                if (answer.status != 200) Log.w(TAG, "Lote de deteccoes recusado: HTTP " + answer.status);
                 queue.remove(keys);
             }
+        }
+    }
+
+    // Pacote: DetectionSenderTest. "" = o lote teve resposta final e sai da fila.
+    static String stoppedBy(Answer answer) {
+        if (answer.proxyAuth) return "key";
+        // As mesmas regras da fila do "+ Novo": 408 e 429 passam sozinhos.
+        switch (OutboxRules.outcomeOf(answer.status == -1, answer.status)) {
+            case RETRY: return "offline";
+            case STOP: return "login";
+            default: return "";
         }
     }
 
