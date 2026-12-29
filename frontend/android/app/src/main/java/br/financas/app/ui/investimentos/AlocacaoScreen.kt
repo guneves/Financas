@@ -261,9 +261,10 @@ private fun SectorsPanel(viewModel: AlocacaoViewModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PanelTitle(stringResource(R.string.inv_aloc_sectors), stringResource(R.string.inv_aloc_sectors_short))
             ClassSelect(viewModel.sectorClass, viewModel::changeSectorClass)
-            AlertMessage(viewModel.sectors.error, AlertTone.DANGER, stringResource(R.string.lanc_dismiss))
+            LoadAlerts(viewModel.sectors, stringResource(R.string.lanc_dismiss))
             when {
                 data == null && !viewModel.sectors.loaded -> ListSkeleton(rows = 2)
+                viewModel.sectors.failedEmpty -> LoadFailedState(viewModel.sectors, viewModel::readSectors)
                 sectors.isEmpty() -> EmptyState(stringResource(R.string.inv_aloc_sectors_empty))
                 else -> {
                     val total = sectors.fold(BigDecimal.ZERO) { acc, item -> acc + (item.value ?: BigDecimal.ZERO) }

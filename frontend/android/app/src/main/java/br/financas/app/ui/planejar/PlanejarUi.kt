@@ -96,6 +96,15 @@ class ScreenLoad<T> {
     var offlineText by mutableStateOf("")
     var error by mutableStateOf("")
 
+    // Duas leituras podem estar no ar (gravar relê com a de antes ainda sem resposta): a de antes
+    // nunca escreve por cima da resposta de uma mais nova.
+    private var readings = 0
+    private var answered = 0
+
+    // O que a ultima leitura pediu, e o que o valor na tela responde.
+    private var asked: Any? = null
+    private var shown: Any? = null
+
     /**
      * A leitura acabou sem nada para mostrar (sem conexao e sem copia, ou o servidor recusou): a
      * tela mostra o [LoadFailedState] com "Tentar de novo" no lugar do aviso.
@@ -112,36 +121,74 @@ class ScreenLoad<T> {
         error = ""
     }
 
-    /** Le [flow] para dentro desta leitura; [accept] recusa uma copia que nao serve (o plano de antes de 038). */
-    suspend fun collect(app: Application, flow: Flow<Load<T>>, failure: Int, accept: (T) -> Boolean = { true }) {
+    /**
+     * Le [flow] para dentro desta leitura; [accept] recusa uma copia que nao serve (o plano de antes
+     * de 038). [query] e o que esta leitura pediu (o ano, o periodo, os filtros), nas telas que
+     * trocam: a resposta anterior fica na tela ate a nova chegar, e sai se a nova falhar sem copia
+     * (mostraria os numeros de um periodo com o nome de outro).
+     */
+    suspend fun collect(app: Application, flow: Flow<Load<T>>, failure: Int, query: Any? = null, accept: (T) -> Boolean = { true }) =
+        collect(
+            LoadTexts(
+                offline = { app.getString(R.string.lanc_offline, storedTimeLabel(it)) },
+                noCopy = { app.getString(R.string.lanc_offline_no_copy) },
+                expired = { app.getString(R.string.data_session_expired) },
+                failed = { app.getString(failure) },
+            ),
+            flow,
+            query,
+            accept,
+        )
+
+    /** O mesmo, com os textos ja resolvidos (ScreenLoadTest). */
+    internal suspend fun collect(texts: LoadTexts, flow: Flow<Load<T>>, query: Any? = null, accept: (T) -> Boolean = { true }) {
+        val reading = ++readings
+        asked = query
         flow.collect { load ->
+            if (reading < answered || query != asked) return@collect
             when (load) {
                 is Load.Cached -> if (accept(load.value)) {
-                    value = load.value
+                    show(load.value, query)
                     loaded = true
-                    offlineText = app.getString(R.string.lanc_offline, storedTimeLabel(load.storedAt))
+                    offlineText = texts.offline(load.storedAt)
                 }
                 is Load.Fresh -> {
-                    if (accept(load.value)) value = load.value
+                    if (accept(load.value)) show(load.value, query)
+                    answered = reading
                     loaded = true
                     offline = false
                     error = ""
                 }
                 is Load.Failed -> {
                     loaded = true
+                    val copy = load.cached?.takeIf { accept(it.value) }
+                    if (copy == null && query != shown) value = null
                     when (val failed = load.error) {
                         is ApiException.Network, is ApiException.BadResponse -> {
                             offline = true
-                            if (load.cached == null) offlineText = app.getString(R.string.lanc_offline_no_copy)
+                            if (copy == null) offlineText = texts.noCopy()
                         }
-                        is ApiException.Unauthorized -> error = failed.serverMessage ?: app.getString(R.string.data_session_expired)
-                        is ApiException.Http -> error = failed.serverMessage ?: app.getString(failure)
+                        is ApiException.Unauthorized -> error = failed.serverMessage ?: texts.expired()
+                        is ApiException.Http -> error = failed.serverMessage ?: texts.failed()
                     }
                 }
             }
         }
     }
+
+    private fun show(next: T, query: Any?) {
+        value = next
+        shown = query
+    }
 }
+
+/** Os textos de uma leitura: "sem conexão" com a hora da copia e sem copia, a sessao expirada e a falha. */
+internal class LoadTexts(
+    val offline: (storedAt: Long) -> String,
+    val noCopy: () -> String,
+    val expired: () -> String,
+    val failed: () -> String,
+)
 
 /**
  * O texto de uma escrita de Planejar/Ajustes que nao deu (ou null quando deu): a mensagem do

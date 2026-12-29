@@ -2,8 +2,10 @@
 // CorporateActionsPanel.jsx (sem teste do lado web): os casos sao o comportamento da web hoje.
 package br.financas.app.rules
 
+import br.financas.app.core.moneyInputValue
 import br.financas.app.rules.Operations.LaunchForm
 import br.financas.app.rules.Operations.Movement
+import br.financas.app.ui.components.PrivacyText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -271,5 +273,71 @@ class OperationsTest {
         assertNull(bad["bonus_unit_cost"])
         assertEquals("1 para 2", Operations.ratioLabel(money("1"), money("2")))
         assertEquals("1,5 para 0,333333", Operations.ratioLabel(money("1.5"), money("0.3333333")))
+    }
+
+    /** O preco que o app preenche (3 casas incluidas) e o que ele le de volta sao o mesmo. */
+    private val prices = listOf("10.123", "1.234", "0.123", "0.5", "100.001", "999.999", "22.02", "1022.5", "1234.567", "10.123456", "350000", "350000.125", "0")
+
+    @Test
+    fun aTypedQuoteIsInReais() {
+        assertEquals(money("350000"), Operations.parseQuote("350.000"))
+        assertEquals(money("350000.5"), Operations.parseQuote("350.000,50"))
+        assertEquals(money("10.123"), Operations.parseQuote("10,123"))
+        assertEquals(money("0.5"), Operations.parseQuote("0.500"))
+        prices.forEach { price ->
+            assertEquals(price, 0, money(price).compareTo(Operations.parseQuote(moneyInputValue(money(price)))))
+        }
+        // Vazio nao e cotacao zero.
+        listOf("", " ", "abc", "-1").forEach { assertNull(it, Operations.parseQuote(it)) }
+    }
+
+    @Test
+    fun theBonusCostIsInReaisAndAnUnreadableOneIsRefused() {
+        fun cost(text: String) = Operations.corporateActionPayload("a1", "BONUS", "2026-10-01", "10", "1", text, "")["bonus_unit_cost"]
+        assertEquals(money("350000"), cost("350.000"))
+        assertEquals(money("10.123"), cost("10,123"))
+        // A proporcao continua em cotas: o ponto e decimal.
+        assertEquals(0, money("1.5").compareTo(Operations.corporateActionPayload("a1", "BONUS", "2026-10-01", "10", "1.500", "", "")["ratio_to"] as BigDecimal))
+        prices.forEach { price -> assertEquals(price, 0, money(price).compareTo(cost(moneyInputValue(money(price))) as BigDecimal)) }
+
+        // O servidor gravaria um custo ilegivel (null) como zero.
+        assertEquals("Informe um custo atribuído válido.", Operations.bonusCostError("BONUS", "abc"))
+        assertEquals("Informe um custo atribuído válido.", Operations.bonusCostError("BONUS", "-5"))
+        assertEquals("", Operations.bonusCostError("BONUS", ""))
+        assertEquals("", Operations.bonusCostError("BONUS", "12,50"))
+        assertEquals("", Operations.bonusCostError("SPLIT", "abc"))
+    }
+
+    @Test
+    fun otherCostsAreInReais() {
+        val buy = LaunchForm(tickerOrName = "PETR4", quantity = "100", price = "10", otherCosts = "1.500", cashLink = PortfolioAccount.CashLink(true, "c1", false))
+        assertEquals(0, money("2500").compareTo(Operations.launchTotal(buy)))
+        assertEquals(money("1500"), (Operations.buyPayload(buy, null, existing = false)["metadata"] as Map<*, *>)["other_costs"])
+        val sale = Operations.sellPayload(buy.copy(mode = "SELL"), Operations.SaleAsset("STOCKS", "PETR4", money("100"), money("10"), money("12")))
+        assertEquals(money("1500"), (sale["metadata"] as Map<*, *>)["other_costs"])
+        val edit = Operations.editForm(movement("10"), "PETR4", FixedIncome.Metadata())
+        assertEquals(money("1500"), (Operations.editPayload(edit.copy(otherCosts = "1.500"), null)["metadata"] as Map<*, *>)["other_costs"])
+        assertThrows(Operations.FormError::class.java) { Operations.editPayload(edit.copy(otherCosts = "abc"), null) }
+    }
+
+    /** O custo que o app preenche ao abrir a edicao, salvo sem mexer, continua o mesmo. */
+    @Test
+    fun costsFilledByTheAppComeBackTheSame() {
+        prices.forEach { cost ->
+            val edit = Operations.editForm(movement("10", metadata = """{"purchase_date":"2026-10-01","other_costs":$cost}"""), "PETR4", FixedIncome.Metadata())
+            val saved = (Operations.editPayload(edit, null)["metadata"] as Map<*, *>)["other_costs"] as BigDecimal
+            assertEquals(cost, 0, money(cost).compareTo(saved))
+        }
+    }
+
+    /** O modo privado: nem as cotas da compra, nem o valor do resgate. */
+    @Test
+    fun theLabelOfPrivateModeHasNoNumbers() {
+        fun label(movement: Movement) = Operations.describe(
+            movement, zone, money = { PrivacyText.money(it, hidden = true) }, quantity = { PrivacyText.quantity(it, hidden = true) },
+        ).kindLabel
+        assertEquals("Compra de ••••••", label(movement("10")))
+        assertEquals("Venda de ••••••", label(movement("-4", metadata = """{"sale_price":15}""")))
+        assertEquals("Resgate de R$ ••••••", label(movement("-1", current = "500", assetClass = "FIXED_INCOME", metadata = """{"is_redemption":true}""")))
     }
 }

@@ -137,15 +137,16 @@ class ProventosViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // Cada combinacao de filtros e uma leitura (a copia de uma busca velha nunca cobre a nova);
-    // a da combinacao anterior fica na tela ate a nova chegar.
+    // a da combinacao anterior fica na tela ate a nova chegar, e sai se ela falhar sem copia.
     private fun read() {
         readJobs.forEach { it.cancel() }
         val params = filters.params()
+        val calendarParams = filters.calendarParams()
         readJobs = listOf(
             viewModelScope.launch { assets.collect(app, repo.assets(), R.string.inv_proceeds_failed) },
-            viewModelScope.launch { proceeds.collect(app, repo.proceeds(params), R.string.inv_proceeds_failed) },
-            viewModelScope.launch { summary.collect(app, repo.proceedsSummary(params), R.string.inv_proceeds_failed) },
-            viewModelScope.launch { calendar.collect(app, repo.proceedsCalendar(filters.calendarParams()), R.string.inv_proceeds_failed) },
+            viewModelScope.launch { proceeds.collect(app, repo.proceeds(params), R.string.inv_proceeds_failed, query = params) },
+            viewModelScope.launch { summary.collect(app, repo.proceedsSummary(params), R.string.inv_proceeds_failed, query = params) },
+            viewModelScope.launch { calendar.collect(app, repo.proceedsCalendar(calendarParams), R.string.inv_proceeds_failed, query = calendarParams) },
         )
         export.params = params
     }

@@ -66,4 +66,14 @@ class ShellNavTest {
         assertFalse(ShellNav.reopensRoot(ShellNav.Section.INVESTIR, ShellNav.Section.INVESTIR, NativeRoutes.POSICAO))
         assertFalse(ShellNav.reopensRoot(ShellNav.Section.INVESTIR, ShellNav.Section.HOME, NativeRoutes.HOME))
     }
+
+    /** Uma pagina nova que ficasse fora da lista levaria os dados de um usuario ao login do outro. */
+    @Test
+    fun signingOutForgetsEverySavedPage() {
+        val routes = NativeRoutes::class.java.declaredFields
+            .filter { it.type == String::class.java }
+            .map { it.isAccessible = true; it.get(null) as String }
+        assertTrue(routes.toString(), routes.containsAll(listOf(NativeRoutes.LOGIN, NativeRoutes.IR)))
+        assertEquals((routes - NativeRoutes.LOGIN - NativeRoutes.HOME).toSet(), NativeRoutes.SAVED.toSet())
+    }
 }

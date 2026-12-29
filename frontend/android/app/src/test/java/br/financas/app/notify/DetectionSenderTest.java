@@ -61,4 +61,28 @@ public class DetectionSenderTest {
         assertFalse(answer.proxyAuth);
         assertEquals(401, answer.status);
     }
+
+    private String stoppedBy(int status) {
+        server.enqueue(new MockResponse().setResponseCode(status));
+        return DetectionSender.stoppedBy(DetectionSender.post(session("certa"), new JSONArray()));
+    }
+
+    /** 408 e 429 passam sozinhos: o lote fica na fila, como na fila do "+ Novo" (OutboxRules). */
+    @Test
+    public void aTimeoutOrTooManyRequestsKeepsTheBatch() {
+        assertEquals("offline", stoppedBy(429));
+        assertEquals("offline", stoppedBy(408));
+    }
+
+    @Test
+    public void onlyAFinalAnswerTakesTheBatchOutOfTheQueue() {
+        assertEquals("offline", stoppedBy(302));
+        assertEquals("offline", stoppedBy(503));
+        assertEquals("login", stoppedBy(401));
+        // O lote que o servidor nao aceita sai: nao trava a fila para sempre.
+        assertEquals("", stoppedBy(400));
+        assertEquals("", stoppedBy(413));
+        assertEquals("key", DetectionSender.stoppedBy(new DetectionSender.Answer(401, "", true)));
+        assertEquals("", DetectionSender.stoppedBy(new DetectionSender.Answer(200, "{\"results\":[]}")));
+    }
 }

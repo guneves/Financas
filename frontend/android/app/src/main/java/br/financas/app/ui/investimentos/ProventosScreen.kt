@@ -51,6 +51,7 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
@@ -103,7 +104,9 @@ fun ProventosScreen(viewModel: ProventosViewModel, onBack: () -> Unit, onTab: (I
             }
         }
         item(key = "summary") {
-            SummaryPanel(
+            // Sem resposta nem copia deste periodo: "R$ 0,00" pareceria um periodo sem proventos.
+            if (viewModel.summary.failedEmpty) LoadFailedState(viewModel.summary, viewModel::refreshAll)
+            else SummaryPanel(
                 lead = SummaryValue(
                     stringResource(R.string.inv_proceeds_net),
                     moneyOrMasked(summary?.netAmount, hidden),
@@ -151,7 +154,9 @@ private fun CalendarPanel(viewModel: ProventosViewModel) {
                 Column(Modifier.weight(1f)) { PanelTitle(stringResource(R.string.inv_calendar_title), stringResource(R.string.inv_calendar_description)) }
                 Badge(InvestCounts.events(events.size))
             }
-            if (events.isEmpty()) {
+            if (viewModel.calendar.failedEmpty) {
+                Text(viewModel.calendar.failureText, color = palette.muted, fontSize = 13.sp)
+            } else if (events.isEmpty()) {
                 EmptyState(
                     stringResource(R.string.inv_calendar_empty_title),
                     stringResource(if (filtered) R.string.inv_calendar_empty_filtered else R.string.inv_calendar_empty_message),
@@ -320,7 +325,7 @@ private fun ProceedCard(item: ProceedDto, viewModel: ProventosViewModel) {
                         stringResource(
                             R.string.inv_proceed_per_unit,
                             if (hidden) br.financas.app.ui.home.HomeLogic.MASKED_CURRENCY else formatUnitCurrency(item.amountPerUnit),
-                            if (hidden) "••••••" else formatDecimal(item.eligibleQuantity ?: BigDecimal.ZERO, 6),
+                            PrivacyText.quantity(formatDecimal(item.eligibleQuantity ?: BigDecimal.ZERO, 6), hidden),
                         ) + " · "
                     }
                     Text(

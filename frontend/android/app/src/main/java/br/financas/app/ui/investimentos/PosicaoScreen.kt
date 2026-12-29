@@ -72,6 +72,7 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectOption
 import br.financas.app.ui.home.HomeLogic
@@ -83,8 +84,6 @@ import br.financas.app.ui.planejar.SummaryPanel
 import br.financas.app.ui.planejar.SummaryValue
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
-
-private const val MASKED_TEXT = "••••••"
 
 /** Investimentos › Posicao nativo (12-investimentos-posicao.md): o ramo de celular de Posicao.jsx. */
 @Composable
@@ -536,7 +535,7 @@ private fun PositionCard(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) 
                 val first = if (fixed) {
                     FixedIncome.describeFixedIncome(metadata).ifEmpty { PortfolioView.classLabel(asset.assetClass) }
                 } else {
-                    "${if (hidden) MASKED_TEXT else formatQuantity(asset.quantity)} un."
+                    "${PrivacyText.quantity(formatQuantity(asset.quantity), hidden)} un."
                 }
                 val pm = if (hidden && fixed) HomeLogic.MASKED_CURRENCY else formatCurrency(asset.averagePrice)
                 Text("$first · PM $pm", color = palette.muted, fontSize = 12.sp, maxLines = 1)
@@ -572,7 +571,7 @@ private fun TreasuryCard(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) 
     val treasury = asset.treasury
     val facts = listOfNotNull(
         treasury?.maturityDate?.let { stringResource(R.string.inv_treasury_maturity, formatDateBR(it)) },
-        treasury?.units?.let { stringResource(R.string.inv_treasury_units, if (hidden) MASKED_TEXT else formatUnits(it)) },
+        treasury?.units?.let { stringResource(R.string.inv_treasury_units, PrivacyText.quantity(formatUnits(it), hidden)) },
     ).joinToString(" · ")
     val rate = TreasuryLabels.treasuryRateLabel(treasuryPosition(asset)).ifEmpty { FixedIncome.describeFixedIncome(Operations.fixedIncomeMetadata(asset.metadata)) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -687,7 +686,7 @@ private fun TreasuryDetailSheet(asset: PortfolioAssetDto, hidden: Boolean, onClo
     val metadata = position.metadata
     val marketRate = TreasuryLabels.treasuryMarketRateText(position)
     val context = LocalContext.current
-    val units = { value: BigDecimal? -> context.getString(R.string.inv_treasury_units, if (hidden) MASKED_TEXT else formatUnits(value)) }
+    val units = { value: BigDecimal? -> context.getString(R.string.inv_treasury_units, PrivacyText.quantity(formatUnits(value), hidden)) }
     AppSheet(
         title = asset.name ?: stringResource(R.string.inv_treasury_title_fallback),
         sheetState = sheetState,
