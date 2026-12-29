@@ -17,11 +17,13 @@ import java.util.concurrent.TimeUnit;
 /**
  * Manda as deteccoes para o Aprovar com o app fechado, como OutboxWorker faz com a fila de
  * lancamentos: so com rede, espera exponencial quando o servidor nao responde, e sobrevive a
- * reinicio do aparelho.
+ * reinicio do aparelho. Uma deteccao nova (ou abrir o app) recomeca a espera: tenta logo.
  */
 public final class DetectionWorker extends Worker {
 
     private static final String UNIQUE_NAME = "financas-notify-detections";
+    // Varias notificacoes seguidas (a bandeja ao religar) viram uma rodada so.
+    private static final int BURST_SECONDS = 5;
 
     public DetectionWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -33,9 +35,12 @@ public final class DetectionWorker extends Worker {
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(DetectionWorker.class)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInitialDelay(BURST_SECONDS, TimeUnit.SECONDS)
             .build();
-        // APPEND_OR_REPLACE: uma deteccao que chega durante a rodada ganha outra rodada depois.
-        WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request);
+        // REPLACE: a rodada que ja falhou pode estar esperando ate 5 h, e com APPEND_OR_REPLACE a
+        // deteccao nova ficaria atras dela. Trocar uma rodada em curso nao perde nem duplica: ela
+        // termina o lote (o LOCK de DetectionSender segura a nova) e a chave torna o reenvio seguro.
+        WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.REPLACE, request);
     }
 
     @NonNull
