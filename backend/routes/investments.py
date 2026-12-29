@@ -105,6 +105,7 @@ from services.investments import (
     validate_asset_transaction_backing,
     validate_investment_movement,
     validate_movement_metadata,
+    validate_redemption_cost,
     validate_redemption_date,
     with_investment_cash_account,
 )
@@ -455,6 +456,9 @@ def create_movements(current_user_id, items, client_id=None):
                 ensure_outside_corporate_actions(conn, current_user_id, asset_id, transaction_date)
                 if metadata_dict.get("is_redemption"):
                     validate_redemption_date(conn, current_user_id, item_id, metadata_dict, transaction_date)
+                    validate_redemption_cost(
+                        conn, current_user_id, item_id, metadata_dict, investment_gross_amount(quantity, average_price),
+                    )
                 conn.execute(
                     """
                     INSERT INTO investment_transactions
@@ -741,6 +745,9 @@ def investment_detail(current_user_id, investment_id):
             )
             if transaction_date != existing.get("transaction_date"):
                 validate_redemption_date(conn, current_user_id, investment_id, metadata, transaction_date)
+            cost = investment_gross_amount(quantity, unit_price)
+            if cost > investment_gross_amount(existing["quantity"], existing["average_price"]):
+                validate_redemption_cost(conn, current_user_id, investment_id, metadata, cost)
         except ValidationError as exc:
             return validation_error(str(exc), 409)
 

@@ -11,6 +11,7 @@ lib/treasury.js) e mandava um resgate por compra. Agora:
   ou nenhum; um titulo so (CDB) tem custo = preco medio x valor / bruto;
 - o teto e o valor do app mais o que o titulo pode ter rendido desde a ultima
   cotacao dele (2026-12-29);
+- os resgates nunca baixam mais custo do que a compra tem;
 - `cash_account_id` como no POST de operacoes;
 - o resgate nunca e antes da compra (2026-12-29): gravado assim, ele nao
   baixava o titulo em Bens e Direitos;
@@ -251,6 +252,62 @@ class TestNoMoreThanTheTitleIsWorth:
         assert redeem(client, auth, position_id=position["id"], amount=550.03, date="2026-06-02",
                       cash_account_id=None).status_code == 201
         assert open_titles(client, auth) == []
+
+
+def set_cost(client, auth, movement, cost):
+    return client.patch(f"/api/investments/{movement['id']}", headers=auth, json={"average_price": cost})
+
+
+class TestNeverMoreCostThanThePurchase:
+    """A "Base de custo resgatada" da edição não tinha limite (2026-12-29)."""
+
+    def test_an_edit_stops_at_what_is_left_of_the_purchase(self, client, auth, prices):
+        position = cdb(client, auth)
+        [first] = redeem(client, auth, position_id=position["id"], amount=330, date="2026-05-20",
+                         cash_account_id=None).get_json()
+        [second] = redeem(client, auth, position_id=position["id"], amount=330, date="2026-05-20",
+                          cash_account_id=None).get_json()
+        assert set_cost(client, auth, second, 45000).status_code == 409
+        assert set_cost(client, auth, second, 700.02).status_code == 409
+        assert open_titles(client, auth)[0]["total_invested"] == 400
+        # Levar o custo que resta e o jeito de fechar um titulo ja todo resgatado.
+        assert set_cost(client, auth, second, 700).status_code == 200
+        assert open_titles(client, auth) == []
+        assert set_cost(client, auth, first, 299).status_code == 200
+
+    def test_an_old_record_like_that_is_still_editable(self, client, auth, prices, db_module):
+        position = cdb(client, auth)
+        [redemption] = redeem(client, auth, position_id=position["id"], amount=550, date="2026-05-20",
+                              cash_account_id=None).get_json()
+        with db_module.get_db() as conn:
+            conn.execute("UPDATE investment_transactions SET unit_price = 45000 WHERE id = ?", (redemption["id"],))
+        assert edit(client, auth, redemption, other_costs=1).status_code == 200
+        assert set_cost(client, auth, redemption, 40000).status_code == 200
+        assert set_cost(client, auth, redemption, 500).status_code == 200
+
+    @pytest.mark.parametrize("seed", range(10))
+    def test_the_cost_taken_and_the_cost_left_are_the_purchase(self, client, auth, prices, seed):
+        rnd = random.Random(seed)
+        paid = round(rnd.uniform(100, 9000), 2)
+        position = cdb(client, auth, paid=paid, value=round(paid * rnd.uniform(0.95, 1.4), 2))
+        while True:
+            open_ = open_titles(client, auth)
+            taken = sum(row["average_price"] for row in movements(client, auth) if row["quantity"] < 0)
+            left = open_[0]["total_invested"] if open_ else 0
+            assert taken + left == pytest.approx(paid, abs=0.011)
+            if not open_:
+                break
+            value = open_[0]["current_value"]
+            total = value < 50 or rnd.random() < 0.25
+            amount = value if total else round(rnd.uniform(0.01, value), 2)
+            payload = {"position_id": position["id"], "amount": amount, "date": "2026-06-01", "cash_account_id": None}
+            [part] = redeem(client, auth, **payload).get_json()
+            if rnd.random() < 0.4:
+                # Excluir e refazer da o mesmo resgate.
+                assert client.delete(f"/api/investments/{part['id']}", headers=auth).status_code == 200
+                assert open_titles(client, auth) == open_
+                [again] = redeem(client, auth, **payload).get_json()
+                assert again["average_price"] == part["average_price"]
 
 
 class TestNeverBeforeThePurchase:

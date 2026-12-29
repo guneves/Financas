@@ -911,6 +911,36 @@ def validate_redemption_date(conn, current_user_id, investment_id, metadata, mov
         raise ValidationError(f"A compra nao pode ser depois do resgate dela ({redeemed}).")
 
 
+def validate_redemption_cost(conn, current_user_id, investment_id, metadata, cost):
+    """Os resgates de um titulo nunca baixam mais custo do que a compra dele tem.
+
+    O resgate da Posição ja sai com o custo certo; a "Base de custo resgatada"
+    digitada na edicao nao tinha limite: 45.000 numa compra de 1.000 fechava o
+    titulo com um prejuizo que nao existiu. Quem edita so chama quando o custo
+    aumenta, para um registro antigo assim continuar editavel."""
+    metadata = metadata or {}
+    if not metadata.get("is_redemption") or not metadata.get("affects_position"):
+        return
+    related_id = str(metadata.get("related_id") or "")
+    purchase = conn.execute(
+        "SELECT quantity * unit_price AS cost FROM investment_transactions WHERE id = ? AND user_id = ?",
+        (related_id, current_user_id),
+    ).fetchone()
+    if not purchase:
+        return
+    redeemed = conn.execute(
+        """
+        SELECT COALESCE(SUM(ABS(quantity * unit_price)), 0) AS cost FROM investment_transactions
+        WHERE user_id = ? AND id <> ? AND movement_type = 'REDEMPTION'
+          AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.related_id') END = ?
+        """,
+        (current_user_id, investment_id, related_id),
+    ).fetchone()
+    # Um centavo: o custo vem da posicao ja arredondada.
+    if redeemed["cost"] + cost > purchase["cost"] + 0.01:
+        raise ValidationError("A base de custo resgatada passa do valor aplicado que resta no titulo.")
+
+
 def fetch_asset_transactions_for_backing(conn, current_user_id, asset_id):
     rows = conn.execute(
         """
