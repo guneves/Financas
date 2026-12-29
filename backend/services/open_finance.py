@@ -31,6 +31,7 @@ As chamadas a Pluggy acontecem fora da transacao do banco; a escrita vem
 depois, numa so.
 """
 
+import time
 from datetime import datetime, timedelta
 
 from applog import get_logger
@@ -584,11 +585,23 @@ def sync_user(current_user_id):
     return results
 
 
+# Uma conexao que nunca foi lida e cuja leitura falhou: de quanto em quanto tempo tentar.
+FIRST_PULL_RETRY_SECONDS = 15 * 60
+
+
+def _first_pull_is_due(item, pluggy_item):
+    """Nunca lida e o banco ja terminou: puxa agora, e, se a leitura falhou, de novo
+    a cada FIRST_PULL_RETRY_SECONDS (esperava a busca automatica, ate 6 h)."""
+    if pluggy_item.get("status") != "UPDATED":
+        return False
+    return not item["last_sync_error"] or time.time() - _seconds(item["updated_at"]) >= FIRST_PULL_RETRY_SECONDS
+
+
 def sync_fresh_items(current_user_id):
     """O que a Pluggy acabou de trazer do banco entra ja (dono, 2026-11-01:
     "toda transacao, no momento em que chega"): um GET /items/{id} por conexao
     (so leitura, nao gasta o limite do CPF como o PATCH) e, se `lastUpdatedAt`
-    andou desde o nosso ultimo pull, o pull dessa conexao. Devolve
+    andou desde o nosso ultimo pull (ou a conexao nunca foi lida), o pull dessa conexao. Devolve
     {of_item_id: resultado} so das puxadas."""
     if not is_configured():
         return {}
@@ -603,9 +616,10 @@ def sync_fresh_items(current_user_id):
             logger.warning(f"Open Finance: a Pluggy nao respondeu o item {item['id']}: {exc}")
             continue
         stamp = pluggy_item.get("lastUpdatedAt")
-        if not stamp or not item["last_sync_at"]:
-            continue
-        if _seconds(stamp) <= _seconds(item["pluggy_updated_at"]):
+        if not item["last_sync_at"]:
+            if not _first_pull_is_due(item, pluggy_item):
+                continue
+        elif not stamp or _seconds(stamp) <= _seconds(item["pluggy_updated_at"]):
             continue
         try:
             results[item["id"]] = sync_item(current_user_id, item["id"])

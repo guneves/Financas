@@ -9,6 +9,7 @@
 """
 
 import importlib
+import time
 import threading
 
 import pytest
@@ -135,6 +136,51 @@ class TestConnect:
         monkeypatch.setattr(inbox, "ingest", original)
         assert item_id in service.sync_fresh_items(user["id"])
         assert sorted(entry["amount"] for entry in world.pending()) == [10, 11]
+
+    def test_a_connection_never_read_is_tried_again_soon_and_not_every_tick(self, world, user, monkeypatch):
+        """A primeira leitura falhou: com outro banco lido ha pouco, a conexao nova
+        esperava a busca de 6 h. Agora volta em FIRST_PULL_RETRY_SECONDS."""
+        connected(world)
+        service = importlib.import_module("services.open_finance")
+        inbox = importlib.import_module("services.open_finance_inbox")
+        refresh = importlib.import_module("services.open_finance_refresh")
+        refresh.reset_attempts()
+        start = time.time()
+        clock = [start]
+        monkeypatch.setattr(time, "time", lambda: clock[0])
+        refresh.refresh_all_users(start)
+        tries = []
+
+        def broken(*args, **kwargs):
+            tries.append(1)
+            raise KeyError("dado inesperado")
+
+        original = inbox.ingest
+        monkeypatch.setattr(inbox, "ingest", broken)
+        pluggy_item = world.fake.add_item("Banco do Brasil")
+        world.fake.add_tx(world.fake.add_account(pluggy_item, number="77"), bank_tx(-10, "2026-10-20", "CAFE"))
+        item_id = world.connect(pluggy_item)["item_id"]
+        assert len(tries) == 1
+        for minutes in (5, 10):
+            clock[0] = start + minutes * 60
+            refresh.refresh_all_users(clock[0])
+        assert len(tries) == 2  # ao conectar, e na busca automatica (nunca lida: vencida)
+        clock[0] = start + service.FIRST_PULL_RETRY_SECONDS + 60
+        monkeypatch.setattr(inbox, "ingest", original)
+        assert item_id in refresh.refresh_all_users(clock[0])[user["id"]]
+        item = next(entry for entry in world.overview()["items"] if entry["id"] == item_id)
+        assert item["last_sync_at"] and item["last_sync_error"] is None
+        assert item["accounts"][0]["unmapped_count"] == 1
+
+    def test_a_connection_still_updating_is_read_when_the_bank_ends(self, world, user):
+        service = importlib.import_module("services.open_finance")
+        pluggy_item = world.fake.add_item("Itaú")
+        world.fake.items[pluggy_item]["status"] = "UPDATING"
+        world.fake.add_account(pluggy_item)
+        item_id = world.connect(pluggy_item)["item_id"]
+        assert service.sync_fresh_items(user["id"]) == {}
+        world.fake.items[pluggy_item]["status"] = "UPDATED"
+        assert item_id in service.sync_fresh_items(user["id"])
 
     def test_a_connect_token_to_fix_an_item(self, world):
         pluggy_item = world.fake.add_item()
