@@ -6,6 +6,13 @@
 // O resgate (a divisao PEPS pelas compras) e do servidor:
 // POST /api/investments/redemptions (services/treasury.py, redemption_parts()).
 
+// O maximo do resgate no Tesouro, que sai das compras (`lots`). Na outra renda
+// fixa, null: o valor daqui e uma estimativa, o banco paga uns centavos a mais e
+// quem recusa e o servidor (redemption_ceiling()). Par nativo: RedeemSheet.limit.
+export function redemptionLimit(asset) {
+  return asset?.lots?.length ? Number(asset.current_value || 0) : null
+}
+
 function percentNumber(fraction) {
   return (Number(fraction) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }

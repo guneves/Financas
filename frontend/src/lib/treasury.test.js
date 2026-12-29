@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseTreasuryUnits,
+  redemptionLimit,
   treasuryMarketRateText,
   treasuryRateLabel,
   treasuryRateText,
@@ -9,6 +10,13 @@ import {
 
 // Os casos do resgate PEPS foram com a regra para o servidor:
 // backend/tests/test_investment_redemptions.py (TestThePepsSplit).
+
+// O banco pagou R$ 1.000,37 por um CDB que aqui vale R$ 1.000,00: quem decide e o servidor.
+test('so o resgate do Tesouro e limitado ao valor do app', () => {
+  assert.equal(redemptionLimit({ current_value: 1000 }), null)
+  assert.equal(redemptionLimit({ current_value: 1000, lots: [] }), null)
+  assert.equal(redemptionLimit({ current_value: 1000, lots: [{ id: 'l1' }] }), 1000)
+})
 
 test('rate texts follow the indexer', () => {
   assert.equal(treasuryRateText(0.0623, { rate_type: 'POS', indexer: 'IPCA' }), 'IPCA + 6,23% a.a.')
