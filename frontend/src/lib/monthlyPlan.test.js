@@ -56,6 +56,20 @@ test('moneyInputValue devolve o valor com virgula', () => {
   assert.equal(moneyInputValue(null), '')
 })
 
+// Cotacao manual e custo da bonificacao: em reais como os
+// outros campos, e o preco que o app preenche volta igual.
+test('"350.000" digitado e 350 mil; o valor preenchido com 3 casas volta igual', () => {
+  assert.equal(parseMoneyInput('350.000'), 350000)
+  assert.equal(parseMoneyInput('350.000,50'), 350000.5)
+  assert.equal(parseMoneyInput('0.500'), 0.5)
+  // Sem a virgula do preenchimento, o preco viraria milhar.
+  assert.equal(parseMoneyInput(String(10.123)), 10123)
+  assert.equal(moneyInputValue(10.123), '10,123')
+  for (const price of [10.123, 1.234, 0.123, 0.5, 100.001, 999.999, 22.02, 1022.5, 1234.567, 10.123456, 350000, 350000.125, 0]) {
+    assert.equal(parseMoneyInput(moneyInputValue(price)), price, `${price}`)
+  }
+})
+
 test('cada codigo de alerta tem texto', () => {
   const codes = [
     'PLAN_OVER_INCOME', 'SPEND_OVER', 'SPEND_PACE', 'SPEND_NEAR', 'SPEND_KEPT',

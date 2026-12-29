@@ -21,7 +21,7 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { quoteFailureCount, quoteFailureGroups } from '../../lib/quoteUpdate'
 import { formatCurrency, formatDateBR, formatPercent, formatQuantity, formatSignedCurrency, getLocalDateString } from '../../lib/format'
-import { parseMoneyInput } from '../../lib/monthlyPlan'
+import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
 import { newClientId } from '../../lib/outboxRules'
 import { MASKED_CURRENCY, MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import { toast } from '../../lib/toast'
@@ -30,7 +30,6 @@ import ContaInvestimento from './ContaInvestimento'
 import {
   formatDateTime,
   getClassLabel,
-  parseNumberInput,
   quoteSourceLabel,
   quoteStatusLabel,
 } from './helpers'
@@ -495,15 +494,17 @@ function QuoteSheet({ asset, onClose, onSave }) {
     setWasOpen(Boolean(asset))
     if (asset) {
       setOpenedFor(asset)
-      setValue(String(asset.current_price ?? '').replace('.', ','))
+      setValue(moneyInputValue(asset.current_price))
       setError('')
     }
   }
 
   const submit = async (event) => {
     event.preventDefault()
-    const price = parseNumberInput(value)
-    if (!Number.isFinite(price) || price < 0) {
+    // Em reais: "350.000" e 350 mil (parseMoneyInput). O preco que o app preenche
+    // vai com virgula: "10,123" continua 10,123.
+    const price = parseMoneyInput(value)
+    if (price === null || !Number.isFinite(price)) {
       setError('Informe uma cotação válida.')
       return
     }
