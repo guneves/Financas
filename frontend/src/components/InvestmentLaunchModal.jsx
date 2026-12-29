@@ -6,6 +6,7 @@ import { AlertMessage, Button, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency, formatQuantity, getLocalDateString } from '../lib/format'
 import { MASKED_TEXT, usePrivateFormatter } from '../lib/privacy'
 import { tickerLookupMessage } from '../lib/assetSearch'
+import { moneyInputValue, parseMoneyInput } from '../lib/monthlyPlan'
 import { toast } from '../lib/toast'
 import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
@@ -107,7 +108,7 @@ const initialForm = () => ({
 // Preco sugerido na venda: a cotacao da carteira. O app e so em reais.
 function saleUnitPrice(asset) {
   if (!asset) return ''
-  return asset.current_price ? String(asset.current_price) : ''
+  return asset.current_price ? moneyInputValue(asset.current_price) : ''
 }
 
 function parseAmount(value) {
@@ -165,7 +166,7 @@ export default function InvestmentLaunchModal({
         ticker_confirmed: false,
         transaction_date: launch.date || getLocalDateString(),
         quantity: launch.quantity || '1',
-        price: launch.price,
+        price: moneyInputValue(launch.price),
         other_costs: launch.otherCosts,
         treasury_units: launch.treasuryUnits,
         fixed_income: launch.fixedIncome || fixedIncomeFormFor(launch.assetType),
@@ -213,7 +214,10 @@ export default function InvestmentLaunchModal({
 
   const isFixedIncome = movementAssetClass(form.asset_class) === 'FIXED_INCOME'
   const quantity = mode === 'BUY' && isFixedIncome ? 1 : parseAmount(form.quantity)
-  const unitPrice = parseAmount(form.price)
+  // Renda fixa: o valor aplicado, em reais ("10.000" e dez mil, parseInvested no
+  // APK). Preco por cota segue parseAmount ("10.123" e 10,123). O que o app
+  // preenche vai com virgula, que as duas leituras entendem igual.
+  const unitPrice = mode === 'BUY' && isFixedIncome ? parseMoneyInput(form.price) || 0 : parseAmount(form.price)
   const otherCosts = parseAmount(form.other_costs)
   const totalValue = mode === 'SELL'
     ? Math.max((quantity * unitPrice) - otherCosts, 0)
@@ -563,10 +567,9 @@ export default function InvestmentLaunchModal({
 
           <Field label={isFixedIncome && mode === 'BUY' ? 'Valor aplicado em R$' : 'Preço em R$'}>
             <input
-              type="number"
-              min="0"
-              step="any"
+              type="text"
               inputMode="decimal"
+              autoComplete="off"
               value={form.price}
               onChange={(event) => updateForm('price', event.target.value)}
               placeholder="0,00"
