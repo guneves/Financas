@@ -12,7 +12,7 @@ import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
 import FixedIncomeFields from './FixedIncomeFields'
 import { parseTreasuryUnits } from '../lib/treasury'
-import { launchFormFromPrefill, normalizeAssetName, opKeyMetadata, requestedSaleAsset } from '../lib/investmentPrefill'
+import { buyQuote, launchFormFromPrefill, normalizeAssetName, opKeyMetadata, requestedSaleAsset } from '../lib/investmentPrefill'
 import CashLinkField, { cashLinkMetadata, emptyCashLink } from './CashLinkField'
 import { SaleExemptionNotice } from './ExemptionMeter'
 import {
@@ -388,7 +388,7 @@ export default function InvestmentLaunchModal({
         ticker_or_name: tickerName,
         quantity: finalQuantity,
         average_price: Number(averagePrice.toFixed(6)),
-        current_price: existingAsset ? existingAsset.current_price : unitPrice,
+        current_price: buyQuote(existingAsset, { fixedIncome: isFixedIncome, price: unitPrice }),
         metadata,
       },
     ])
