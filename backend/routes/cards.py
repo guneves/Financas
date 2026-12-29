@@ -816,6 +816,7 @@ def update_cc_purchase_share(current_user_id, item_id):
     payload = parse_json_body()
     try:
         with get_db() as conn:
+            begin_write(conn)
             rows = update_purchase_share(conn, current_user_id, item_id, payload)
     except ValidationError as exc:
         return validation_error(str(exc))
