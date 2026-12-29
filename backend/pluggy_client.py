@@ -21,6 +21,7 @@ real vai para `integrations.record_provider_result("pluggy", ...)`, que o
 healthcheck mostra.
 """
 
+import http.client
 import json
 import logging
 import threading
@@ -103,18 +104,23 @@ class PluggyClient:
                 with urlopen(request, timeout=self.timeout) as response:
                     raw = response.read()
                     status = getattr(response, "status", 200)
+                if not raw and method == "GET":
+                    # Um GET sem corpo e uma resposta cortada, nunca "nada": o pull
+                    # daria os lancamentos da conta por sumidos do banco.
+                    raise ValueError("resposta vazia")
                 logger.info("pluggy", extra={"provider": PROVIDER, "method": method, "path": path, "status": status})
                 return json.loads(raw) if raw else None
             except urllib.error.HTTPError as exc:
                 try:
                     payload = json.loads(exc.read() or b"null")
-                except (ValueError, OSError):
+                except (ValueError, OSError, http.client.HTTPException):
                     payload = None
                 logger.warning(
                     "pluggy recusou", extra={"provider": PROVIDER, "method": method, "path": path, "status": exc.code},
                 )
                 raise _error_from_body(exc.code, payload) from None
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                # A conexao cortada no meio (IncompleteRead, BadStatusLine) nao vem como OSError.
                 last_error = exc
                 logger.warning(
                     "pluggy sem resposta",
@@ -205,10 +211,10 @@ class PluggyClient:
         """Uma listagem por pagina (`page`, `totalPages`), ate MAX_TRANSACTION_PAGES."""
         results = []
         for number in range(1, MAX_TRANSACTION_PAGES + 1):
-            page = self.call("GET", path, query={**query, "page": number, "pageSize": 500}) or {}
+            page = self.call("GET", path, query={**query, "page": number, "pageSize": 500})
             if isinstance(page, list):
                 return results + page
-            results.extend(page.get("results") or [])
+            results.extend(_results(page))
             if number >= int(page.get("totalPages") or 1):
                 return results
         logger.warning("pluggy: paginas demais", extra={"provider": PROVIDER, "pages": MAX_TRANSACTION_PAGES})
@@ -224,8 +230,7 @@ class PluggyClient:
         return True
 
     def list_accounts(self, item_id):
-        result = self.call("GET", "/accounts", query={"itemId": item_id}) or {}
-        return list(result.get("results") or [])
+        return _results(self.call("GET", "/accounts", query={"itemId": item_id}))
 
     def list_transactions(self, account_id, date_from, date_to=None):
         """Todas as transacoes da conta de `date_from` (AAAA-MM-DD) em diante,
@@ -234,8 +239,8 @@ class PluggyClient:
         results = []
         seen = set()
         for _page in range(MAX_TRANSACTION_PAGES):
-            page = self.call("GET", "/v2/transactions", query=query) or {}
-            results.extend(page.get("results") or [])
+            page = self.call("GET", "/v2/transactions", query=query)
+            results.extend(_results(page))
             after = next_cursor(page.get("next"))
             if not after:
                 return results
@@ -246,6 +251,15 @@ class PluggyClient:
             seen.add(after)
             query = {"accountId": account_id, "dateFrom": date_from, "dateTo": date_to, "after": after}
         raise PluggyError(f"A conta tem mais de {MAX_TRANSACTION_PAGES} paginas de transacoes.")
+
+
+def _results(page):
+    """A lista de uma pagina. Sem `results`, a resposta veio pela metade: e erro,
+    nunca uma lista vazia (o pull daria por sumido o que nao veio)."""
+    results = page.get("results") if isinstance(page, dict) else None
+    if not isinstance(results, list):
+        raise PluggyError("A Pluggy respondeu uma listagem incompleta. Tente de novo em instantes.")
+    return results
 
 
 def next_cursor(next_value):

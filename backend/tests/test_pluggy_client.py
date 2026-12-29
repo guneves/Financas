@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import urllib.error
+from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 
 import pytest
 
@@ -22,10 +23,14 @@ SECRET = "segredo-que-nao-pode-vazar"
 
 class FakeResponse:
     def __init__(self, body, status=200):
-        self._raw = json.dumps(body).encode() if body is not None else b""
+        if not isinstance(body, (bytes, Exception)):
+            body = json.dumps(body).encode() if body is not None else b""
+        self._raw = body
         self.status = status
 
     def read(self):
+        if isinstance(self._raw, Exception):
+            raise self._raw
         return self._raw
 
     def __enter__(self):
@@ -52,7 +57,7 @@ class FakeHttp:
         queue = self.routes.get((request.get_method(), path))
         assert queue, f"sem resposta para {request.get_method()} {path}"
         answer = queue.pop(0) if len(queue) > 1 else queue[0]
-        if isinstance(answer, Exception):
+        if isinstance(answer, Exception) and not isinstance(answer, IncompleteRead):
             raise answer
         if isinstance(answer, tuple):
             status, body = answer
@@ -143,6 +148,71 @@ class TestRetries:
         assert error.value.status == 403
         assert "Limite de CPFs" in str(error.value)
         assert len([req for req in http.requests if "connect_token" in req[1]]) == 1
+
+
+    @pytest.mark.parametrize("error", [
+        IncompleteRead(b'{"results": [', 10), BadStatusLine("lixo"),
+        RemoteDisconnected("fechada"),
+    ])
+    def test_a_connection_cut_in_the_middle_is_retried_then_a_network_error(self, http, error):
+        # IncompleteRead e BadStatusLine nao sao OSError: escapavam sem a segunda tentativa.
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        http.on("GET", "/items/abc-123", error, {"id": "abc-123"})
+        http.on("GET", "/items/def-456", error)
+        client = make_client()
+        assert client.get_item("abc-123") == {"id": "abc-123"}
+        with pytest.raises(pluggy_client.PluggyError) as failure:
+            client.get_item("def-456")
+        assert failure.value.network
+        assert integrations.provider_snapshot("pluggy")["consecutive_failures"] == 1
+
+    def test_a_refusal_with_a_cut_body_is_still_a_refusal(self, http):
+        class CutBody(io.BytesIO):
+            def read(self, *_args):
+                raise IncompleteRead(b"{", 10)
+
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        http.on("GET", "/items/abc-123", urllib.error.HTTPError("https://api.test", 503, "erro", {}, CutBody()))
+        with pytest.raises(pluggy_client.PluggyError) as error:
+            make_client().get_item("abc-123")
+        assert error.value.status == 503
+
+
+class TestCutListing:
+    """Uma leitura cortada nunca e "o banco nao listou": o pull daria os
+    lancamentos por sumidos."""
+
+    PAGE = {"results": [{"id": "t1"}], "next": "?accountId=a-1&after=c2"}
+
+    @pytest.mark.parametrize("broken", [
+        IncompleteRead(b'{"results": []', 10), b'{"results": [{"id"', None, {}, {"next": None},
+    ])
+    @pytest.mark.parametrize("first_page", [True, False])
+    def test_a_cut_page_of_transactions_is_an_error(self, http, broken, first_page):
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        pages = [broken] if first_page else [self.PAGE, broken]
+        http.on("GET", "/v2/transactions", *pages)
+        with pytest.raises(pluggy_client.PluggyError):
+            make_client().list_transactions("a-1", "2026-10-01")
+
+    @pytest.mark.parametrize("broken", [None, {}])
+    def test_a_cut_list_of_accounts_is_an_error(self, http, broken):
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        http.on("GET", "/accounts", broken)
+        with pytest.raises(pluggy_client.PluggyError):
+            make_client().list_accounts("abc-123")
+
+    def test_a_cut_list_of_bills_is_an_error_and_an_empty_one_is_not(self, http):
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        http.on("GET", "/bills", {"results": [{"id": "b1"}], "totalPages": 2}, {}, [])
+        with pytest.raises(pluggy_client.PluggyError):
+            make_client().list_bills("a-1")
+        assert make_client().list_bills("a-1") == []
+
+    def test_an_account_with_nothing_is_an_empty_list(self, http):
+        http.on("POST", "/auth", {"apiKey": "chave-1"})
+        http.on("GET", "/v2/transactions", {"results": [], "next": None})
+        assert make_client().list_transactions("a-1", "2026-10-01") == []
 
 
 class TestTransactions:
