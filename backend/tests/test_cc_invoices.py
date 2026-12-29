@@ -9,6 +9,7 @@ Cartao padrao: fecha dia 3, vence dia 10 — uma compra em 10/10 cai na fatura
 11/2026, que fecha em 03/11 e vence em 10/11.
 """
 
+import importlib
 from datetime import date
 
 import pytest
@@ -356,6 +357,27 @@ def test_invoices_the_credit_covers_to_the_cent_close_with_the_next_payment(worl
     assert [item["kind"] for item in world.attention()] == ["INVOICE_PAYABLE"]
     assert world.pay(card, 12, 2026, bank)["transaction"]["amount"] == 40
     assert world.invoices()["cards"] == []
+
+
+def test_the_debit_month_total_counts_every_purchase(world, clock):
+    """A lista mostra as 200 mais novas; o total do mes soma todas."""
+    bank = world.account("Banco", initial=100000)
+    card = world.card("Flash", credit_enabled=False, debit_account_id=bank["id"])
+    db = importlib.import_module("db")
+    with db.get_db() as conn:
+        conn.executemany(
+            """
+            INSERT INTO transactions (id, user_id, account_id, card_id, amount, date, category, type)
+            VALUES (?, ?, ?, ?, 10.1, ?, 'Outros', 'EXPENSE')
+            """,
+            [(f"d-{card['id']}-{index}", world.user["id"], bank["id"], card["id"], f"2026-10-{index % 20 + 1:02d}")
+             for index in range(205)]
+            + [(f"d-{card['id']}-old", world.user["id"], bank["id"], card["id"], "2026-09-30")],
+        )
+
+    [debit] = world.invoices()["debit_cards"]
+    assert len(debit["purchases"]) == 200
+    assert debit["month_total"] == 2070.5
 
 
 def test_user_isolation(client, world, other_user, clock):
