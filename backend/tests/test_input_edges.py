@@ -11,7 +11,7 @@ Achados numa caca a bugs (2026-10-22) mandando payloads estranhos a cada rota:
 - `credit_enabled` com lista ou objeto, e o ano da fatura enorme, eram 500.
 
 E em 2026-12-29: metade de um emoji (um surrogate solto, "\\ud83d") em qualquer
-texto tambem era 500.
+texto, e `Infinity` na repeticao de um provento, tambem eram 500.
 """
 
 import uuid
@@ -254,6 +254,16 @@ class TestInvestments:
         response = client.post("/api/investment-proceeds", headers=auth, json={
             "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "9999-12-01",
             "payment_date": "9999-12-31", "gross_amount": 50, "repeat": {"every_months": 1, "count": 2},
+        })
+        assert response.status_code == 400
+
+    @pytest.mark.parametrize("field", ["every_months", "count"])
+    @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan"), 1e308])
+    def test_a_repeat_that_is_not_a_number_is_a_400(self, client, auth, field, value):
+        asset_id = operation(client, auth).get_json()[0]["asset_id"]
+        response = client.post("/api/investment-proceeds", headers=auth, json={
+            "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "2026-03-01",
+            "payment_date": "2026-03-10", "gross_amount": 50, "repeat": {"every_months": 1, "count": 2, field: value},
         })
         assert response.status_code == 400
 

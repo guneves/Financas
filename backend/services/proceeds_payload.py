@@ -218,7 +218,7 @@ def parse_repeat(payload):
     try:
         every_months = int(repeat.get("every_months"))
         count = int(repeat.get("count"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # Infinity e JSON para o Python e nao cabe num int
         raise ValidationError("Informe a frequencia e o numero de pagamentos.")
     if every_months not in REPEAT_EVERY_MONTHS:
         raise ValidationError("Frequencia invalida: a cada 1, 2, 3, 6 ou 12 meses.")
