@@ -126,7 +126,8 @@ export const ALREADY_DELIVERED_MESSAGE =
 // Um item corrigido na fila guarda o mesmo client_id. Se a primeira tentativa
 // tinha chegado ao servidor (a resposta e que se perdeu), o reenvio devolve o
 // lancamento antigo e ignora a correcao. Aqui se compara o que o servidor
-// devolveu com o que o item pede: valor e data, em centavos.
+// devolveu com o que o item pede: valor (em centavos), data, contas ou cartao,
+// categoria e descricao. Par nativo: OutboxRules.deliveredDiffers.
 export function deliveredDiffers(item, data) {
   if (!data || !isEditableKind(item.kind)) return false
   if (item.kind === 'CARD') {
@@ -137,12 +138,24 @@ export function deliveredDiffers(item, data) {
       || rows.length !== Number(item.payload.installments)
       || rows[0].purchase_date !== item.payload.purchase_date
       || rows[0].card_id !== item.payload.card_id
+      || textDiffers(rows[0], item.payload)
   }
-  if (toCents(data.amount) !== toCents(item.payload.amount) || data.date !== item.payload.date) return true
+  if (toCents(data.amount) !== toCents(item.payload.amount) || data.date !== item.payload.date
+    || textDiffers(data, item.payload)) return true
   if (item.kind === 'TRANSFER') {
     return data.account_id !== item.payload.account_id || data.transfer_account_id !== item.payload.transfer_account_id
   }
   return data.type !== item.kind || (Boolean(item.payload.account_id) && data.account_id !== item.payload.account_id)
+}
+
+// A categoria (pelo id) e a descricao que o item pede e o servidor nao gravou,
+// sem os espacos das pontas, que ele tira. Vazias no item, ou fora da resposta:
+// quem escolheu foi o servidor ("Conta A -> Conta B"), nao e diferenca.
+function textDiffers(row, payload) {
+  const text = (value) => String(value ?? '').trim()
+  return ['category_id', 'description'].some((key) => (
+    text(payload[key]) !== '' && row[key] !== undefined && text(row[key]) !== text(payload[key])
+  ))
 }
 
 // Ordem de envio: a ordem em que foram lancados.
