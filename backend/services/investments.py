@@ -875,6 +875,36 @@ def movement_sort_key(investment):
     )
 
 
+def validate_redemption_date(conn, current_user_id, investment_id, metadata, movement_date):
+    """O resgate de um titulo nunca e antes da compra dele, por nenhum dos dois lados.
+
+    A ordem das datas e a ordem das contas: um resgate anterior a compra nao
+    baixava o titulo em Bens e Direitos nem na evolucao, e o IR saia com zero
+    dias de aplicacao. Quem edita so chama quando a data muda, para um
+    registro antigo assim continuar editavel."""
+    metadata = metadata or {}
+    if metadata.get("is_redemption"):
+        purchase = conn.execute(
+            "SELECT transaction_date FROM investment_transactions WHERE id = ? AND user_id = ?",
+            (str(metadata.get("related_id") or ""), current_user_id),
+        ).fetchone()
+        if purchase and movement_date < purchase["transaction_date"][:10]:
+            bought = parse_iso_date(purchase["transaction_date"]).strftime("%d/%m/%Y")
+            raise ValidationError(f"O resgate nao pode ser antes da compra do titulo ({bought}).")
+        return
+    redemption = conn.execute(
+        """
+        SELECT MIN(transaction_date) AS first_date FROM investment_transactions
+        WHERE user_id = ? AND movement_type = 'REDEMPTION'
+          AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.related_id') END = ?
+        """,
+        (current_user_id, investment_id),
+    ).fetchone()
+    if redemption["first_date"] and movement_date > redemption["first_date"][:10]:
+        redeemed = parse_iso_date(redemption["first_date"]).strftime("%d/%m/%Y")
+        raise ValidationError(f"A compra nao pode ser depois do resgate dela ({redeemed}).")
+
+
 def fetch_asset_transactions_for_backing(conn, current_user_id, asset_id):
     rows = conn.execute(
         """
