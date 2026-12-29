@@ -1,6 +1,9 @@
 package br.financas.app.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -10,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RepositoriesTest {
 
     /** Cache em memoria, com relogio controlado. */
@@ -143,6 +147,61 @@ class RepositoriesTest {
         val offline = CachedReader(FakeFetcher { throw ApiException.Network(null) }, cache, { user }, io = UnconfinedTestDispatcher(testScheduler))
         val failed = AccountsRepository(offline).accounts().toList().single() as Load.Failed
         assertNull(failed.cached)
+    }
+
+    /** Duas leituras do mesmo endereco no ar: a de antes de gravar e a de depois. */
+    private class TwoAnswers : Fetcher {
+        val answers = mutableListOf<CompletableDeferred<String>>()
+        override suspend fun get(path: String): String = CompletableDeferred<String>().also { answers += it }.await()
+    }
+
+    /** Excluir uma despesa com o Inicio ainda carregando: a resposta de antes chega por ultimo. */
+    @Test
+    fun aLateAnswerNeverReplacesTheNewerOneOnScreenNorInTheCopy() = runTest(UnconfinedTestDispatcher()) {
+        val cache = MemoryCache()
+        val server = TwoAnswers()
+        val accounts = AccountsRepository(reader(server, cache))
+        val seen = mutableListOf<Load<List<AccountDto>>>()
+        val jobs = listOf(launch { accounts.accounts().collect { seen += it } }, launch { accounts.accounts().collect { seen += it } })
+
+        server.answers[1].complete(newerJson)
+        server.answers[0].complete(accountsJson)
+        jobs.forEach { it.join() }
+
+        assertEquals(BigDecimal("20"), (seen.last() as Load.Fresh).value.single().balance)
+        assertEquals(newerJson, cache.entries["u1 /api/accounts"]?.body)
+    }
+
+    /** A de antes caiu depois que a nova chegou: nada de "sem conexão" com o servidor respondendo. */
+    @Test
+    fun aLateFailureNeverHidesTheNewerAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val server = TwoAnswers()
+        val accounts = AccountsRepository(reader(server, MemoryCache()))
+        val seen = mutableListOf<Load<List<AccountDto>>>()
+        val jobs = listOf(launch { accounts.accounts().collect { seen += it } }, launch { accounts.accounts().collect { seen += it } })
+
+        server.answers[1].complete(newerJson)
+        server.answers[0].completeExceptionally(ApiException.Network(null))
+        jobs.forEach { it.join() }
+
+        assertEquals(BigDecimal("20"), (seen.last() as Load.Fresh).value.single().balance)
+    }
+
+    /** A nova caiu e a de antes respondeu: vale o que chegou. */
+    @Test
+    fun anOlderAnswerCountsWhenTheNewerReadingFailed() = runTest(UnconfinedTestDispatcher()) {
+        val cache = MemoryCache()
+        val server = TwoAnswers()
+        val accounts = AccountsRepository(reader(server, cache))
+        val seen = mutableListOf<Load<List<AccountDto>>>()
+        val jobs = listOf(launch { accounts.accounts().collect { seen += it } }, launch { accounts.accounts().collect { seen += it } })
+
+        server.answers[1].completeExceptionally(ApiException.Network(null))
+        server.answers[0].complete(accountsJson)
+        jobs.forEach { it.join() }
+
+        assertEquals(BigDecimal("10.5"), (seen.last() as Load.Fresh).value.single().balance)
+        assertEquals(accountsJson, cache.entries["u1 /api/accounts"]?.body)
     }
 
     @Test
