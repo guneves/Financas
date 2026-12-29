@@ -1068,6 +1068,7 @@
     <string name="inv_redeem_date_label">Data do resgate</string>
     <string name="inv_redeem_save">Registrar resgate</string>
     <string name="inv_redeem_range">Informe um valor entre R$ 0,01 e %1$s.</string>
+    <string name="inv_redeem_amount_missing">Informe um valor de resgate.</string>
     <string name="inv_redeem_date">Informe a data do resgate.</string>
     <string name="inv_redeem_failed">Não foi possível registrar o resgate.</string>
     <string name="inv_redeem_saved">Resgate de %1$s registrado nas operações.</string>

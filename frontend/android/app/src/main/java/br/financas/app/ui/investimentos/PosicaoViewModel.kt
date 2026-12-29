@@ -51,6 +51,14 @@ data class RedeemSheet(
 ) {
     /** O valor digitado, em reais ("1.500" e 1500); null se vazio ou ilegivel. */
     val typedAmount: BigDecimal? get() = (parseMoneyInput(amount) as? MoneyInput.Amount)?.value
+
+    /**
+     * O maximo do resgate no Tesouro, que sai das compras (lots). Na outra renda fixa, null: o valor
+     * daqui e uma estimativa, o banco paga uns centavos a mais e quem recusa e o servidor.
+     */
+    val limit: BigDecimal? get() = if (asset.lots.isEmpty()) null else asset.currentValue ?: BigDecimal.ZERO
+
+    val amountOk: Boolean get() = typedAmount?.let { typed -> typed.signum() > 0 && limit.let { it == null || typed <= it } } ?: false
 }
 
 /**
@@ -325,9 +333,10 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
         val sheet = redeem ?: return
         if (redeemSaving) return
         val amount = sheet.typedAmount
-        val limit = sheet.asset.currentValue ?: BigDecimal.ZERO
-        if (amount == null || amount.signum() <= 0 || amount > limit) {
-            redeemError = app.getString(R.string.inv_redeem_range, br.financas.app.ui.lancamentos.moneyOrMasked(limit, hidden))
+        if (amount == null || !sheet.amountOk) {
+            val limit = sheet.limit
+            redeemError = if (limit == null) app.getString(R.string.inv_redeem_amount_missing)
+            else app.getString(R.string.inv_redeem_range, br.financas.app.ui.lancamentos.moneyOrMasked(limit, hidden))
             return
         }
         if (sheet.date.isEmpty()) {
