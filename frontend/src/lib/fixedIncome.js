@@ -107,7 +107,7 @@ export const emptyFixedIncomeForm = () => ({
 function formatRateInput(fraction) {
   const value = Number(fraction)
   if (!Number.isFinite(value)) return ''
-  return String(Number((value * 100).toFixed(4)))
+  return String(Number((value * 100).toFixed(8)))
 }
 
 // metadata salvo -> campos do formulario (edicao).
