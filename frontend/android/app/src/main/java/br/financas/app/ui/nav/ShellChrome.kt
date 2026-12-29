@@ -31,7 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,7 +109,10 @@ private fun NavTab(icon: ImageVector, name: String, active: Boolean, onClick: ()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = modifier.heightIn(min = 56.dp).clickable(onClick = onClick).semantics { contentDescription = name },
+        modifier = modifier.heightIn(min = 56.dp).clickable(role = Role.Tab, onClick = onClick).semantics {
+            contentDescription = name
+            selected = active
+        },
     ) {
         Box(
             contentAlignment = Alignment.Center,
