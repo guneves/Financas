@@ -11,7 +11,7 @@ import sqlite3
 from flask import Blueprint, jsonify, request
 
 from auth import token_required
-from db import get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
 from money import parse_money
 from services.accounts import (
     CLIENT_ID_OTHER_KIND_MESSAGE,
@@ -270,6 +270,8 @@ def create_transfer(current_user_id):
     """
     payload = parse_json_body()
     with get_db() as conn:
+        # Antes de procurar o client_id: entre as tabelas so a busca o recusa.
+        begin_write(conn)
         try:
             client_id = optional_client_id(payload)
             # Segunda entrega do mesmo envio (024): devolve a transferencia que

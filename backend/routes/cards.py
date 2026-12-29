@@ -13,7 +13,7 @@ import sqlite3
 from flask import Blueprint, jsonify, request
 
 from auth import token_required
-from db import get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
 from money import parse_money, rounded_money
 from services import entries, manual_entries, trash
 from services.accounts import (
@@ -453,6 +453,23 @@ def cc_expenses(current_user_id):
     return jsonify([row_to_dict(row) for row in rows]), 201
 
 
+class ClientIdTaken(ValidationError):
+    """O client_id ja e de um lancamento de outro tipo (respondido com 409)."""
+
+
+def delivered_rows(conn, current_user_id, client_id, kind):
+    """As linhas que uma entrega anterior deste envio ja criou no cartao, ou [].
+
+    O indice unico do client_id e por tabela: entre o cartao e o extrato quem
+    recusa e esta busca. Por isso quem vai gravar a repete com a escrita aberta
+    (begin_write), senao duas entregas ao mesmo tempo gravam uma em cada tabela.
+    """
+    existing = fetch_purchase_by_client_id(conn, current_user_id, client_id)
+    if fetch_transaction_by_client_id(conn, current_user_id, client_id) or (existing and existing[0]["kind"] != kind):
+        raise ClientIdTaken(CLIENT_ID_OTHER_KIND_MESSAGE)
+    return existing
+
+
 @bp.route("/api/cc-expenses/purchases", methods=["POST"])
 @token_required
 def create_cc_purchase(current_user_id):
@@ -471,10 +488,7 @@ def create_cc_purchase(current_user_id):
         # Segunda entrega do mesmo envio: devolve as parcelas que a primeira
         # criou, antes de validar — o cartao pode ter sido alterado nesse meio.
         with get_db() as conn:
-            existing = fetch_purchase_by_client_id(conn, current_user_id, client_id)
-            in_account = fetch_transaction_by_client_id(conn, current_user_id, client_id)
-        if in_account or (existing and existing[0]["kind"] != "PURCHASE"):
-            return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
+            existing = delivered_rows(conn, current_user_id, client_id, "PURCHASE")
         if existing:
             return jsonify([row_to_dict(row) for row in existing]), 200
 
@@ -488,6 +502,10 @@ def create_cc_purchase(current_user_id):
         }
 
         with get_db() as conn:
+            begin_write(conn)
+            existing = delivered_rows(conn, current_user_id, client_id, "PURCHASE")
+            if existing:  # outra entrega deste envio gravou nesse meio
+                return jsonify([row_to_dict(row) for row in existing]), 200
             # A categoria pelo id (035): pelo nome, "Lazer › Outros" virava o
             # "Outros" da raiz e contava no orcamento dele.
             purchase["category"], purchase["category_id"] = resolve_category(conn, current_user_id, payload)
@@ -522,6 +540,8 @@ def create_cc_purchase(current_user_id):
             ).fetchall()
             # A mesma compra esperava em Aprovar (notificacao): vira esta.
             absorbed = absorb_created(conn, current_user_id, "cc_expenses", created[0], installments=created)
+    except ClientIdTaken as exc:
+        return validation_error(str(exc), 409)
     except ValidationError as exc:
         return validation_error(str(exc))
     except sqlite3.IntegrityError:
@@ -653,10 +673,7 @@ def create_cc_refund(current_user_id):
     try:
         client_id = optional_client_id(payload)
         with get_db() as conn:
-            existing = fetch_purchase_by_client_id(conn, current_user_id, client_id)
-            in_account = fetch_transaction_by_client_id(conn, current_user_id, client_id)
-        if in_account or (existing and existing[0]["kind"] != "REFUND"):
-            return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
+            existing = delivered_rows(conn, current_user_id, client_id, "REFUND")
         if existing:
             return jsonify(row_to_dict(existing[0])), 200
 
@@ -667,6 +684,10 @@ def create_cc_refund(current_user_id):
         refund_of = str(payload.get("refund_of") or "").strip() or None
 
         with get_db() as conn:
+            begin_write(conn)
+            existing = delivered_rows(conn, current_user_id, client_id, "REFUND")
+            if existing:  # outra entrega deste envio gravou nesse meio
+                return jsonify(row_to_dict(existing[0])), 200
             card = require_active_card(conn, current_user_id, card_id)
             manual_entries.require_manual_card(conn, current_user_id, card_id)
             original = None
@@ -700,6 +721,8 @@ def create_cc_refund(current_user_id):
                 "SELECT * FROM cc_expenses WHERE id = ? AND user_id = ?",
                 (item_id, current_user_id),
             ).fetchone()
+    except ClientIdTaken as exc:
+        return validation_error(str(exc), 409)
     except ValidationError as exc:
         return validation_error(str(exc))
     except sqlite3.IntegrityError:

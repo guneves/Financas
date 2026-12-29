@@ -114,6 +114,8 @@ def transactions(current_user_id):
 
     payload = parse_json_body()
     with get_db() as conn:
+        # Antes de procurar o client_id: entre as tabelas so a busca o recusa.
+        begin_write(conn)
         try:
             client_id = optional_client_id(payload)
             # Segunda entrega do mesmo envio: devolve o que a primeira criou,
