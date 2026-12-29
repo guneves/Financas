@@ -92,14 +92,15 @@ def token_required(f):
 
         token = header.split(" ", 1)[1]
         try:
-            payload = decode_token(token)
-            user_id = payload.get("sub")
-            if not user_id or not fetch_user_by_id(user_id):
-                return jsonify({"message": "Usuario nao encontrado."}), 401
+            user_id = decode_token(token).get("sub")
         except TimeoutError as exc:
             return jsonify({"message": str(exc)}), 401
         except Exception:
             return jsonify({"message": "Token invalido."}), 401
+        # Fora do try: um erro do banco e 500, nao sessao invalida (o 401 faz o
+        # navegador e o celular apagarem a sessao).
+        if not user_id or not fetch_user_by_id(user_id):
+            return jsonify({"message": "Usuario nao encontrado."}), 401
 
         return f(user_id, *args, **kwargs)
     return decorated
