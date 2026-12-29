@@ -120,6 +120,7 @@ def accounts(current_user_id):
 @token_required
 def account_detail(current_user_id, account_id):
     with get_db() as conn:
+        begin_write(conn)  # a ultima conta ativa e a padrao sao conferidas sem ninguem no meio
         account = fetch_account(conn, current_user_id, account_id)
         if not account:
             return jsonify({"error": "Conta nao encontrada."}), 404
