@@ -18,13 +18,14 @@ import uuid
 
 from db import get_db
 from services.attachments import remove_attachment_files
-from services.sharing import relink_incomes
+from services.sharing import link_income, linked_others_cents, relink_incomes
 
 # Quanto tempo o "Desfazer" vale (o aviso some antes; a folga cobre a rede lenta).
 UNDO_SECONDS = 600
 
 # Pai antes do filho: o comprovante referencia a linha (ON DELETE CASCADE).
 RESTORE_ORDER = ("transactions", "transaction_attachments", "cc_expenses", "cc_expense_attachments")
+LINKED_INCOMES = "linked_incomes"
 ATTACHMENT_TABLES = ("transaction_attachments", "cc_expense_attachments")
 
 # O relogio do Desfazer; os testes trocam.
@@ -48,6 +49,13 @@ def stash(conn, current_user_id, kind, tables):
             raise ValueError(f"Tabela fora do Desfazer: {table}")
         if rows:
             payload[table] = [dict(row) for row in rows]
+    # As receitas divididas por A receber (053), e nao a mao: a volta refaz a conta.
+    linked = [
+        row["id"] for row in payload.get("transactions", [])
+        if row["type"] == "INCOME" and linked_others_cents(conn, current_user_id, row["id"])
+    ]
+    if linked:
+        payload[LINKED_INCOMES] = linked
     undo_id = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO deleted_items (id, user_id, kind, payload, deleted_at) VALUES (?, ?, ?, ?, ?)",
@@ -94,6 +102,12 @@ def restore(conn, current_user_id, undo_id):
         restored[table] = [item["id"] for item in rows]
         if table not in ATTACHMENT_TABLES:
             relink_incomes(conn, current_user_id, rows)
+    # Os itens que a receita pagou podem ter mudado enquanto ela estava fora
+    # (desmarcados, apagados, de volta): a parte dos outros e a de agora.
+    linked = set(payload.get(LINKED_INCOMES) or [])
+    for item in payload.get("transactions") or []:
+        if item["type"] == "INCOME" and (item["id"] in linked or linked_others_cents(conn, current_user_id, item["id"])):
+            link_income(conn, current_user_id, item["id"])
     conn.execute("DELETE FROM deleted_items WHERE id = ? AND user_id = ?", (undo_id, current_user_id))
     return {"kind": row["kind"], "restored": restored}
 

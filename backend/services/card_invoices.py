@@ -8,9 +8,10 @@ os avisos de fatura (`/api/attention`). Todas leem `open_invoices()`, entao
 - So linhas `OPEN`; o total de cada fatura e a soma com sinal em `Decimal`
   (um estorno, 033, abate: `signed_amount()`).
 - `past_due`: venceu ontem ou antes (no dia do vencimento ainda se paga em dia).
-- `payable`: fechada e com total >= 0 (em credito nao se paga).
+- `payment_total`: o que falta pagar, com o credito das anteriores abatido.
+- `payable`: fechada e com payment_total >= 0 (em credito nao se paga).
 - `next`: por cartao, a que vence primeiro de hoje em diante.
-- `nearest`: a vencida mais antiga com total > 0, senao a primeira `next`
+- `nearest`: a vencida mais antiga que ainda cobra algo, senao a primeira `next`
   pelo vencimento — a que a tela Cartoes abre e paga do topo.
 - `future`: depois da primeira fatura ainda aberta do cartao (a tela a dobra).
 
@@ -157,13 +158,13 @@ def open_invoices(conn, current_user_id, today=None):
 
     for card in cards.values():
         card["invoices"].sort(key=lambda item: (item["invoice_year"], item["invoice_month"]))
-        # O que o pagamento debita (`invoice_open_lines()`): a fatura mais o
-        # credito das anteriores que ficaram negativas. O Pagar mostra isto.
+        # O que o pagamento debita (`invoice_open_lines()`): a fatura mais o que
+        # sobrou do credito das anteriores, usado uma vez, da mais antiga para a
+        # mais nova.
         credit = Decimal("0")
         for item in card["invoices"]:
             item["payment_total"] = item["total"] + credit
-            if item["total"] < 0:
-                credit += item["total"]
+            credit = min(item["payment_total"], Decimal("0"))
 
     for invoice in invoices.values():
         invoice["payable"] = invoice["closed"] and invoice["total"] >= 0 and invoice["payment_total"] >= 0
@@ -185,9 +186,10 @@ def open_invoices(conn, current_user_id, today=None):
 
 
 def overdue_invoices(invoices):
-    """As vencidas que ainda cobram algo (total > 0), pelo vencimento."""
+    """As vencidas que ainda cobram algo (payment_total > 0: a coberta pelo credito
+    de uma anterior nao cobra), pelo vencimento."""
     return sorted(
-        (item for item in invoices if item["past_due"] and item["total"] > 0),
+        (item for item in invoices if item["past_due"] and item["payment_total"] > 0),
         key=lambda item: item["due_date"],
     )
 
@@ -268,7 +270,8 @@ def build_cc_invoices(conn, current_user_id, today=None):
                     "closing_date": item["closing_date"],
                     "due_date": item["due_date"],
                     "closed": item["closed"],
-                    "past_due": item["past_due"],
+                    # O selo "Em atraso": nunca numa coberta pelo credito de outra.
+                    "past_due": item["past_due"] and (item["total"] < 0 or item["payment_total"] > 0),
                     "payable": item["payable"],
                     "next": item["next"],
                     "nearest": item["nearest"],

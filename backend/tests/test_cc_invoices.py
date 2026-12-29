@@ -9,6 +9,7 @@ Cartao padrao: fecha dia 3, vence dia 10 — uma compra em 10/10 cai na fatura
 11/2026, que fecha em 03/11 e vence em 10/11.
 """
 
+import importlib
 from datetime import date
 
 import pytest
@@ -277,6 +278,106 @@ def test_a_next_invoice_still_in_credit_after_the_earlier_one_is_not_payable(wor
         "card_id": card["id"], "invoice_month": 11, "invoice_year": 2026,
     })
     assert "credito" in response.get_json()["error"]
+
+
+def credit_chain(world, account_id=None):
+    """Faturas 10 em -50, 11 em +30 e 12 em +40: o cartao deve 20, na 12."""
+    card = world.card(**({"autopay_account_id": account_id} if account_id else {}))
+    world.refund(card, 50, "2026-09-12")
+    world.purchase(card, 30, "2026-10-10")
+    world.purchase(card, 40, "2026-11-10")
+    return card
+
+
+def test_a_credit_is_used_once_from_the_oldest_invoice_on(world, clock):
+    """Como no banco: -50 abate a de 30 (sobram -20) e depois a de 40 (paga 20).
+    O credito inteiro ia para cada fatura e nenhuma das duas podia ser paga."""
+    bank = world.account("Banco", initial=1000)
+    card = credit_chain(world)
+    clock.set("2026-12-05")
+
+    data = world.invoices()
+    assert [(item["payment_total"], item["payable"]) for item in data["cards"][0]["invoices"]] == [
+        (-50, False), (-20, False), (20, True),
+    ]
+    assert data["open_total"] == 20
+    # A de 30 venceu em 10/11, coberta pelo credito: nao esta em atraso nem cobra nada.
+    assert invoice(data, card, 2026, 11)["past_due"] is False
+    assert data["nearest"] == {"card_id": card["id"], "invoice_month": 12, "invoice_year": 2026}
+    assert [(item["kind"], item["total"]) for item in world.attention()] == [("INVOICE_PAYABLE", 20)]
+
+    payment = world.pay(card, 12, 2026, bank)["transaction"]
+    assert payment["amount"] == 20
+    assert world.invoices()["cards"] == []
+
+    # Desfazer reabre as tres, com as mesmas contas.
+    world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+    assert [item["payment_total"] for item in world.invoices()["cards"][0]["invoices"]] == [-50, -20, 20]
+
+
+def test_the_autopay_debits_what_is_left_after_the_credit(world, clock):
+    bank = world.account("Banco", initial=1000)
+    clock.set("2026-09-01")
+    credit_chain(world, bank["id"])
+    clock.set("2026-12-10")
+
+    assert world.invoices()["cards"] == []
+    payments = [row for row in world.get("/api/transactions") if row["source_type"] == "CC_AUTOPAY"]
+    assert [(row["amount"], row["date"]) for row in payments] == [(20, "2026-12-10")]
+
+
+def test_the_credit_belongs_to_the_older_invoice_even_when_the_newer_is_paid_first(world, clock):
+    bank = world.account("Banco", initial=1000)
+    card = world.card()
+    world.refund(card, 50, "2026-09-12")
+    world.purchase(card, 80, "2026-10-10")
+    world.purchase(card, 40, "2026-11-10")
+    clock.set("2026-12-05")
+
+    totals = [item["payment_total"] for item in world.invoices()["cards"][0]["invoices"]]
+    assert totals == [-50, 30, 40]
+    # A vencida diz o que falta pagar dela, ja com o credito.
+    [overdue] = [item for item in world.attention() if item["kind"] == "INVOICE_OVERDUE"]
+    assert (overdue["total"], overdue["invoices"][0]["total"]) == (30, 30)
+
+    assert world.pay(card, 12, 2026, bank)["transaction"]["amount"] == 40
+    assert world.pay(card, 11, 2026, bank)["transaction"]["amount"] == 30
+    assert world.invoices()["cards"] == []
+
+
+def test_invoices_the_credit_covers_to_the_cent_close_with_the_next_payment(world, clock):
+    bank = world.account("Banco", initial=1000)
+    card = world.card()
+    world.refund(card, 30, "2026-09-12")
+    world.purchase(card, 30, "2026-10-10")
+    world.purchase(card, 40, "2026-11-10")
+    clock.set("2026-12-05")
+
+    assert [item["payment_total"] for item in world.invoices()["cards"][0]["invoices"]] == [-30, 0, 40]
+    assert [item["kind"] for item in world.attention()] == ["INVOICE_PAYABLE"]
+    assert world.pay(card, 12, 2026, bank)["transaction"]["amount"] == 40
+    assert world.invoices()["cards"] == []
+
+
+def test_the_debit_month_total_counts_every_purchase(world, clock):
+    """A lista mostra as 200 mais novas; o total do mes soma todas."""
+    bank = world.account("Banco", initial=100000)
+    card = world.card("Flash", credit_enabled=False, debit_account_id=bank["id"])
+    db = importlib.import_module("db")
+    with db.get_db() as conn:
+        conn.executemany(
+            """
+            INSERT INTO transactions (id, user_id, account_id, card_id, amount, date, category, type)
+            VALUES (?, ?, ?, ?, 10.1, ?, 'Outros', 'EXPENSE')
+            """,
+            [(f"d-{card['id']}-{index}", world.user["id"], bank["id"], card["id"], f"2026-10-{index % 20 + 1:02d}")
+             for index in range(205)]
+            + [(f"d-{card['id']}-old", world.user["id"], bank["id"], card["id"], "2026-09-30")],
+        )
+
+    [debit] = world.invoices()["debit_cards"]
+    assert len(debit["purchases"]) == 200
+    assert debit["month_total"] == 2070.5
 
 
 def test_user_isolation(client, world, other_user, clock):
