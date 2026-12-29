@@ -267,6 +267,19 @@ class TestInvestments:
         })
         assert response.status_code == 400
 
+    @pytest.mark.parametrize("fields", [
+        {"gross_amount": 1e308}, {"amount_per_unit": 1e308}, {"eligible_quantity": 1e308, "amount_per_unit": 100},
+        {"gross_amount": 50, "tax_amount": 1e308},
+    ])
+    def test_a_proceed_too_big_is_refused(self, client, auth, fields):
+        # Dois assim somavam Infinity, que nao e JSON: a Posicao e a Rentabilidade nao abriam mais.
+        asset_id = operation(client, auth).get_json()[0]["asset_id"]
+        response = client.post("/api/investment-proceeds", headers=auth, json={
+            "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "2026-03-01",
+            "payment_date": "2026-03-10", **fields,
+        })
+        assert response.status_code == 400
+
 
 def test_a_purchase_smaller_than_its_installments_is_refused(client, auth):
     card_id = create_card(client, auth)

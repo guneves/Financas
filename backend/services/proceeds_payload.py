@@ -9,7 +9,7 @@ from datetime import datetime
 from dates import clamped_date, parse_iso_date
 from db import encode_metadata, new_id, parse_metadata_value
 from money import rounded_money
-from services.investments import ensure_asset_owner, investment_metadata_dict
+from services.investments import MAX_MOVEMENT_NUMBER, ensure_asset_owner, investment_metadata_dict
 from services.proceeds import (
     ALLOWED_PROCEEDS_TYPES,
     FIXED_INCOME_EVENT_TYPES,
@@ -105,18 +105,21 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
         "amount_per_unit",
         "Valor por cota",
         minimum=0,
+        maximum=MAX_MOVEMENT_NUMBER,
     )
     eligible_quantity = parse_optional_number(
         merged,
         "eligible_quantity",
         "Quantidade elegivel",
         minimum=0,
+        maximum=MAX_MOVEMENT_NUMBER,
     )
     gross_amount = parse_optional_number(
         merged,
         "gross_amount",
         "Valor bruto",
         minimum=0,
+        maximum=MAX_MOVEMENT_NUMBER,
     )
 
     position = investment_position_at_date(conn, current_user_id, asset_id, record_date)
@@ -144,6 +147,7 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
         "tax_amount",
         "Imposto",
         minimum=0,
+        maximum=MAX_MOVEMENT_NUMBER,
     )
     # O IR do cupom muda com a data de pagamento (tabela regressiva).
     tax_inputs = ("proceeds_type", "amount_per_unit", "eligible_quantity", "gross_amount")
