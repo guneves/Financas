@@ -238,8 +238,11 @@ def signed_amount_sql(prefix=""):
 def invoice_open_lines(conn, current_user_id, card_id, invoice_month, invoice_year):
     """Itens em aberto que o pagamento da fatura baixa, e o total liquido.
 
-    Os da propria fatura e, de faturas anteriores que ficaram com credito
-    (estorno maior que as compras), os itens delas: o credito abate esta.
+    Os da propria fatura e, das anteriores, os que o credito de um estorno
+    ainda alcanca. O credito e usado uma vez, da mais antiga para a mais nova,
+    como no banco: -50, +30 e +40 devem 20 na terceira, que baixa as tres. Uma
+    fatura que ainda cobra algo consumiu o credito dela: fica com ele e com os
+    itens, e a seguinte comeca do zero.
     """
     target = (int(invoice_year), int(invoice_month))
     rows = conn.execute(
@@ -255,11 +258,13 @@ def invoice_open_lines(conn, current_user_id, card_id, invoice_month, invoice_ye
         by_invoice.setdefault((row["invoice_year"], row["invoice_month"]), []).append(row)
     if target not in by_invoice:
         return [], Decimal("0")
-    lines = []
-    for key, group in by_invoice.items():
-        if key == target or sum(signed_amount(line) for line in group) < 0:
-            lines.extend(group)
-    return lines, sum(signed_amount(line) for line in lines)
+    lines, total = [], Decimal("0")
+    for key in sorted(by_invoice):
+        if total > 0:
+            lines, total = [], Decimal("0")
+        lines.extend(by_invoice[key])
+        total += sum(signed_amount(line) for line in by_invoice[key])
+    return lines, total
 
 
 def settle_invoice(conn, current_user_id, card, invoice_month, invoice_year, *,

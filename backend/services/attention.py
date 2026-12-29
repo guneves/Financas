@@ -32,7 +32,8 @@ AUTOPAY_WINDOW_DAYS = 5
 
 def overdue_item(invoices):
     overdue = overdue_invoices(invoices)
-    total = sum((item["total"] for item in overdue), Decimal("0"))
+    # O que falta pagar (payment_total), como na fechada abaixo.
+    total = sum((item["payment_total"] for item in overdue), Decimal("0"))
     count = sum(len(item["rows"]) for item in overdue)
     if count <= 0 or total <= 0:
         return None
@@ -51,7 +52,7 @@ def overdue_item(invoices):
                 "invoice_month": item["invoice_month"],
                 "invoice_year": item["invoice_year"],
                 "due_date": item["due_date"],
-                "total": rounded_money(item["total"]),
+                "total": rounded_money(item["payment_total"]),
                 "count": len(item["rows"]),
             }
             for item in overdue
