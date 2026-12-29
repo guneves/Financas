@@ -21,6 +21,7 @@ import {
   reasonText,
   recurringText,
   recurringToggle,
+  refreshedEditing,
   sourceLabel,
   splitOccurredAt,
   splittableSources,
@@ -249,4 +250,15 @@ test('an Open Finance source names the bank, not the MeuPluggy connector', () =>
     sourceLabel({ source: 'open_finance', connector_name: 'MeuPluggy', bank_name: 'BTG Pactual', account_name: 'BTG Banking', description: 'PIX' }),
     'Open Finance BTG Pactual · BTG Banking · PIX',
   )
+})
+
+test('depois de um 409 o sheet segue com a versao nova, ou fecha se ja foi decidido', () => {
+  const old = { id: 'a', version: 1 }
+  const fresh = { id: 'a', version: 2 }
+  assert.equal(refreshedEditing(old, 'a', [fresh]), fresh)
+  assert.equal(refreshedEditing(old, 'a', []), null)
+  assert.equal(refreshedEditing(old, 'a', undefined), null)
+  const other = { id: 'b' }
+  assert.equal(refreshedEditing(other, 'a', [fresh]), other)
+  assert.equal(refreshedEditing(null, 'a', [fresh]), null)
 })

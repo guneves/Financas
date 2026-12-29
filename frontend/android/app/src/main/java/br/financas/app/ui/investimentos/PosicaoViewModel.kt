@@ -282,8 +282,8 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
     fun saveQuote() {
         val asset = quoteFor ?: return
         if (quoteSaving) return
-        val price = Operations.parseNumberInput(quoteText)
-        if (price == null || price.signum() < 0) {
+        val price = Operations.parseQuote(quoteText)
+        if (price == null) {
             quoteError = app.getString(R.string.inv_quote_invalid)
             return
         }

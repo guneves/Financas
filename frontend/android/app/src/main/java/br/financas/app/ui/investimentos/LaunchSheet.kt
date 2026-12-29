@@ -271,7 +271,7 @@ class LaunchSheetState(
             val quantity = asset.quantity ?: BigDecimal.ZERO
             val meta = listOfNotNull(
                 asset.categoryLabel?.takeIf { it.isNotEmpty() },
-                "${formatQuantity(quantity)} ${if (quantity.compareTo(BigDecimal.ONE) == 0) "cota" else "cotas"}",
+                "${PrivacyText.quantity(formatQuantity(quantity), hidden)} ${if (!hidden && quantity.compareTo(BigDecimal.ONE) == 0) "cota" else "cotas"}",
                 asset.name?.takeIf { it.isNotEmpty() && it != asset.ticker },
             ).joinToString(" · ")
             PickerOption(asset.id, asset.ticker ?: asset.name.orEmpty(), meta, moneyOrMasked(asset.currentValue, hidden))

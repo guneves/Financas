@@ -34,3 +34,10 @@ export function filterAssetOptions(options, query, limit = 50) {
   ranked.sort((a, b) => a.rank - b.rank || a.index - b.index)
   return ranked.slice(0, limit).map((item) => item.option)
 }
+
+// O ticker digitado sem passar pela lista, conferido no catalogo ao salvar: so o
+// 404 quer dizer que ele nao existe; sem rede ou com o servidor fora, nao se sabe.
+export function tickerLookupMessage(ticker, error) {
+  if (error?.status === 404) return `${ticker} não está na lista da B3. Selecione um ativo pela busca.`
+  return `Não foi possível conferir ${ticker} na lista da B3. ${error?.message || 'Tente de novo.'}`
+}

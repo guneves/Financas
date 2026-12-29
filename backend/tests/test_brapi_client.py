@@ -4,6 +4,7 @@ O que se testa aqui e o gasto de credito — quantas vezes o cliente vai a rede
 e com qual URL. Nenhum teste faz requisicao real: `urlopen` e substituido.
 """
 
+import http.client
 import io
 import json
 import threading
@@ -287,6 +288,27 @@ def test_network_failure_raises_unavailable(monkeypatch):
 
     with pytest.raises(brapi_client.BrapiUnavailableError):
         brapi_client.get_stock_quotes(["PETR4"])
+
+
+@pytest.mark.parametrize("error", [
+    http.client.RemoteDisconnected("fechada"), http.client.IncompleteRead(b"{", 10), ConnectionResetError("reset"),
+])
+def test_a_dropped_connection_is_unavailable_and_the_next_request_asks_again(monkeypatch, error):
+    # Fora do BrapiError, ela era um 500 na busca de ticker, o yfinance nem era
+    # tentado, e o ticker ficava "em andamento" ate o servidor reiniciar.
+    answer = fake_urlopen([], {"PETR4": quote_payload("PETR4", 38.42)})
+    drops = [error]
+
+    def _urlopen(request, timeout=None):
+        if drops:
+            raise drops.pop()
+        return answer(request, timeout)
+
+    monkeypatch.setattr(brapi_client.urllib.request, "urlopen", _urlopen)
+    with pytest.raises(brapi_client.BrapiUnavailableError):
+        brapi_client.get_stock_quotes(["PETR4"])
+    assert brapi_client._inflight == {}
+    assert "PETR4" in brapi_client.get_stock_quotes(["PETR4"])
 
 
 def test_body_without_results_raises_response_error(monkeypatch):

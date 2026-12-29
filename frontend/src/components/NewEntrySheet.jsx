@@ -15,7 +15,8 @@ import {
 import { AlertMessage, Button, cx, EmptyState, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency } from '../lib/format'
 import { usePrivateFormatter } from '../lib/privacy'
-import { parseMoneyInput } from '../lib/monthlyPlan'
+import { moneyInputValue, parseMoneyInput } from '../lib/monthlyPlan'
+import { queuedCardId } from '../lib/outboxRules'
 import { matchedInboxNotice } from '../lib/inboxRules'
 import { toast } from '../lib/toast'
 import { useQuery } from '../lib/queries'
@@ -141,22 +142,23 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
       return
     }
     // Item da fila: o payload guardado tem os mesmos campos do formulario. Um
-    // item guardado antes do id da categoria so tem o nome.
+    // item guardado antes do id da categoria so tem o nome. O valor volta com
+    // virgula: um "10,123" guardado como 10.123 seria lido como milhar.
     const { kind, payload } = editingItem
     const categoryId = payload.category_id || categoryIdForName(categoryOptions, payload.category)
     setType(kind)
     if (kind === 'TRANSFER') {
-      setTransferForm({ ...emptyTransferForm(''), ...payload, amount: String(payload.amount ?? '') })
+      setTransferForm({ ...emptyTransferForm(''), ...payload, amount: moneyInputValue(payload.amount) })
     } else if (kind === 'CARD') {
       setExpenseForm({
         ...emptyExpenseForm(''),
         ...payload,
         category_id: categoryId,
-        total_amount: String(payload.total_amount ?? ''),
+        total_amount: moneyInputValue(payload.total_amount),
         installments: String(payload.installments ?? '1'),
       })
     } else {
-      setTransForm({ ...emptyBankForm(kind, ''), ...payload, category_id: categoryId, type: kind, amount: String(payload.amount ?? ''), account_id: payload.account_id || '' })
+      setTransForm({ ...emptyBankForm(kind, ''), ...payload, category_id: categoryId, type: kind, amount: moneyInputValue(payload.amount), account_id: payload.account_id || '' })
     }
   }, [open, initialType, editingItem])
 
@@ -223,11 +225,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
       return
     }
 
-    // Uma compra no debito da fila reabre como Despesa: continua do cartao dela
-    // (card_id, 049) enquanto for uma despesa na mesma conta.
     const accountId = transForm.account_id || defaultAccountId || undefined
-    const pending = editingItem?.payload
-    const cardId = transForm.type === 'EXPENSE' && pending?.card_id && pending.account_id === accountId ? pending.card_id : undefined
 
     setSaving(true)
     setError('')
@@ -242,7 +240,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         description: transForm.description,
         type: transForm.type,
         account_id: accountId,
-        card_id: cardId,
+        card_id: queuedCardId(editingItem, { type: transForm.type, accountId }),
       }, `${transForm.type === 'INCOME' ? 'Receita' : 'Despesa'} de ${money(amount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível criar o lançamento.')

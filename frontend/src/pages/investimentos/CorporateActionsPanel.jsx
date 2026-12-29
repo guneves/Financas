@@ -3,6 +3,7 @@ import { Plus, Shuffle, Trash2 } from 'lucide-react'
 import { corporateActionsApi } from '../../lib/dataApi'
 import { confirmAction } from '../../lib/confirm'
 import { formatCurrency, formatDateBR, getLocalDateString } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { usePrivateFormatter } from '../../lib/privacy'
 import { useQuery, useReportQueryError } from '../../lib/queries'
 import { toast } from '../../lib/toast'
@@ -39,7 +40,7 @@ function ratioLabel(action) {
   return `${format(action.ratio_from)} para ${format(action.ratio_to)}`
 }
 
-// "1.234,5" ou "1234.5" -> numero; vazio -> undefined.
+// A proporcao (cotas): "1.234,5" ou "1234.5" -> numero; vazio -> undefined.
 function parseDecimal(value) {
   const text = String(value ?? '').trim()
   if (!text) return undefined
@@ -87,6 +88,12 @@ export default function CorporateActionsPanel({ assets }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+    // O custo e em reais: "350.000" e 350 mil (parseMoneyInput); vazio vale zero.
+    const unitCost = form.action_type === 'BONUS' ? parseMoneyInput(form.bonus_unit_cost) : null
+    if (Number.isNaN(unitCost)) {
+      setFormError('Informe um custo atribuído válido.')
+      return
+    }
     setSaving(true)
     setFormError('')
     try {
@@ -96,7 +103,7 @@ export default function CorporateActionsPanel({ assets }) {
         ex_date: form.ex_date,
         ratio_from: parseDecimal(form.ratio_from),
         ratio_to: parseDecimal(form.ratio_to),
-        bonus_unit_cost: form.action_type === 'BONUS' ? parseDecimal(form.bonus_unit_cost) : undefined,
+        bonus_unit_cost: unitCost ?? undefined,
         notes: form.notes || undefined,
       })
       setOpen(false)

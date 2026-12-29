@@ -17,6 +17,7 @@ Um cache em memoria (`CACHE_SECONDS`) evita pedir o mesmo ticker de novo a cada
 sincronizacao — recalcular a posicao depois de uma operacao nao vai a rede.
 """
 
+import http.client
 import json
 import threading
 import time
@@ -164,7 +165,8 @@ def _request(path, ticker, timeout):
             body = _paced_open(req, timeout)
     except urllib.error.HTTPError as exc:
         raise StatusInvestError(f"StatusInvest respondeu {exc.code} para {ticker}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
+    except (OSError, http.client.HTTPException) as exc:
+        # A conexao fechada no meio (RemoteDisconnected, IncompleteRead) nao vem como URLError.
         raise StatusInvestError(f"Falha de rede ao consultar a StatusInvest: {exc}") from exc
     try:
         return json.loads(body) if body.strip() else {}

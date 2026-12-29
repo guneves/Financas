@@ -287,3 +287,26 @@ def test_a_dollar_deposit_is_not_waiting_for_the_bank(check):
     """A Wise manda o credito em outra gaveta: a transferencia com os dois valores nao fica apontada."""
     source = (Path(check.__file__)).read_text(encoding="utf-8")
     assert "transfer_amount IS NOT NULL" in source
+
+
+class TestNothingLeftToDecide:
+    """O que sumiu do banco e o dono tambem apagou do app nao fica apontado."""
+
+    def test_an_entry_deleted_after_the_bank_dropped_it(self, world):
+        item_id, _pluggy_item, made = connected(world)
+        pluggy_account, _of_id, mine = made["bank"]
+        auto_on(world)
+        world.fake.add_tx(pluggy_account, bank_tx(-10, "2026-10-20", "CAFE", tx_id="cafe"),
+                          bank_tx(-20, "2026-10-21", "PAO"))
+        world.sync(item_id)
+        [entry] = [row for row in world.transactions(mine) if row["amount"] == 10]
+        world.call("patch", f"/api/transactions/{entry['id']}", json={"description": "Meu cafe"})
+        world.fake.drop_tx(pluggy_account, "cafe")
+        world.sync(item_id)
+
+        def conflicts():
+            return world.overview()["items"][0]["accounts"][0]["check"]["conflicts"]
+
+        assert [row["reason"] for row in conflicts()] == ["vanished"]
+        world.call("delete", f"/api/transactions/{entry['id']}")
+        assert conflicts() == []

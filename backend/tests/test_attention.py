@@ -8,6 +8,7 @@ aparelho dependem delas. `undismissedItems` e `addDismissed` ficam no cliente.
 Cartao padrao: fecha dia 3, vence dia 10.
 """
 
+import importlib
 from datetime import date, timedelta
 
 import pytest
@@ -281,3 +282,35 @@ def test_shortfall_uses_what_the_debit_takes(world, clock):
     world.set_rows("UPDATE accounts SET initial_balance = 30 WHERE id = ?", (itau["id"],))
     [shortfall] = by_kind(world.attention(), "AUTOPAY_SHORTFALL")
     assert (shortfall["total"], shortfall["missing"]) == (50, 20)
+
+
+def test_no_shortfall_for_an_invoice_whose_payment_was_undone(world, clock):
+    """Desfeito o pagamento, o debito automatico nao roda mais nela (037): o aviso
+    de debito sem saldo cobraria um debito que nao vai acontecer."""
+    itau = world.account("Itaú", initial=10)
+    banco = world.account("Banco", initial=1000)
+    clock.set("2026-09-01")
+    card = world.card(autopay_account_id=itau["id"])
+    world.purchase(card, 100, "2026-10-12")   # 11/2026, fecha 03/11 e vence 10/11
+    clock.set("2026-11-06")
+    assert len(by_kind(world.attention(), "AUTOPAY_SHORTFALL")) == 1
+
+    payment = world.pay(card, 11, 2026, banco)["transaction"]
+    world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+    # Volta como fatura fechada a pagar, sem o aviso do debito.
+    assert kinds(world.attention()) == ["INVOICE_PAYABLE"]
+
+
+def test_no_shortfall_on_a_global_account(world, clock, monkeypatch):
+    """A conta do debito virou global (dolar): o debito nao roda nela (047), entao
+    nao ha debito sem saldo para avisar."""
+    home = importlib.import_module("services.home")
+    monkeypatch.setattr(home, "with_balance_in_brl", lambda conn, user_id, account: {**account, "balance_brl": 10.0})
+    wise = world.account("Wise")
+    clock.set("2026-09-01")
+    card = world.card(autopay_account_id=wise["id"])
+    world.purchase(card, 100, "2026-10-12")
+    clock.set("2026-11-06")
+    assert len(by_kind(world.attention(), "AUTOPAY_SHORTFALL")) == 1
+    world.call("patch", f"/api/accounts/{wise['id']}", json={"currency": "USD"})
+    assert kinds(world.attention()) == ["INVOICE_PAYABLE"]

@@ -5,6 +5,7 @@ certificados dos sites gov.br, que o modo estrito do Python 3.13+ recusa.
 Nenhum teste vai a rede: `urllib.request.urlopen` e substituido.
 """
 
+import http.client
 import io
 import socket
 import ssl
@@ -81,6 +82,25 @@ def test_a_passing_failure_is_tried_again(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     assert gov_http.get("https://api.bcb.gov.br/x", 5) == b"ok"
     assert len(calls) == 2
+
+
+def test_a_body_cut_in_the_middle_is_tried_again_then_named(monkeypatch):
+    calls = []
+
+    class Cut(FakeResponse):
+        def read(self):
+            raise http.client.IncompleteRead(b"dat", 10)
+
+    def urlopen(request, timeout=None, context=None):
+        calls.append(1)
+        return Cut("") if len(calls) != 2 else FakeResponse("ok")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert gov_http.get("https://x", timeout=5) == b"ok"
+    calls[:] = [1, 1]
+    with pytest.raises(RuntimeError, match="conexao caiu"):
+        gov_http.get("https://x", timeout=5)
+    assert len(calls) == 4
 
 
 def test_a_refused_certificate_is_not_retried_and_says_why(monkeypatch):

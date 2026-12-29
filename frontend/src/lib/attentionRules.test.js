@@ -5,6 +5,7 @@ import {
   MAX_DISMISSED_KEYS,
   addDismissed,
   attentionLink,
+  attentionPath,
   attentionText,
   bellBadge,
   bellLabel,
@@ -145,4 +146,9 @@ test('o topo do quadro so diz Fechada quando todas as faturas fecharam', () => {
   assert.equal(invoicesAllClosed([open]), false)
   assert.equal(invoicesAllClosed([]), false)
   assert.equal(invoicesAllClosed(undefined), false)
+})
+
+test('"Ver no Extrato" abre na visao das contas; os outros links ficam como estao', () => {
+  assert.equal(attentionPath(attentionLink('WAITING')), '/lancamentos/extrato?ver=contas')
+  assert.equal(attentionPath(attentionLink('OVER_BUDGET')), '/planejamento/orcamento')
 })

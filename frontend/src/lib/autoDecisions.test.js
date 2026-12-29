@@ -51,3 +51,10 @@ test('o caminho da lista com os filtros do servidor', () => {
   assert.equal(autoDecisionsPath({ days: 400 }), '/api/review/auto')
   assert.equal(autoDecisionsPath({ days: '30' }), '/api/review/auto')
 })
+
+test('modo privado: os valores da decisao passam pelo formatador da tela', () => {
+  const hidden = () => 'R$ ••••••'
+  assert.equal(decisionDetail({ kind: 'conflict_changed', detail: { before_cents: 4590, after_cents: 4990 } }, hidden), 'R$ •••••• → R$ ••••••')
+  assert.equal(decisionDetail({ kind: 'investment_custody_in', detail: { name: 'LCA ORIGINAL', cost: 1000 } }, hidden), 'LCA ORIGINAL · R$ ••••••')
+  assert.equal(decisionDetail({ kind: 'investment_rate_deduced', detail: { name: 'CDB C6', fixedAnnualRate: 13.5 } }, hidden), 'CDB C6 · 13,5% a.a.')
+})

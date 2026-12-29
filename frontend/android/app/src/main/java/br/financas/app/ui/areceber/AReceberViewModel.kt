@@ -69,7 +69,7 @@ class AReceberViewModel(application: Application) : AndroidViewModel(application
     private fun read() {
         readJob?.cancel()
         val includeSettled = all
-        readJob = viewModelScope.launch { list.collect(app, repo.receivables(includeSettled), R.string.areceber_load_failed) }
+        readJob = viewModelScope.launch { list.collect(app, repo.receivables(includeSettled), R.string.areceber_load_failed, query = includeSettled) }
     }
 
     fun chooseView(showAll: Boolean) {

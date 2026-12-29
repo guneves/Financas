@@ -86,6 +86,7 @@ import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.NativeTopBar
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
@@ -712,7 +713,7 @@ private fun AutoDecisionRow(decision: AutoDecisionDto, viewModel: AjustesViewMod
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(AutoDecisions.decisionTitle(decision.kind), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = palette.text)
-            val detail = AutoDecisions.decisionDetail(decision)
+            val detail = PrivacyText.maskAmounts(AutoDecisions.decisionDetail(decision), viewModel.hidden)
             val day = br.financas.app.core.formatDateBR(decision.createdAt?.take(10))
             Text(if (detail.isEmpty()) day else "$day · $detail", fontSize = 13.sp, color = palette["zinc-600"])
         }

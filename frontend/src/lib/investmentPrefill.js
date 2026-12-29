@@ -43,3 +43,17 @@ export function launchFormFromPrefill(prefill) {
 export function opKeyMetadata(opKey) {
   return opKey ? { [OP_KEY_METADATA]: opKey } : {}
 }
+
+export function normalizeAssetName(value) {
+  return String(value || '').trim().toUpperCase()
+}
+
+// O ativo da carteira pedido por quem abriu na venda: o da linha de Posicao
+// (initialAssetId) ou o do `prefill`, pelo ticker. Uma compra nao pede nenhum.
+export function requestedSaleAsset(assets, { prefill, initialAssetId }) {
+  const launch = launchFormFromPrefill(prefill)
+  if (!launch) return assets.find((asset) => String(asset.id) === String(initialAssetId))
+  return launch.mode === 'SELL'
+    ? assets.find((asset) => normalizeAssetName(asset.ticker || asset.name) === normalizeAssetName(launch.ticker))
+    : null
+}

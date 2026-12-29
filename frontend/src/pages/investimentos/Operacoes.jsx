@@ -22,8 +22,8 @@ import {
 import { investmentsApi } from '../../lib/dataApi'
 import { parseTreasuryUnits } from '../../lib/treasury'
 import { formatCurrency, formatSignedCurrency } from '../../lib/format'
-import { parseMoneyInput } from '../../lib/monthlyPlan'
-import { usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
+import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
+import { MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import {
   FIXED_INCOME_METADATA_KEYS,
   fixedIncomeFormFromMetadata,
@@ -49,9 +49,12 @@ import { countText, pluralWord } from '../../lib/plural'
 
 const EDIT_FORM_ID = 'investment-movement-edit'
 
+const formatUnits = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+
 // Leitura de uma linha do historico, usada pela tabela e pelos cartoes.
-// `money` escreve o valor do resgate no rotulo (mascarado no modo privado).
-function describeMovement(mov, money = formatCurrency) {
+// `money` escreve o valor do resgate no rotulo e `quantity`, as cotas (os dois
+// mascarados no modo privado).
+function describeMovement(mov, { money, quantity }) {
   const isFixed = mov.asset_class === 'FIXED_INCOME'
   const isSale = mov.quantity < 0
   const isRedemption = !!mov.metadata?.is_redemption
@@ -81,7 +84,7 @@ function describeMovement(mov, money = formatCurrency) {
   const isBonus = Boolean(mov.metadata?.corporate_action_id)
   const adjusted = (mov.metadata?.corporate_adjustments || []).length > 0
   const kind = isBonus ? 'Bonificação' : isFixed ? (isSale ? 'Resgate' : 'Aporte') : (isSale ? 'Venda' : 'Compra')
-  const quantityText = Math.abs(Number(mov.quantity)).toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+  const quantityText = quantity(Math.abs(Number(mov.quantity)))
   const kindDetail = isRedemption
     ? money(totalValue)
     : isFixed ? '' : `${quantityText} un.${adjusted ? ' · ajustada por evento' : ''}`
@@ -116,8 +119,9 @@ function describeMovement(mov, money = formatCurrency) {
 }
 
 export default function Operacoes() {
-  // Todo valor em reais some no modo privado (como no APK); percentuais ficam.
+  // Todo valor em reais e as cotas somem no modo privado; percentuais ficam.
   const money = usePrivateFormatter(formatCurrency)
+  const quantity = usePrivateFormatter(formatUnits, MASKED_TEXT)
   const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const hidden = useValuesHidden()
   const {
@@ -151,12 +155,12 @@ export default function Operacoes() {
       // A quantidade aparece sem sinal: o tipo (compra, venda, resgate) e da
       // operacao gravada, e o "-" da venda e posto de volta ao salvar.
       quantity: Math.abs(Number(mov.quantity)),
-      average_price: mov.average_price,
+      average_price: moneyInputValue(mov.average_price),
       current_price: mov.current_price,
       metadata: mov.metadata || {},
       is_sale: mov.quantity < 0 && mov.asset_class !== 'FIXED_INCOME',
       is_redemption: !!mov.metadata?.is_redemption,
-      sale_price: mov.metadata?.sale_price || '',
+      sale_price: moneyInputValue(mov.metadata?.sale_price || ''),
       other_costs: mov.metadata?.other_costs ?? mov.fee_amount ?? '',
       fixed_income: fixedIncomeFormFromMetadata(mov.metadata || {}),
       // Compra do Tesouro: a quantidade de titulos do extrato da corretora.
@@ -178,7 +182,11 @@ export default function Operacoes() {
     let saved = false
 
     try {
-      const averagePrice = Number(editModal.average_price)
+      // Renda fixa: um valor em reais ("10.000" e dez mil); preco por cota, nao.
+      const averagePrice = editModal.asset_class === 'FIXED_INCOME'
+        ? parseMoneyInput(editModal.average_price) ?? NaN
+        : parseNumberInput(editModal.average_price)
+      const salePrice = parseNumberInput(editModal.sale_price)
       const finalQuantity = editModal.asset_class === 'FIXED_INCOME' ? 1 : parseNumberInput(editModal.quantity)
       const otherCosts = editModal.other_costs === '' ? 0 : parseNumberInput(editModal.other_costs)
       const metadata = { ...(editModal.metadata || {}) }
@@ -190,7 +198,6 @@ export default function Operacoes() {
         throw new Error('Informe custos válidos.')
       }
       if (editModal.is_sale) {
-        const salePrice = Number(editModal.sale_price || 0)
         if (!Number.isFinite(salePrice) || salePrice <= 0) {
           throw new Error('Informe um preço de venda válido.')
         }
@@ -220,7 +227,7 @@ export default function Operacoes() {
         metadata.is_redemption = true
       } else if (editModal.is_sale) {
         metadata.sale_date = editModal.movement_date
-        metadata.sale_price = Number(editModal.sale_price || editModal.current_price || averagePrice)
+        metadata.sale_price = salePrice
       } else {
         metadata.purchase_date = editModal.movement_date
       }
@@ -346,7 +353,7 @@ export default function Operacoes() {
                 <MovementCard
                   key={mov.id}
                   mov={mov}
-                  info={describeMovement(mov, money)}
+                  info={describeMovement(mov, { money, quantity })}
                   onEdit={() => openEditModal(mov)}
                   onDelete={() => handleDeleteMovement(mov.id)}
                 />
@@ -380,7 +387,7 @@ export default function Operacoes() {
                     <MovementRow
                       key={mov.id}
                       mov={mov}
-                      info={describeMovement(mov, money)}
+                      info={describeMovement(mov, { money, quantity })}
                       onEdit={() => openEditModal(mov)}
                       onDelete={() => handleDeleteMovement(mov.id)}
                     />
@@ -441,13 +448,13 @@ export default function Operacoes() {
                 servidor (custo medio ponderado): nao ha o que editar. */}
             {!editModal.is_sale && (
               <Field label={editModal.is_redemption ? 'Base de custo resgatada (R$)' : editModal.asset_class === 'FIXED_INCOME' ? 'Valor aplicado (R$)' : 'Preço médio/base de custo (R$)'}>
-                <input type="number" step="any" value={editModal.average_price} onChange={(e) => setEditField('average_price', e.target.value)} className="app-input" required />
+                <input type="text" inputMode="decimal" autoComplete="off" value={editModal.average_price} onChange={(e) => setEditField('average_price', e.target.value)} className="app-input" required />
               </Field>
             )}
 
             {editModal.is_sale && (
               <Field label="Preço de venda (R$)" hint="O custo da venda é o preço médio da posição na data, calculado pelo app.">
-                <input type="number" step="any" value={editModal.sale_price} onChange={(e) => setEditField('sale_price', e.target.value)} className="app-input" required />
+                <input type="text" inputMode="decimal" autoComplete="off" value={editModal.sale_price} onChange={(e) => setEditField('sale_price', e.target.value)} className="app-input" required />
               </Field>
             )}
 

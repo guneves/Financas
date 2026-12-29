@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from identity_check import assert_identity
 from open_finance_categories import pluggy_category_name
 from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
 from test_inbox import detection, ms, send
@@ -766,3 +767,38 @@ class TestInvoicePaymentNewId:
         world.sync(item_id)
         assert len(self._payments(world, bank)) == 1
         assert sorted(row["amount"] for row in world.transactions(bank[2])) == [1.0, 300.0, 300.0]
+
+
+class TestTransferWithoutPluggyOnTheOtherSide:
+    """A transferencia que o dono registrou para uma conta sem Pluggy espera a
+    ponta do banco; uma compra do mesmo valor no dia nao e ela (2026-12-29)."""
+
+    def _typed(self, world):
+        item_id, _pluggy_item, made = connected(world)
+        pluggy_account, _of_id, mine = made["bank"]
+        auto_on(world)
+        flash = world.account("Flash")
+        moved = world.call("post", "/api/transfers", json={
+            "account_id": mine, "transfer_account_id": flash, "amount": 50, "date": "2026-10-20",
+        })["id"]
+        return item_id, pluggy_account, moved
+
+    def test_a_purchase_is_recorded_and_the_transfer_still_finds_its_side(self, world, user):
+        item_id, pluggy_account, moved = self._typed(world)
+        world.fake.add_tx(pluggy_account, bank_tx(-50, "2026-10-20", "PADARIA", category_id="11010000", tx_id="compra"))
+        world.sync(item_id)
+        assert sorted(row["type"] for row in world.transactions()) == ["EXPENSE", "TRANSFER"]
+        world.fake.add_tx(pluggy_account, bank_tx(-50, "2026-10-20", "PIX ENVIADO", category_id="05070000",
+                                                  payment_method="PIX", tx_id="pix"))
+        world.sync(item_id)
+        assert sorted(row["type"] for row in world.transactions()) == ["EXPENSE", "TRANSFER"]
+        assert of_tx(user["id"], "pix")["target_id"] == moved
+        assert_identity(user["id"])
+
+    def test_a_boleto_that_loads_the_other_account_is_its_side(self, world, user):
+        item_id, pluggy_account, moved = self._typed(world)
+        world.fake.add_tx(pluggy_account, bank_tx(-50, "2026-10-20", "PAGAMENTO BOLETO", category_id="05010000",
+                                                  tx_id="boleto"))
+        world.sync(item_id)
+        assert [row["id"] for row in world.transactions()] == [moved]
+        assert of_tx(user["id"], "boleto")["target_id"] == moved

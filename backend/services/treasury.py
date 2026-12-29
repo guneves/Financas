@@ -582,12 +582,49 @@ def allocate_treasury_redemption(lots, amount):
     return parts
 
 
-def redemption_parts(position, amount):
+# Quanto o banco pode pagar acima do valor do app no resgate total: o valor
+# daqui e uma estimativa (o IPCA que ainda nao saiu, os dias desde a ultima
+# correcao). Mais que isso e digitacao, ou falta uma compra na carteira.
+REDEMPTION_EXCESS_RATE = 0.02
+REDEMPTION_EXCESS_FLOOR = 1.0
+# E o que o titulo pode ter rendido desde a ultima cotacao dele, por ano. Sem
+# taxa cadastrada (ou com o indice fora do ar) o valor daqui para no da compra,
+# e o banco paga 5% ou 15% a mais sem erro nenhum: uma taxa bem acima de
+# qualquer CDB deixa esse resgate passar e ainda recusa um que nao cabe no titulo.
+REDEMPTION_MAX_YEARLY_GAIN = 0.40
+
+
+def redemption_ceiling(position, redemption_date=None):
+    """O maior valor que o resgate de um titulo (fora do Tesouro) pode ter."""
+    # A cotacao pode ser menor que o aplicado (a de outra compra do mesmo nome).
+    value = max(safe_float(position.get("current_value")), safe_float(position.get("total_invested")))
+    quoted_at = (position.get("quote") or {}).get("quoted_at") or (position.get("metadata") or {}).get("purchase_date")
+    quoted_day = _as_date(quoted_at)
+    today = local_now().date()
+    # Uma data futura nao aumenta o teto.
+    redeemed_day = min(_as_date(redemption_date) or today, today)
+    days = max((redeemed_day - quoted_day).days, 0) if quoted_day else 0
+    allowance = max(REDEMPTION_EXCESS_FLOOR, value * REDEMPTION_EXCESS_RATE)
+    return rounded_money((value + allowance) * (1 + REDEMPTION_MAX_YEARLY_GAIN) ** (days / 365))
+
+
+def redemption_parts(position, amount, redemption_date=None):
     """As partes do resgate de uma posicao de renda fixa da carteira
     (`build_portfolio_snapshot()`): PEPS pelas compras quando ela traz `lots`
     (Tesouro), senao uma parte so, com custo = preco medio x bruto resgatado /
-    valor bruto atual."""
+    valor bruto atual. Acima do valor, ate `redemption_ceiling()`, e o resgate
+    total: o custo e o da posicao inteira, nunca mais, e a diferenca e
+    rendimento. Alem disso: erro."""
     if position.get("lots"):
+        lots_gross = rounded_money(sum(max(rounded_money(lot.get("gross") or 0), 0) for lot in position["lots"]))
+        # O valor que a tela mostra e a soma sem arredondar; a das compras ja no
+        # centavo da um ou dois a mais ou a menos. Resgatar o valor da tela e o
+        # resgate total: era recusado, ou deixava um centavo aberto para sempre.
+        if rounded_money(amount or 0) == rounded_money(position.get("current_value") or 0) != lots_gross:
+            parts = allocate_treasury_redemption(position["lots"], lots_gross)
+            largest = max(parts, key=lambda part: part["amount"])
+            largest["amount"] = rounded_money(largest["amount"] + rounded_money(amount) - lots_gross)
+            return parts
         return allocate_treasury_redemption(position["lots"], amount)
     amount = rounded_money(amount or 0)
     if not amount > 0:
@@ -595,10 +632,15 @@ def redemption_parts(position, amount):
     current_value = safe_float(position.get("current_value"))
     if current_value <= 0:
         raise ValidationError("O titulo nao tem saldo para resgatar.")
+    if amount > redemption_ceiling(position, redemption_date):
+        raise ValidationError(
+            "O valor passa do saldo bruto do título. Confira a taxa e o valor da compra dele em Operações, "
+            "ou se falta lançar uma compra."
+        )
     return [{
         "lot_id": position["id"],
         "amount": amount,
-        "cost": safe_float(position.get("average_price")) * (amount / current_value),
+        "cost": safe_float(position.get("average_price")) * min(amount / current_value, 1),
     }]
 
 

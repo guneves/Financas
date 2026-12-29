@@ -151,6 +151,12 @@ object NativeRoutes {
 
     /** As paginas com sessao (o login fica de fora: nenhuma intent abre direto nele). */
     val ALL: List<String> = listOf(HOME, EXTRATO, CARTOES, A_RECEBER, ORCAMENTO, RECORRENTES, METAS, AJUSTES) + INVESTMENTS
+
+    /**
+     * As paginas que a troca de aba guarda com os dados da sessao; o "Sair" apaga todas (toLogin). O
+     * Inicio fica de fora: ele nunca e guardado, so fica embaixo.
+     */
+    val SAVED: List<String> = ALL - HOME + CONTA_GLOBAL
 }
 
 /**
@@ -318,8 +324,7 @@ private const val PAGE_FADE_MS = 120
  * openSection) saem junto: com os ViewModels, traziam os dados da sessao de antes ao proximo login.
  */
 private fun NavHostController.toLogin() {
-    // O Inicio fica de fora: ele nunca e guardado, so fica embaixo.
-    (NativeRoutes.ALL - NativeRoutes.HOME + NativeRoutes.CONTA_GLOBAL).forEach { clearBackStack(it) }
+    NativeRoutes.SAVED.forEach { clearBackStack(it) }
     navigate(NativeRoutes.LOGIN) {
         launchSingleTop = true
         popUpTo(graph.id) { inclusive = true }

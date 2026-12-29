@@ -201,6 +201,13 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
     if existing["role"] == "REMOVED" and existing.get("superseded_by"):
         # Ja sucedida: a sucessora e o movimento; a velha nunca volta a ser outro.
         return "known"
+    if existing["conflict"] == "vanished" and _undone_payment(conn, current_user_id, existing):
+        # O dono desfez o pagamento porque ele sumira do banco: listado de novo, vale.
+        existing.update(role="REMOVED", target_table=None, target_id=None, conflict=None)
+        _update_row(
+            conn, current_user_id, existing["id"], role="REMOVED", target_table=None, target_id=None, conflict=None,
+            conflict_at=None,
+        )
     changed = (existing["amount_cents"], existing["direction"]) != (tx["amount_cents"], tx["direction"])
     if changed and existing["role"] == "INVOICE_PAYMENT" and existing["target_id"]:
         return apply_payment_change(conn, current_user_id, existing, tx)
@@ -264,6 +271,18 @@ def _conflict_is_over(conn, current_user_id, row, tx):
     ).fetchone() is None
 
 
+def _of_item(conn, current_user_id, row):
+    """A conexao de uma transacao."""
+    return conn.execute(
+        """
+        SELECT i.* FROM open_finance_items i
+        JOIN open_finance_accounts a ON a.of_item_id = i.id AND a.user_id = i.user_id
+        WHERE a.id = ? AND a.user_id = ?
+        """,
+        (row["of_account_id"], current_user_id),
+    ).fetchone()
+
+
 def _item_pending(conn, current_user_id, row):
     if not row.get("item_id"):
         return True
@@ -290,6 +309,7 @@ def place(conn, current_user_id, row, account, rules=None):
             conn.execute(
                 "UPDATE transactions SET date = ? WHERE id = ? AND user_id = ?", (row["date"], link, current_user_id),
             )
+            take_place_of_gone_payment(conn, current_user_id, row, link)
         _update_row(
             conn, current_user_id, row["id"], role="INVOICE_PAYMENT", item_id=None,
             target_table="transactions" if link else None, target_id=link,
@@ -457,6 +477,16 @@ def _retired_twin(conn, current_user_id, row, account):
     found = [entry for entry in found if entry["date"] == row["date"] or same_text(entry)]
     if not found:
         return None
+    # Another day is the same movement only if this connection could have listed the
+    # old day too: before its first window, the old row is another purchase (the same
+    # coffee two days earlier), and the new one was swallowed.
+    first_day = _first_listed_day(conn, current_user_id, account)
+    found = [
+        entry for entry in found
+        if entry["date"] == row["date"] or str(entry["posted_on"] or entry["date"]) >= first_day
+    ]
+    if not found:
+        return None
     best = min(found, key=lambda entry: (not same_text(entry), inbox._date_gap(entry["date"], row["date"])))
     if same_text(best):
         return best
@@ -472,14 +502,67 @@ def _retired_twin(conn, current_user_id, row, account):
     return None if any(plain_text(entry["description"] or "") == text for entry in rivals) else best
 
 
+def _first_listed_day(conn, current_user_id, account):
+    """The first day this account's connection asked for: the owner's window counted
+    from when it was connected, or an older day it already brought."""
+    first = conn.execute(
+        """
+        SELECT MIN(COALESCE(posted_on, date)) AS first FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND role <> 'COVERED'
+        """,
+        (current_user_id, account["id"]),
+    ).fetchone()["first"]
+    days = inbox.first_sync_days(conn, current_user_id)
+    window = inbox._shift(str(account["created_at"])[:10], -days)
+    return min(window, first or window)
+
+
+def flag_gone_payment(conn, current_user_id, row):
+    """O pagamento de fatura gravado que sumiu do banco (dono, 2026-12-29): o
+    lancamento fica como esta, e a Conferencia o mostra em "so no app" ("Aconteceu"
+    mantem, desfazer o pagamento apaga). So no segundo pull seguido sem ele, como em
+    release_portability: a pendente que liquida com outra id pode faltar num pull. O
+    que nunca virou lancamento sai: ligar o gravar sozinho nao o grava depois."""
+    if row.get("conflict") == "vanished" or not _gone_again(conn, current_user_id, row):
+        return
+    if row["target_id"]:
+        _flag(conn, current_user_id, row, "vanished")
+    elif row["direction"] == "OUT":
+        _update_row(conn, current_user_id, row["id"], role="REMOVED")
+
+
+def take_place_of_gone_payment(conn, current_user_id, row, payment_id):
+    """O pagamento que sumiu voltou como `row`, com outra id: a linha velha sai, e o
+    lancamento passa a ser desta (a id no fim do source_id, como em hand_over)."""
+    for old in conn.execute(
+        """
+        SELECT id, pluggy_transaction_id FROM open_finance_transactions
+        WHERE user_id = ? AND id <> ? AND target_table = 'transactions' AND target_id = ?
+          AND role = 'INVOICE_PAYMENT' AND conflict = 'vanished'
+        """,
+        (current_user_id, row["id"], payment_id),
+    ).fetchall():
+        conn.execute(
+            "UPDATE transactions SET source_id = replace(source_id, ?, ?) WHERE id = ? AND user_id = ?",
+            (old["pluggy_transaction_id"], row["pluggy_transaction_id"], payment_id, current_user_id),
+        )
+        _update_row(
+            conn, current_user_id, old["id"], role="REMOVED", superseded_by=row["id"], target_table=None,
+            target_id=None, conflict=None, conflict_at=None,
+        )
+
+
 def take_over_retired(conn, current_user_id, old, row, account):
     """The new connection's row takes the place of `old` (hand_over). True when it
     is done; False when the old row only let go of its entry and `row` is placed as
     usual: an invoice payment finds the app's one again, and a broker statement line
-    is written under the new id."""
+    is written under the new id. The payment the owner undid stays undone."""
     broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
-    if old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT" or (
-        broker and not old.get("item_id")
+    undone = row["movement"] == "INVOICE_PAYMENT" and old["conflict"] != "vanished" and _undone_payment(
+        conn, current_user_id, old)
+    if not undone and (
+        old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT"
+        or (broker and not old.get("item_id"))
     ):
         if _broker_line(old):
             broker_statement.remove_line(conn, current_user_id, old)
@@ -497,12 +580,28 @@ def take_over_retired(conn, current_user_id, old, row, account):
     return True
 
 
+def _undone_payment(conn, current_user_id, row):
+    """The owner undid the invoice payment of this row: its entry no longer exists."""
+    return row["role"] == "INVOICE_PAYMENT" and bool(row["target_id"]) and not conn.execute(
+        "SELECT 1 FROM transactions WHERE id = ? AND user_id = ?", (row["target_id"], current_user_id),
+    ).fetchone()
+
+
+def is_spending_or_income(row):
+    """A Pluggy diz que e gasto ou renda (a categoria), e nao transferencia,
+    boleto ou pagamento de fatura: nunca a ponta de uma transferencia do dono."""
+    return row["movement"] is None and bool(pluggy_category_names(row["pluggy_category_id"]))
+
+
 def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
     """A transferencia ja gravada (esta conta deste lado, mesmo valor, ate
     TRANSFER_MATCH_DAYS dias) que so espera esta ponta: a outra conta nao tem
     Pluggy, entao ela nunca vem, ou o dono apontou como transferencia uma linha
     que a Pluggy trouxe da outra ponta. Uma por transacao: a que nenhuma outra
-    deste lado ja explica."""
+    deste lado ja explica. A linha com categoria de gasto ou de renda (a compra na
+    padaria do mesmo valor, o salario) nunca e esta ponta: ela sumia do app."""
+    if is_spending_or_income(row):
+        return None
     if row["direction"] == "OUT":
         side, other, value = "t.account_id", "t.transfer_account_id", "t.amount"
     else:
@@ -1217,6 +1316,8 @@ def new_item_for_row(conn, current_user_id, row, account=None, rules=None):
         conn, current_user_id, entry_type=entry_type, direction=direction, cents=cents, date_text=row["date"],
         account_id=account_id, card_id=card_id, claimed_by=inbox.CLAIM_PLUGGY,
     )
+    if is_spending_or_income(row):
+        candidates = [entry for entry in candidates if entry["kind"] != "transfer"]
     installments = int(row["total_installments"] or 1) if entry_type == "CARD" and direction == "OUT" else 1
     values = {
         "reason": "several_candidates" if len(candidates) > 1 else ("possible_duplicate" if candidates else "new"),
@@ -1468,6 +1569,48 @@ def portability_pass_through(conn, current_user_id, row):
     return True
 
 
+def _gone_again(conn, current_user_id, row):
+    """O pull anterior desta conexao tambem ja nao tinha trazido a transacao."""
+    item = _of_item(conn, current_user_id, row)
+    return bool(item) and bool(item["last_sync_at"]) and str(row["last_seen_at"] or "") < item["last_sync_at"]
+
+
+def release_portability(conn, current_user_id, row, seen_ids):
+    """Um lado da portabilidade sumiu do banco de vez (o repasse cancelado, o
+    dinheiro que ficou na conta): o outro lado, que o banco ainda lista, volta a
+    ser um movimento. Sem isto o salario ficava COVERED, sem registro nenhum.
+    So no segundo pull seguido sem ele: a pendente que liquida com outra id pode
+    faltar num pull, e a sucessora toma o lugar dela (hand_over). Se ele voltar,
+    os dois se anulam de novo (portability_pass_through)."""
+    if not _gone_again(conn, current_user_id, row):
+        return
+    day = date.fromisoformat(str(row["date"])[:10])
+    others = [
+        row_to_dict(entry) for entry in conn.execute(
+            """
+            SELECT * FROM open_finance_transactions
+            WHERE user_id = ? AND of_account_id = ? AND direction <> ? AND amount_cents = ? AND date BETWEEN ? AND ?
+              AND role <> 'REMOVED' AND (role = 'COVERED' OR conflict = 'vanished')
+            ORDER BY date, created_at, id
+            """,
+            (current_user_id, row["of_account_id"], row["direction"], int(row["amount_cents"]),
+             (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
+        ).fetchall()
+    ]
+    others = [entry for entry in others if entry["pluggy_transaction_id"] in seen_ids and _portability_side(entry)]
+    if not others:
+        return
+    other = min(others, key=lambda entry: inbox._date_gap(entry["date"], row["date"]))
+    _update_row(conn, current_user_id, row["id"], role="REMOVED")
+    if other["role"] != "COVERED":
+        # O dono tinha mexido no lancamento: ele ficou, so apontado.
+        _update_row(conn, current_user_id, other["id"], conflict=None, conflict_amount_cents=None, conflict_at=None)
+        return
+    _update_row(conn, current_user_id, other["id"], role="UNMAPPED")
+    other["role"] = "UNMAPPED"
+    place(conn, current_user_id, other, fetch_account(conn, current_user_id, other["of_account_id"]))
+
+
 def is_auto_invest_row(row):
     return inbox.is_auto_invest(row["description"]) or str(row["pluggy_category_id"] or "").startswith(
         AUTO_INVEST_CATEGORY_PREFIX
@@ -1493,7 +1636,8 @@ def is_brokerage(conn, current_user_id, account_id):
 def invoice_payment_link(conn, current_user_id, row, account):
     """O pagamento de fatura que o app ja tem para esta saida do banco (o
     pay-invoice ou o debito automatico, na conta mapeada, mesmo valor, ate
-    INVOICE_PAYMENT_LINK_DAYS dias) e que nenhuma outra transacao explica.
+    INVOICE_PAYMENT_LINK_DAYS dias) e que nenhuma outra transacao explica (a que
+    sumiu do banco nao explica mais nada).
     No banco que arredonda (inbox.ROUNDS_UP_ISSUERS), o valor que arredonda
     para o do banco tambem."""
     if row["direction"] != "OUT" or not account["account_id"]:
@@ -1509,7 +1653,7 @@ def invoice_payment_link(conn, current_user_id, row, account):
           AND NOT EXISTS (
               SELECT 1 FROM open_finance_transactions o
               WHERE o.user_id = t.user_id AND o.target_table = 'transactions' AND o.target_id = t.id
-                AND o.id <> ? AND o.role <> 'REMOVED'
+                AND o.id <> ? AND o.role <> 'REMOVED' AND COALESCE(o.conflict, '') <> 'vanished'
           )
         """,
         (
@@ -1568,10 +1712,10 @@ def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
     """As transacoes vivas desta conta na janela do pull que a Pluggy nao
     devolveu (sem gravar nada): SOURCE e UNMAPPED, MATCHED e PAIRED (que antes
     ficavam vivas para sempre, a raiz do defeito A) e a linha do caixa da
-    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` as
-    deixa): o pagamento de fatura, que liquida com outra id e virava um segundo
-    pagamento, e as duas pontas COVERED de uma portabilidade. Fora: o resto do
-    COVERED."""
+    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` nunca
+    as tira): o pagamento de fatura, que liquida com outra id e virava um segundo
+    pagamento, e as duas pontas COVERED de uma portabilidade (a que some de vez
+    devolve a outra, release_portability). Fora: o resto do COVERED."""
     rows = conn.execute(
         """
         SELECT * FROM open_finance_transactions
@@ -1586,6 +1730,8 @@ def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
         row_to_dict(row) for row in rows
         if row["pluggy_transaction_id"] not in seen_ids
         and (row["role"] != "COVERED" or (account["type"] == "BANK" and not broker and _portability_side(row)))
+        # O pagamento que sumiu e o dono desfez: outro que chegue e um novo.
+        and not (row["conflict"] == "vanished" and _undone_payment(conn, current_user_id, row))
     ]
 
 
@@ -1616,9 +1762,15 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
     count = 0
     for row in rows:
         fresh = _by_id(conn, current_user_id, row["id"])
-        if fresh is None or fresh["role"] in ("REMOVED", *SUCCESSION_ONLY_ROLES):
+        if fresh is None or fresh["role"] == "REMOVED":
             continue
         row = row_to_dict(fresh)
+        if row["role"] == "COVERED" and seen_ids:
+            release_portability(conn, current_user_id, row, seen_ids)
+        if row["role"] == "INVOICE_PAYMENT" and seen_ids:
+            flag_gone_payment(conn, current_user_id, row)
+        if row["role"] in SUCCESSION_ONLY_ROLES:
+            continue
         if _broker_line(row):
             if seen_ids:
                 broker_statement.remove_line(conn, current_user_id, row)

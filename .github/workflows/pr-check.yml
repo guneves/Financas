@@ -1,0 +1,88 @@
+# Every pull request to main: the backend tests and the web tests and build, with no secret and
+# no deploy. No path filter on purpose: a workflow that does not start leaves a required check
+# waiting forever. The check to require is the last job, "pr-check", which needs all the others.
+# The APK is built by android-check.yml; the image and the deploy, by deploy.yml after the merge.
+name: pr-check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The suite in parallel parts. The list comes from pytest's own collection, so a new test file
+  # is in it with nothing to change here, and the parts are counted from the matrix itself
+  # (strategy.job-index / job-total): each item goes to exactly one of the parts that run. For more
+  # parts, add a number to `part`. An item is a whole file, except the fuzz file, a third of the
+  # suite's time, which is dealt seed by seed.
+  backend:
+    name: backend ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Pick the tests of this part
+        working-directory: backend
+        env:
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          python -m pytest --collect-only > "$RUNNER_TEMP/collected.txt" || { cat "$RUNNER_TEMP/collected.txt"; exit 1; }
+          awk -F'::' -v index_="$INDEX" -v total="$TOTAL" '
+            /::/ {
+              item = ($1 == "tests/test_notify_pluggy_fuzz.py") ? $0 : $1
+              if (!(item in seen)) { seen[item] = 1; if (count++ % total == index_) print item }
+            }' "$RUNNER_TEMP/collected.txt" > "$RUNNER_TEMP/part.txt"
+          test -s "$RUNNER_TEMP/part.txt"
+          cut -d: -f1 "$RUNNER_TEMP/part.txt" | sort | uniq -c
+      - run: python -m pytest "@$RUNNER_TEMP/part.txt"
+        working-directory: backend
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  # One name for branch protection, whatever the number of parts. always(): without it this job
+  # would be skipped when another one fails, and a skipped check counts as passed.
+  pr-check:
+    needs: [backend, web]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          BACKEND: ${{ needs.backend.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          echo "backend: $BACKEND, web: $WEB"
+          [ "$BACKEND" = success ] && [ "$WEB" = success ]

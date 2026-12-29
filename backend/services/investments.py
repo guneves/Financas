@@ -26,6 +26,7 @@ exterior). O caixa ligado tambem sai em reais. As telas de operacao leem
 `fetch_investment_rows()`, na moeda original.
 """
 
+import json
 import math
 
 from asset_classes import ASSET_CLASS_LABELS, CRYPTO_ASSETS, QUOTED_ASSET_CLASSES, crypto_ticker, is_crypto_asset
@@ -39,7 +40,7 @@ from services.fx import BASE_CURRENCY, FxUnavailable, normalize_currency, rate_o
 from services.prices import ticker_key
 from services.settlement import SETTLEMENT_DATE_KEY, settlement_amount, settlement_date
 from source_types import INVESTMENT_CASH_SOURCE_TYPE
-from validators import MAX_YEAR, MIN_YEAR, ValidationError, safe_float
+from validators import MAX_YEAR, MIN_YEAR, ValidationError, ensure_valid_text, safe_float
 
 
 # O texto em transactions.category do caixa de uma operacao (039): um rotulo,
@@ -76,7 +77,20 @@ def serialize_investment(row):
 
 
 def investment_metadata_dict(value):
-    return parse_metadata_value(value)
+    """O metadata de um pedido: objeto, ou o texto JSON de um. No texto, a metade de
+    um emoji so aparece depois de lido, e o corpo do pedido ja passou.
+
+    Um texto que nao e um objeto e recusado: seria gravado como veio, e um "[[[..."
+    comprido demais so estoura a pilha (RecursionError) em algumas maquinas."""
+    if not value or not isinstance(value, str):
+        return parse_metadata_value(value)
+    try:
+        metadata = json.loads(value)
+    except (ValueError, RecursionError):
+        metadata = None
+    if not isinstance(metadata, dict):
+        raise ValidationError("Metadata deve ser um objeto valido.")
+    return ensure_valid_text(metadata)
 
 
 def investment_transaction_date(metadata, created_at=None):
@@ -873,6 +887,66 @@ def movement_sort_key(investment):
         str(investment.get("created_at") or ""),
         str(investment.get("id") or ""),
     )
+
+
+def validate_redemption_date(conn, current_user_id, investment_id, metadata, movement_date):
+    """O resgate de um titulo nunca e antes da compra dele, por nenhum dos dois lados.
+
+    A ordem das datas e a ordem das contas: um resgate anterior a compra nao
+    baixava o titulo em Bens e Direitos nem na evolucao, e o IR saia com zero
+    dias de aplicacao. Quem edita so chama quando a data muda, para um
+    registro antigo assim continuar editavel."""
+    metadata = metadata or {}
+    if metadata.get("is_redemption"):
+        purchase = conn.execute(
+            "SELECT transaction_date FROM investment_transactions WHERE id = ? AND user_id = ?",
+            (str(metadata.get("related_id") or ""), current_user_id),
+        ).fetchone()
+        if purchase and movement_date < purchase["transaction_date"][:10]:
+            bought = parse_iso_date(purchase["transaction_date"]).strftime("%d/%m/%Y")
+            raise ValidationError(f"O resgate nao pode ser antes da compra do titulo ({bought}).")
+        return
+    redemption = conn.execute(
+        """
+        SELECT MIN(transaction_date) AS first_date FROM investment_transactions
+        WHERE user_id = ? AND movement_type = 'REDEMPTION'
+          AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.related_id') END = ?
+        """,
+        (current_user_id, investment_id),
+    ).fetchone()
+    if redemption["first_date"] and movement_date > redemption["first_date"][:10]:
+        redeemed = parse_iso_date(redemption["first_date"]).strftime("%d/%m/%Y")
+        raise ValidationError(f"A compra nao pode ser depois do resgate dela ({redeemed}).")
+
+
+def validate_redemption_cost(conn, current_user_id, investment_id, metadata, cost):
+    """Os resgates de um titulo nunca baixam mais custo do que a compra dele tem.
+
+    O resgate da Posição ja sai com o custo certo; a "Base de custo resgatada"
+    digitada na edicao nao tinha limite: 45.000 numa compra de 1.000 fechava o
+    titulo com um prejuizo que nao existiu. Quem edita so chama quando o custo
+    aumenta, para um registro antigo assim continuar editavel."""
+    metadata = metadata or {}
+    if not metadata.get("is_redemption") or not metadata.get("affects_position"):
+        return
+    related_id = str(metadata.get("related_id") or "")
+    purchase = conn.execute(
+        "SELECT quantity * unit_price AS cost FROM investment_transactions WHERE id = ? AND user_id = ?",
+        (related_id, current_user_id),
+    ).fetchone()
+    if not purchase:
+        return
+    redeemed = conn.execute(
+        """
+        SELECT COALESCE(SUM(ABS(quantity * unit_price)), 0) AS cost FROM investment_transactions
+        WHERE user_id = ? AND id <> ? AND movement_type = 'REDEMPTION'
+          AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.related_id') END = ?
+        """,
+        (current_user_id, investment_id, related_id),
+    ).fetchone()
+    # Um centavo: o custo vem da posicao ja arredondada.
+    if redeemed["cost"] + cost > purchase["cost"] + 0.01:
+        raise ValidationError("A base de custo resgatada passa do valor aplicado que resta no titulo.")
 
 
 def fetch_asset_transactions_for_backing(conn, current_user_id, asset_id):

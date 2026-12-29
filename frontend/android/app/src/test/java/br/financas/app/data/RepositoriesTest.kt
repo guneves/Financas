@@ -124,6 +124,27 @@ class RepositoriesTest {
         assertNull(failed.cached)
     }
 
+    /** "Sair" com uma leitura no ar: a resposta chega depois do cache apagado, e so vale para quem a pediu. */
+    @Test
+    fun aReadThatEndsAfterSigningOutNeverReachesTheNextUser() = runTest {
+        val cache = MemoryCache()
+        var user: String? = "u1"
+        val leaving = CachedReader(
+            FakeFetcher {
+                cache.clear()
+                user = null
+                accountsJson
+            },
+            cache, { user }, io = UnconfinedTestDispatcher(testScheduler),
+        )
+        AccountsRepository(leaving).accounts().toList()
+
+        user = "u2"
+        val offline = CachedReader(FakeFetcher { throw ApiException.Network(null) }, cache, { user }, io = UnconfinedTestDispatcher(testScheduler))
+        val failed = AccountsRepository(offline).accounts().toList().single() as Load.Failed
+        assertNull(failed.cached)
+    }
+
     @Test
     fun anUnauthorizedReadKeepsTheCopyAndSaysSo() = runTest {
         val cache = MemoryCache()

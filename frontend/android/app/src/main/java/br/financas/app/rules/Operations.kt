@@ -6,8 +6,8 @@
 // venda) e o corpo de CorporateActionsPanel.jsx — tudo inline na web, sem teste de la. Aqui
 // OperationsTest.kt. Diferenca deliberada: dinheiro em BigDecimal (a web soma em float e arredonda
 // o preco medio com toFixed(6); aqui 6 casas HALF_UP, igual fora do ruido de float).
-// Outra: o valor da renda fixa le "1.500" como 1500 (parseMoneyInput, parseInvested); na web o
-// campo e type="number".
+// Outra: o valor da renda fixa e os outros custos leem "1.500" como 1500 (parseMoneyInput,
+// parseReais); na web os outros custos sao type="number".
 // Puro: nada de Android nem de Compose, roda nos testes de JVM.
 package br.financas.app.rules
 
@@ -94,17 +94,25 @@ object Operations {
     fun parseAmount(raw: String?): BigDecimal = parseNumberInput(raw) ?: BigDecimal.ZERO
 
     /**
-     * O valor aplicado da renda fixa: reais, nao preco unitario. "1.500" e 1500, como em todo campo
-     * de valor (parseMoneyInput); vazio vale 0 e ilegivel e null, como [parseNumberInput].
+     * O valor aplicado da renda fixa e os outros custos: reais, nao preco unitario. "1.500" e 1500,
+     * como em todo campo de valor (parseMoneyInput); vazio vale 0 e ilegivel e null, como
+     * [parseNumberInput].
      */
-    private fun parseInvested(raw: String?): BigDecimal? = when (val typed = parseMoneyInput(raw)) {
+    private fun parseReais(raw: String?): BigDecimal? = when (val typed = parseMoneyInput(raw)) {
         is MoneyInput.Amount -> typed.value
         MoneyInput.Empty -> BigDecimal.ZERO
         MoneyInput.Invalid -> null
     }
 
+    /**
+     * A cotacao manual ("Editar cotação"), em reais: "350.000" e 350 mil (decisao de 2026-12-29). O preco
+     * que o app preenche vai com virgula (moneyInputValue): "10,123" continua 10,123. Vazio ou
+     * ilegivel e null.
+     */
+    fun parseQuote(raw: String?): BigDecimal? = (parseMoneyInput(raw) as? MoneyInput.Amount)?.value
+
     private fun launchPrice(form: LaunchForm): BigDecimal =
-        if (form.mode == "BUY" && form.isFixedIncome) parseInvested(form.price) ?: BigDecimal.ZERO else parseAmount(form.price)
+        if (form.mode == "BUY" && form.isFixedIncome) parseReais(form.price) ?: BigDecimal.ZERO else parseAmount(form.price)
 
     // ---- Uma operacao da lista ----
 
@@ -167,8 +175,16 @@ object Operations {
 
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
-    /** [money] escreve o valor do resgate no rotulo (a tela passa o que mascara no modo privado). */
-    fun describe(movement: Movement, zone: ZoneId = ZoneId.systemDefault(), money: (BigDecimal) -> String = ::formatCurrency): Description {
+    /**
+     * [money] escreve o valor do resgate no rotulo e [quantity], as cotas (a tela passa os que
+     * mascaram no modo privado).
+     */
+    fun describe(
+        movement: Movement,
+        zone: ZoneId = ZoneId.systemDefault(),
+        money: (BigDecimal) -> String = ::formatCurrency,
+        quantity: (String) -> String = { it },
+    ): Description {
         val fixed = movement.assetClass == "FIXED_INCOME"
         val sale = isSale(movement)
         val redemption = metaFlag(movement.metadata, "is_redemption")
@@ -197,7 +213,7 @@ object Operations {
             fixed -> if (sale) "Resgate" else "Aporte"
             else -> if (sale) "Venda" else "Compra"
         }
-        val quantityText = formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6)
+        val quantityText = quantity(formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6))
         val inStatement = cashAccountOf(movement.metadata).isNotEmpty()
         return Description(
             isSale = sale,
@@ -283,9 +299,9 @@ object Operations {
      * regravados. Um campo recusado e [FormError] (ou o RateError/CashLinkError das outras regras).
      */
     fun editPayload(form: EditForm, metadata: JsonObject?): Map<String, Any?> {
-        val averagePrice = if (form.assetClass == "FIXED_INCOME") parseInvested(form.averagePrice) else parseNumberInput(form.averagePrice)
+        val averagePrice = if (form.assetClass == "FIXED_INCOME") parseReais(form.averagePrice) else parseNumberInput(form.averagePrice)
         val finalQuantity = if (form.assetClass == "FIXED_INCOME") BigDecimal.ONE else parseNumberInput(form.quantity)
-        val otherCosts = if (form.otherCosts.isEmpty()) BigDecimal.ZERO else parseNumberInput(form.otherCosts)
+        val otherCosts = parseReais(form.otherCosts)
         if (averagePrice == null || averagePrice.signum() < 0) throw FormError("Informe um preço/valor válido.")
         if (otherCosts == null || otherCosts.signum() < 0) throw FormError("Informe custos válidos.")
         if (form.isSale) {
@@ -408,7 +424,7 @@ object Operations {
     fun launchTotal(form: LaunchForm): BigDecimal {
         val quantity = launchQuantity(form)
         val price = launchPrice(form)
-        val costs = parseAmount(form.otherCosts)
+        val costs = parseReais(form.otherCosts) ?: BigDecimal.ZERO
         return when {
             form.mode == "SELL" -> (quantity * price - costs).max(BigDecimal.ZERO)
             form.isFixedIncome -> price + costs
@@ -469,7 +485,7 @@ object Operations {
         if (ticker.isEmpty()) throw FormError("Informe o ativo do lançamento.")
         val price = launchPrice(form)
         val quantity = launchQuantity(form)
-        val costs = parseAmount(form.otherCosts)
+        val costs = parseReais(form.otherCosts) ?: BigDecimal.ZERO
         if (price.signum() <= 0) throw FormError("Informe um preço válido.")
         if (!form.isFixedIncome && quantity.signum() <= 0) throw FormError("Informe uma quantidade válida.")
         val finalQuantity = if (form.isFixedIncome) BigDecimal.ONE else quantity
@@ -513,7 +529,7 @@ object Operations {
         val metadata = linkedMapOf<String, Any?>(
             "sale_date" to form.date,
             "sale_price" to price,
-            "other_costs" to parseAmount(form.otherCosts),
+            "other_costs" to (parseReais(form.otherCosts) ?: BigDecimal.ZERO),
         )
         metadata.putAll(PortfolioAccount.cashLinkMetadata(form.cashLink))
         metadata.putAll(InvestmentPrefill.opKeyMetadata(form.opKey))
@@ -560,6 +576,10 @@ object Operations {
         return Decimal.Value(normalized.toBigDecimalOrNull())
     }
 
+    /** O custo atribuido que nao se le ("" = pode ir): o servidor gravaria um null como zero. */
+    fun bonusCostError(actionType: String, bonusUnitCost: String): String =
+        if (actionType == "BONUS" && parseMoneyInput(bonusUnitCost) == MoneyInput.Invalid) "Informe um custo atribuído válido." else ""
+
     /** O corpo de POST /api/corporate-actions (sem o client_id, que o ViewModel poe). */
     fun corporateActionPayload(
         assetId: String,
@@ -573,7 +593,12 @@ object Operations {
         val body = linkedMapOf<String, Any?>("asset_id" to assetId, "action_type" to actionType, "ex_date" to exDate)
         (parseDecimal(ratioFrom) as? Decimal.Value)?.let { body["ratio_from"] = it.value }
         (parseDecimal(ratioTo) as? Decimal.Value)?.let { body["ratio_to"] = it.value }
-        if (actionType == "BONUS") (parseDecimal(bonusUnitCost) as? Decimal.Value)?.let { body["bonus_unit_cost"] = it.value }
+        // O custo e em reais ("350.000" e 350 mil); a proporcao, em cotas (o ponto e decimal).
+        if (actionType == "BONUS") when (val cost = parseMoneyInput(bonusUnitCost)) {
+            is MoneyInput.Amount -> body["bonus_unit_cost"] = cost.value
+            MoneyInput.Invalid -> body["bonus_unit_cost"] = null
+            MoneyInput.Empty -> Unit
+        }
         if (notes.isNotEmpty()) body["notes"] = notes
         return body
     }

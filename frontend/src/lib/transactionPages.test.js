@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeTransactionPages, nextPageCursor, changeCachedRows, withoutRow, withRow } from './transactionPages.js'
+import { mergeTransactionPages, nextPageCursor, changeCachedRows, statementQuery, withoutRow, withRow } from './transactionPages.js'
 
 const page = (ids, extra = {}) => ({
   items: ids.map((id) => ({ id })),
@@ -43,4 +43,9 @@ test('a row leaves or changes in both cached shapes at once', () => {
   assert.deepEqual(changeCachedRows(paged, withRow({ id: 'b', amount: 9 })).pages[0].items[1], { id: 'b', amount: 9 })
   assert.deepEqual(changeCachedRows([{ id: 'card' }], withoutRow('card')), [{ id: 'card' }])
   assert.equal(changeCachedRows(undefined, withoutRow('a')), undefined)
+})
+
+test('filtro por valor: "1.500" pede a partir de 1500, e o ilegivel vai como esta', () => {
+  assert.deepEqual(statementQuery({ q: 'luz', min_amount: '1.500', max_amount: '2.000,50' }), { q: 'luz', min_amount: '1500', max_amount: '2000.5' })
+  assert.deepEqual(statementQuery({ q: '', min_amount: '', max_amount: 'abc' }), { q: '', min_amount: '', max_amount: 'abc' })
 })

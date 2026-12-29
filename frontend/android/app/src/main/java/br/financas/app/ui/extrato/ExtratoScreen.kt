@@ -691,7 +691,9 @@ private fun EntryRow(entry: StatementEntry, viewModel: ExtratoViewModel) {
                     Badge(entry.kind)
                     if (entry.scheduled) Badge(stringResource(R.string.extrato_inv_scheduled_badge), BadgeTone.INFO)
                 }
-                val detail = listOf(PrivacyText.maskAmounts(InvestmentStatement.detailText(entry), viewModel.hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
+                val hidden = viewModel.hidden
+                val amounts = InvestmentStatement.detailText(entry) { PrivacyText.quantity(it, hidden) }
+                val detail = listOf(PrivacyText.maskAmounts(amounts, hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
                     .filter { it.isNotEmpty() }
                     .joinToString(" · ")
                 if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

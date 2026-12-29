@@ -495,6 +495,18 @@ def test_run_records_the_last_occurrence_and_never_moves_it_back(client, auth):
     assert get_recurring(client, auth, recurring["id"])["last_occurrence_date"] == "2026-03-10"
 
 
+def test_saving_the_form_with_the_same_start_keeps_the_next_date(client, auth):
+    """A tela manda a data inicial em toda edicao: sem mudar, ela nao mexe na proxima."""
+    recurring = create_ok(client, auth, start_date="2026-01-10", next_run_date="2026-03-10")
+    path = f"/api/recurring/{recurring['id']}"
+
+    updated = client.patch(path, json={"amount": 1600, "start_date": "2026-01-10"}, headers=auth).get_json()
+    assert (updated["amount"], updated["next_run_date"]) == (1600, "2026-03-10")
+    # Mudar a data inicial antes da primeira execucao continua movendo a proxima.
+    moved = client.patch(path, json={"start_date": "2026-02-05"}, headers=auth).get_json()
+    assert moved["next_run_date"] == "2026-02-05"
+
+
 def test_an_explicit_next_date_after_the_end_date_is_refused(client, auth):
     recurring = create_ok(client, auth, start_date="2026-01-10", end_date="2026-06-30")
     response = client.patch(

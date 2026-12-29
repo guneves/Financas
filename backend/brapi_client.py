@@ -20,6 +20,7 @@ cabecalho `Authorization: Bearer <token>`. Ele nunca e devolvido ao cliente:
 quem fala com a brapi e o backend, o frontend so ve o preco.
 """
 
+import http.client
 import json
 import os
 import threading
@@ -403,12 +404,13 @@ def _send(url, symbols=None, timeout=None):
             except Exception:  # noqa: BLE001 - detalhe e opcional, o status basta
                 detail = ""
             raise BrapiHTTPError(exc.code, _error_message(detail), symbols) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
+            # A conexao fechada no meio (RemoteDisconnected, IncompleteRead) nao vem como URLError.
             if _is_timeout(exc):
                 if index + 1 < len(attempts):
                     continue
                 raise BrapiUnavailableError("Tempo limite ao consultar a brapi") from exc
-            raise BrapiUnavailableError(f"Falha de rede ao consultar a brapi: {exc.reason}") from exc
+            raise BrapiUnavailableError(f"Falha de rede ao consultar a brapi: {getattr(exc, 'reason', exc)}") from exc
 
 
 def _request_json(url, symbols, timeout=None):

@@ -10,7 +10,7 @@ estes nomes.
 
 import re
 
-from db import get_db, utc_timestamp
+from db import begin_write, get_db, utc_timestamp
 from services import (
     inbox,
     open_finance_auto,
@@ -35,6 +35,7 @@ def map_account(current_user_id, of_account_id, payload):
             raise ValidationError("Envie so ignore: true ou false.")
         return _set_ignored(current_user_id, of_account_id, payload["ignore"])
     with get_db() as conn:
+        begin_write(conn)  # dois pedidos ao mesmo tempo nao poem duas contas no mesmo destino
         account = conn.execute(
             """
             SELECT a.* FROM open_finance_accounts a
@@ -89,6 +90,7 @@ def map_account(current_user_id, of_account_id, payload):
 
 def _set_ignored(current_user_id, of_account_id, ignored):
     with get_db() as conn:
+        begin_write(conn)
         account = conn.execute(
             """
             SELECT a.* FROM open_finance_accounts a

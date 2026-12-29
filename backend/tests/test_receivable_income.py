@@ -294,3 +294,67 @@ def test_an_income_the_owner_split_by_hand_is_left_alone(client, auth, account):
     })
     client.patch(f"/api/transactions/{pix}", headers=auth, json={"amount": 400})
     assert row_of(pix)["share_others_amount"] == 50
+
+
+def test_an_income_deleted_and_undone_after_the_item_was_unmarked_is_whole(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    settle(client, auth, settled=False, transaction_ids=[item])
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    saved = row_of(pix)
+    assert (saved["share_mode"], saved["share_others_amount"], saved["share_person"]) == (None, None, None)
+    assert march_income(user) == 300
+
+
+def test_an_income_back_from_the_trash_keeps_what_it_still_pays(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    client.patch(f"/api/transactions/{item}", headers=auth, json={"amount": 80})
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix)["share_others_amount"] == 80
+
+
+def test_an_income_split_by_hand_comes_back_from_the_trash_split(client, auth, account):
+    pix = income(client, auth, account, 300, "2026-03-02")
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 50, "share_person": "Tio",
+    })
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix)["share_others_amount"] == 50
+
+
+def test_the_item_undone_before_the_income_is_paid_by_it_again(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo_item = client.delete(f"/api/transactions/{item}", headers=auth).get_json()["undo_id"]
+    undo_pix = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    for undo in (undo_item, undo_pix):
+        assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert march_income(user) == 200
+
+
+def test_an_income_the_owner_split_after_linking_comes_back_as_it_was(client, auth, user, account):
+    """Excluir e desfazer nao troca a divisao que o dono ajustou pela da ligacao."""
+    pix, _item = settled_expense(client, auth, account)
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 150, "share_person": "Tio",
+    })
+    before = row_of(pix)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix) == before
+
+
+def test_a_paying_income_that_was_an_expense_is_not_another_receivable(client, auth, user, account):
+    """O "Pix recebido" era uma despesa: a parte dos outros dele veio do item pago e
+    nao vira um item a mais (o pago abatia a receita do mes duas vezes)."""
+    pix, item = settled_expense(client, auth, account)
+    income(client, auth, account, 1000, f"{this_month()}-01", "Salario")
+    assert client.patch(f"/api/transactions/{pix}", headers=auth, json={"type": "EXPENSE"}).status_code == 200
+    assert row_of(pix)["share_mode"] is None
+    assert flow(user, "2026-03")["expense"] == 300
+    assert [entry["id"] for entry in client.get("/api/receivables?include_settled=1", headers=auth).get_json()] == [item]
+    assert flow(user, this_month())["income"] == 900
+    # De volta a receita, ela paga o item outra vez.
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={"type": "INCOME"})
+    assert (row_of(pix)["share_others_amount"], march_income(user)) == (100, 200)

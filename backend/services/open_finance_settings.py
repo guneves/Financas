@@ -45,14 +45,12 @@ LATE_POSTING_DAYS = inbox.LATE_POSTING_DAYS
 OVERLAP_DAYS = 7
 
 
-FIRST_SYNC_SETTING = "open_finance_first_days"
-
-
-DEFAULT_FIRST_SYNC_DAYS = 30
-
-
-# A Pluggy guarda ate 12 meses de transacoes.
-MAX_FIRST_SYNC_DAYS = 365
+# Os dias da primeira busca (definidos em services/inbox.py pelo mesmo motivo:
+# services/open_finance_inbox.py tambem os le).
+FIRST_SYNC_SETTING = inbox.FIRST_SYNC_SETTING
+DEFAULT_FIRST_SYNC_DAYS = inbox.DEFAULT_FIRST_SYNC_DAYS
+MAX_FIRST_SYNC_DAYS = inbox.MAX_FIRST_SYNC_DAYS
+first_sync_days = inbox.first_sync_days
 
 
 # Busca automatica por usuario (Ajustes). Toda conta mapeada atualiza sem o dono
@@ -155,18 +153,6 @@ def _today():
 
 def _day_text(day):
     return day.strftime("%Y-%m-%d")
-
-
-def first_sync_days(conn, current_user_id):
-    row = conn.execute(
-        "SELECT value FROM user_settings WHERE user_id = ? AND setting_key = ?",
-        (current_user_id, FIRST_SYNC_SETTING),
-    ).fetchone()
-    try:
-        value = int(row["value"]) if row else DEFAULT_FIRST_SYNC_DAYS
-    except (TypeError, ValueError):
-        value = DEFAULT_FIRST_SYNC_DAYS
-    return min(max(value, 1), MAX_FIRST_SYNC_DAYS)
 
 
 def _parse_first_sync_days(value):

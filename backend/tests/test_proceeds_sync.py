@@ -16,6 +16,7 @@ O que estes testes fixam:
 - nada de outro usuario.
 """
 
+import http.client
 import importlib
 
 import pytest
@@ -193,6 +194,26 @@ def test_source_failure_keeps_what_is_recorded(client, auth, source):
     assert result["status"] == "error"
     assert result["failed"] == ["GOAU4"]
     assert len(proceeds(client, auth)) == 1
+
+
+@pytest.mark.parametrize("error", [
+    http.client.RemoteDisconnected("fechada"), http.client.IncompleteRead(b"{", 10), ConnectionResetError("reset"),
+])
+def test_a_dropped_connection_fails_only_that_ticker(client, auth, monkeypatch, error):
+    # O site fecha a conexao sem responder: isso nao vem como URLError, e a rota respondia 500.
+    trade(client, auth, "GOAU4", 100, 10.0, "2025-01-02")
+    trade(client, auth, "ITSA4", 100, 10.0, "2025-01-02")
+
+    def paced_open(req, timeout):
+        if "GOAU4" in req.full_url:
+            raise error
+        return '{"assetEarningsModels": [{"et": "Dividendo", "ed": "01/03/2025", "pd": "20/03/2025", "v": 0.05}]}'
+
+    statusinvest_client.clear_cache()
+    monkeypatch.setattr(statusinvest_client, "_paced_open", paced_open)
+    result = sync(client, auth)
+    statusinvest_client.clear_cache()
+    assert (result["status"], result["failed"], result["created"]) == ("partial", ["GOAU4"], 1)
 
 
 def test_other_user_is_untouched(client, auth, other_user, source):

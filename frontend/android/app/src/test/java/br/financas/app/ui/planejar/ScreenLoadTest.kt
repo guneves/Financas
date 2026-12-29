@@ -1,11 +1,21 @@
 package br.financas.app.ui.planejar
 
+import br.financas.app.data.ApiException
+import br.financas.app.data.Load
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Quando a tela troca o vazio pelo "Não foi possível carregar." com "Tentar de novo". */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScreenLoadTest {
 
     @Test
@@ -67,5 +77,117 @@ class ScreenLoadTest {
         assertFalse(load.offline)
         assertEquals("", load.error)
         assertFalse(load.failedEmpty)
+    }
+
+    private val texts = LoadTexts(offline = { "guardado às $it" }, noCopy = { "sem conexão" }, expired = { "expirou" }, failed = { "falhou" })
+    private val network = ApiException.Network(null)
+
+    private fun fresh(value: String): Load<String> = Load.Fresh(value, 1L)
+
+    private suspend fun ScreenLoad<String>.answer(query: Any?, vararg loads: Load<String>) = collect(texts, flowOf(*loads), query)
+
+    /** Trocar o ano (IR), o periodo (Rentabilidade) ou os filtros (Proventos) sem conexao nem copia do novo. */
+    @Test
+    fun anotherQueryThatFailsWithoutACopyNeverShowsTheOldAnswer() = runTest {
+        val load = ScreenLoad<String>()
+        load.answer(2026, fresh("dados de 2026"))
+        load.answer(2025, Load.Failed(network, null))
+        assertNull(load.value)
+        assertTrue(load.failedEmpty)
+        assertEquals("sem conexão", load.failureText)
+
+        load.answer(2026, fresh("dados de 2026"))
+        load.answer(2024, Load.Failed(ApiException.Http(500, null), null))
+        assertNull(load.value)
+        assertEquals("falhou", load.failureText)
+    }
+
+    @Test
+    fun anotherQueryWithACopyShowsItsOwnCopyAndTheTimeOfIt() = runTest {
+        val load = ScreenLoad<String>()
+        load.answer(2026, fresh("dados de 2026"))
+        val copy = Load.Cached("copia de 2025", 9L)
+        load.answer(2025, copy, Load.Failed(network, copy))
+        assertEquals("copia de 2025", load.value)
+        assertTrue(load.offline)
+        assertEquals("guardado às 9", load.failureText)
+        assertFalse(load.failedEmpty)
+    }
+
+    /** O plano de antes de 038 guardado no mes novo: a copia recusada conta como sem copia. */
+    @Test
+    fun aRefusedCopyIsNoCopy() = runTest {
+        val load = ScreenLoad<String>()
+        load.answer("2026-12", fresh("dezembro"))
+        val old = Load.Cached("plano velho", 9L)
+        load.collect(texts, flowOf(old, Load.Failed(network, old)), "2026-11") { it != "plano velho" }
+        assertNull(load.value)
+        assertTrue(load.failedEmpty)
+        assertEquals("sem conexão", load.failureText)
+    }
+
+    /** Reler o mesmo periodo sem conexao, com a copia perdida: o que ja estava na tela fica. */
+    @Test
+    fun theSameQueryThatFailsKeepsWhatIsOnScreen() = runTest {
+        val load = ScreenLoad<String>()
+        load.answer(2026, fresh("dados de 2026"))
+        load.answer(2026, Load.Failed(network, null))
+        assertEquals("dados de 2026", load.value)
+        assertTrue(load.offline)
+    }
+
+    /** Enquanto a resposta nova nao chega, a anterior fica (sem piscar o esqueleto). */
+    @Test
+    fun theOldAnswerStaysUntilTheNewOneArrives() = runTest(UnconfinedTestDispatcher()) {
+        val load = ScreenLoad<String>()
+        load.answer(2026, fresh("dados de 2026"))
+        val next = MutableSharedFlow<Load<String>>()
+        val job = launch { load.collect(texts, next, 2025) }
+        assertEquals("dados de 2026", load.value)
+        next.emit(fresh("dados de 2025"))
+        assertEquals("dados de 2025", load.value)
+        job.cancel()
+    }
+
+    /** Gravar uma meta com a leitura de antes ainda no ar: a resposta velha chega depois e nao volta a tela. */
+    @Test
+    fun anOlderReadingNeverOverwritesTheNewerAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val load = ScreenLoad<String>()
+        val before = MutableSharedFlow<Load<String>>()
+        val after = MutableSharedFlow<Load<String>>()
+        val jobs = listOf(launch { load.collect(texts, before) }, launch { load.collect(texts, after) })
+        after.emit(fresh("depois de gravar"))
+        before.emit(fresh("antes de gravar"))
+        assertEquals("depois de gravar", load.value)
+        before.emit(Load.Failed(network, null))
+        assertFalse(load.offline)
+        jobs.forEach { it.cancel() }
+    }
+
+    /** A mais nova falhou e a de antes respondeu: o dado que chegou vale. */
+    @Test
+    fun anOlderAnswerStillCountsWhenTheNewerReadingFailed() = runTest(UnconfinedTestDispatcher()) {
+        val load = ScreenLoad<String>()
+        val before = MutableSharedFlow<Load<String>>()
+        val after = MutableSharedFlow<Load<String>>()
+        val jobs = listOf(launch { load.collect(texts, before) }, launch { load.collect(texts, after) })
+        after.emit(Load.Failed(network, null))
+        before.emit(fresh("chegou"))
+        assertEquals("chegou", load.value)
+        assertFalse(load.offline)
+        jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun anOlderReadingOfAnotherQueryIsIgnored() = runTest(UnconfinedTestDispatcher()) {
+        val load = ScreenLoad<String>()
+        val year2025 = MutableSharedFlow<Load<String>>()
+        val year2026 = MutableSharedFlow<Load<String>>()
+        val jobs = listOf(launch { load.collect(texts, year2025, 2025) }, launch { load.collect(texts, year2026, 2026) })
+        year2025.emit(fresh("dados de 2025"))
+        assertNull(load.value)
+        year2026.emit(fresh("dados de 2026"))
+        assertEquals("dados de 2026", load.value)
+        jobs.forEach { it.cancel() }
     }
 }

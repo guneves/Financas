@@ -5,6 +5,7 @@ portugues que vai para a tela; a rota a transforma em 400 com
 `validation_error(str(exc))`.
 """
 
+import json
 import math
 import re
 from datetime import datetime
@@ -199,14 +200,33 @@ def require_id_list(payload, key="ids"):
     return ids
 
 
+def ensure_valid_text(value):
+    """Recusa (ValidationError) o que e JSON valido mas nao da para gravar: metade
+    de um emoji ("\\ud83d", um texto cortado no meio) nao e UTF-8, e o SQLite a
+    recusava com um erro 500."""
+    try:
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError):
+        raise ValidationError("O texto enviado tem um caractere invalido. Apague-o e tente de novo.")
+    return value
+
+
 def parse_json_body(allow_list=False):
     """O corpo JSON do pedido: um objeto, ou {} quando nao ha um.
 
     Um corpo que e lista, texto ou numero chegava ate `payload.get()` e virava
     500; agora cai na validacao do campo (400). `allow_list` deixa passar a
     lista das duas rotas que gravam varios itens de uma vez.
+
+    Metade de um emoji (`ensure_valid_text()`) e recusada aqui, no corpo inteiro.
+    O `ValidationError` daqui vira 400 no app.py, porque a maioria das rotas le
+    o corpo fora do `try`.
     """
-    body = request.get_json(silent=True)
+    try:
+        body = request.get_json(silent=True)
+    except RecursionError:
+        raise ValidationError("O texto enviado tem um caractere invalido. Apague-o e tente de novo.")
+    ensure_valid_text(body)
     if isinstance(body, dict) or (allow_list and isinstance(body, list)):
         return body
     return {}
