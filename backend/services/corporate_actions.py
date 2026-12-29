@@ -25,6 +25,8 @@ QUANTITY_PLACES = 6
 # Preco por cota, nao valor em dinheiro: fica com 6 casas para que
 # quantidade x preco continue dando o mesmo total depois de um 1:3.
 UNIT_PRICE_PLACES = 6
+# O valor por cota de um provento (services/proceeds_payload.py).
+PROCEED_UNIT_PLACES = 8
 
 
 def action_factor(action):
@@ -173,7 +175,7 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
         raise ValidationError(f"Nenhuma posicao em {asset['ticker']} antes de {ex_date}.")
 
     action_id = new_id()
-    adjusted = {"transactions": [], "quotes": []}
+    adjusted = {"transactions": [], "quotes": [], "proceeds": []}
     bonus_transaction_id = None
 
     if fields["action_type"] in ("SPLIT", "REVERSE_SPLIT"):
@@ -202,6 +204,8 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
                 (round(safe_float(quote["price"]) / factor, UNIT_PRICE_PLACES), quote["id"], current_user_id),
             )
             adjusted["quotes"].append(quote["id"])
+        adjusted["proceeds"] = rescale_proceeds(conn, current_user_id, asset_id, ex_date, factor)
+        ensure_later_sales_fit(conn, current_user_id, asset_id, ex_date)
     else:
         quantity = round(held * fields["ratio_to"] / fields["ratio_from"], QUANTITY_PLACES)
         if quantity <= 0:
@@ -257,6 +261,62 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
     return serialize_corporate_action(fetch_corporate_action(conn, current_user_id, action_id))
 
 
+def resync_bonuses(conn, current_user_id, asset_id, changed_date):
+    """Refaz as cotas das bonificacoes depois de `changed_date` (a data da operacao
+    corrigida ou excluida): elas vieram da posicao de antes, e a operacao da
+    bonificacao nao se edita sozinha. Sem isto, excluir a compra deixava na
+    carteira as cotas gratis de uma posicao que nunca existiu."""
+    for action in conn.execute(
+        """
+        SELECT * FROM corporate_actions
+        WHERE user_id = ? AND asset_id = ? AND action_type = 'BONUS' AND ex_date > ?
+          AND bonus_transaction_id IS NOT NULL
+        ORDER BY ex_date, created_at
+        """,
+        (current_user_id, asset_id, str(changed_date)[:10]),
+    ).fetchall():
+        rows = asset_rows(conn, current_user_id, asset_id, before_date=action["ex_date"])
+        held = sum(safe_float(row["quantity"]) for row in rows)
+        quantity = round(held * action_factor(action), QUANTITY_PLACES)
+        if held <= 0.000001 or quantity <= 0:
+            raise ValidationError(
+                f"A bonificacao de {action['ex_date']} veio desta posicao; exclua o evento antes, em Operacoes."
+            )
+        bonus = conn.execute(
+            "SELECT quantity, unit_price FROM investment_transactions WHERE id = ? AND user_id = ?",
+            (action["bonus_transaction_id"], current_user_id),
+        ).fetchone()
+        # Um milionesimo e o arredondamento de um desdobramento posterior.
+        if abs(safe_float(bonus["quantity"]) - quantity) <= 0.000002:
+            continue
+        conn.execute(
+            """
+            UPDATE investment_transactions
+            SET quantity = ?, gross_amount = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND user_id = ?
+            """,
+            (
+                quantity, rounded_money(quantity * safe_float(bonus["unit_price"])),
+                action["bonus_transaction_id"], current_user_id,
+            ),
+        )
+
+
+def ensure_later_sales_fit(conn, current_user_id, asset_id, ex_date):
+    """As operacoes a partir da data ex ja estao na base nova: num grupamento, uma
+    venda de depois dele podia passar das cotas que sobram, e o ativo sumia da
+    carteira com o custo dele."""
+    balance = 0.0
+    for row in asset_rows(conn, current_user_id, asset_id):
+        balance += safe_float(row["quantity"])
+        if balance < -0.000001:
+            sold_on = row["transaction_date"][:10]
+            raise ValidationError(
+                f"A venda de {sold_on} passa das cotas que sobram depois do evento. "
+                "Confira a proporcao e a data ex, ou corrija essa venda antes."
+            )
+
+
 def rescale_transaction(conn, current_user_id, row, factor, action_id, quantity):
     """A quantidade na base nova, precos / fator; o original fica no metadata."""
     metadata = parse_metadata_value(row["metadata"]) or {}
@@ -287,6 +347,54 @@ def rescale_transaction(conn, current_user_id, row, factor, action_id, quantity)
             current_user_id,
         ),
     )
+
+
+def rescale_proceeds(conn, current_user_id, asset_id, ex_date, factor):
+    """Os proventos com data com antes do evento vao para a base nova: cotas x fator
+    e valor por cota / fator, com o mesmo bruto. O custo na data com sai das
+    operacoes, ja reescaladas: com as cotas antigas, um 1:2 dobrava o yield on
+    cost. A StatusInvest ajusta igual (statusinvest_client.py). Devolve os de antes."""
+    before = []
+    for row in conn.execute(
+        """
+        SELECT id, eligible_quantity, amount_per_unit FROM investment_proceeds
+        WHERE user_id = ? AND asset_id = ? AND record_date < ?
+        """,
+        (current_user_id, asset_id, ex_date),
+    ).fetchall():
+        before.append(dict(row))
+        update_proceed_basis(conn, current_user_id, row["id"], *proceed_basis(row, factor))
+    return before
+
+
+def proceed_basis(row, factor):
+    unit = row["amount_per_unit"]
+    return (
+        round(safe_float(row["eligible_quantity"]) * factor, QUANTITY_PLACES),
+        None if unit is None else round(safe_float(unit) / factor, PROCEED_UNIT_PLACES),
+    )
+
+
+def update_proceed_basis(conn, current_user_id, proceed_id, quantity, unit):
+    conn.execute(
+        "UPDATE investment_proceeds SET eligible_quantity = ?, amount_per_unit = ? WHERE id = ? AND user_id = ?",
+        (quantity, unit, proceed_id, current_user_id),
+    )
+
+
+def revert_proceeds(conn, current_user_id, before, factor):
+    for entry in before:
+        row = conn.execute(
+            "SELECT eligible_quantity, amount_per_unit FROM investment_proceeds WHERE id = ? AND user_id = ?",
+            (entry["id"], current_user_id),
+        ).fetchone()
+        if not row:
+            continue
+        # Como estava, ou a conta de volta se o provento foi editado depois do evento.
+        original = (entry["eligible_quantity"], entry["amount_per_unit"])
+        if (row["eligible_quantity"], row["amount_per_unit"]) != proceed_basis(entry, factor):
+            original = proceed_basis(row, 1 / factor)
+        update_proceed_basis(conn, current_user_id, entry["id"], *original)
 
 
 def quantity_before(entry, quantity, factor):
@@ -380,6 +488,7 @@ def delete_corporate_action(conn, current_user_id, action_id):
                     "UPDATE price_quotes SET price = ? WHERE id = ? AND user_id = ?",
                     (round(safe_float(quote["price"]) * factor, UNIT_PRICE_PLACES), quote_id, current_user_id),
                 )
+        revert_proceeds(conn, current_user_id, adjusted.get("proceeds") or [], factor)
     elif action["bonus_transaction_id"]:
         conn.execute(
             "DELETE FROM investment_transactions WHERE id = ? AND user_id = ?",

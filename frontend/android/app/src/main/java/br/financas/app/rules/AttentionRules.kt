@@ -72,8 +72,8 @@ object AttentionRules {
         }
 
     /**
-     * Titulo e detalhe de um aviso (os cartoes do Inicio e o sino). O saldo da conta, e o que
-     * falta (que o revela), passam por [privateMoney]: no modo privado e o que mascara.
+     * Titulo e detalhe de um aviso (os cartoes do Inicio e o sino). Todo valor passa por
+     * [privateMoney]: no modo privado e o que mascara.
      */
     fun attentionText(
         item: AttentionItem,
@@ -90,7 +90,7 @@ object AttentionRules {
         )
         AUTOPAY_SHORTFALL -> AttentionText(
             title = "Débito automático sem saldo: faltam ${privateMoney(item.missing)}",
-            detail = "${item.accountName} tem ${privateMoney(item.balance)} para ${formatCurrency(item.total)} " +
+            detail = "${item.accountName} tem ${privateMoney(item.balance)} para ${privateMoney(item.total)} " +
                 "a debitar · o primeiro em ${formatDateBR(item.firstDue)}",
         )
         RECURRING -> AttentionText(
@@ -99,7 +99,7 @@ object AttentionRules {
         )
         OVER_BUDGET -> AttentionText(
             title = "${item.categoryName} passou do orçamento",
-            detail = "${formatCurrency(item.spent)} de ${formatCurrency(item.available)}",
+            detail = "${privateMoney(item.spent)} de ${privateMoney(item.available)}",
         )
         else -> AttentionText("", "")
     }

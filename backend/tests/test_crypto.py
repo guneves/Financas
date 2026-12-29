@@ -103,6 +103,17 @@ class TestIdentity:
         assert trade(client, auth, -0.02, 300000.0, "2025-02-10").status_code == 400
 
 
+    def test_the_sale_of_a_few_satoshis_does_not_break_the_portfolio(self, client, auth, market):
+        """Arredondada em 6 casas, a venda de 0,0000004 BTC era zero no resultado realizado:
+        o banco recusava e toda leitura da carteira passava a ser um erro 500."""
+        trade(client, auth, 0.5, 500000.0, "2026-01-10")
+        assert trade(client, auth, -0.0000004, 600000.0, "2026-02-10").status_code == 201
+        assert trade(client, auth, -0.00001234, 600000.0, "2026-02-11").status_code == 201
+        assert client.get("/api/investments", headers=auth).status_code == 200
+        results = client.get("/api/investment-realized-results", headers=auth).get_json()
+        assert [item["quantity"] for item in results] == [0.00001234, 0.0000004]
+
+
 class TestQuote:
     @pytest.mark.parametrize("stored", ["BITCOIN", "XBT", "BTC-BRL", "bitcoin"])
     def test_an_old_position_named_by_an_alias_is_quoted_in_reais(self, prices_module, market, monkeypatch, stored):

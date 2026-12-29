@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OP_KEY_METADATA, launchFormFromPrefill, opKeyMetadata, requestedSaleAsset } from './investmentPrefill.js'
+import { OP_KEY_METADATA, buyQuote, launchFormFromPrefill, opKeyMetadata, requestedSaleAsset } from './investmentPrefill.js'
 
 test('an equity buy that waits opens the buy form with its cash in the Corretora', () => {
   const form = launchFormFromPrefill({
@@ -43,6 +43,13 @@ test('a Tesouro buy opens as Tesouro with its titles', () => {
   })
   assert.equal(form.assetType, 'TESOURO')
   assert.equal(form.treasuryUnits, '0.85')
+})
+
+test('um segundo CDB de mesmo nome nao leva a cotacao do primeiro', () => {
+  const first = { name: 'CDB BANCO X', current_price: 12000 }
+  assert.equal(buyQuote(first, { fixedIncome: true, price: 1000 }), 1000)
+  assert.equal(buyQuote({ ticker: 'PETR4', current_price: 38.5 }, { fixedIncome: false, price: 30 }), 38.5)
+  assert.equal(buyQuote(undefined, { fixedIncome: false, price: 30 }), 30)
 })
 
 test('only operations open the form', () => {

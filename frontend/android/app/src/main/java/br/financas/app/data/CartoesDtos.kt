@@ -42,6 +42,10 @@ data class CardInvoiceDto(
     val nearest: Boolean = false,
     val future: Boolean = false,
     val total: Money = BigDecimal.ZERO,
+    // O que falta pagar: o credito das faturas anteriores abatido. null numa copia velha.
+    @SerialName("payment_total") val paymentTotal: Money? = null,
+    // O debito automatico ainda vai pagar esta? null numa copia velha: vale o do cartao.
+    val autopay: Boolean? = null,
     @SerialName("item_count") val itemCount: Int = 0,
     val purchases: List<InvoicePurchaseDto> = emptyList(),
 )

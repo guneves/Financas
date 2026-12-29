@@ -11,6 +11,7 @@ import br.financas.app.core.monthKey
 import br.financas.app.data.AppGraph
 import br.financas.app.data.ExemptionDto
 import br.financas.app.data.TaxReportDto
+import br.financas.app.rules.followToday
 import br.financas.app.ui.planejar.ScreenLoad
 import br.financas.app.ui.theme.ShellPrefs
 import kotlinx.coroutines.Job
@@ -27,8 +28,11 @@ class IrViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private val repo = AppGraph.from(application).investimentos
 
-    val month: String = monthKey()
-    val currentYear: Int = LocalDate.now().year
+    /** O mes da isencao: o de hoje, relido a cada volta (a aba fica guardada de um mes para o outro). */
+    var month by mutableStateOf(monthKey())
+        private set
+    var currentYear by mutableStateOf(LocalDate.now().year)
+        private set
 
     val exemption = ScreenLoad<ExemptionDto>()
     val report = ScreenLoad<TaxReportDto>()
@@ -54,8 +58,21 @@ class IrViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() {
         hidden = ShellPrefs.valuesHidden(app) ?: hidden
-        viewModelScope.launch { exemption.collect(app, repo.exemption(month), R.string.inv_ir_exemption_failed) }
+        dayTurned()
+        viewModelScope.launch { exemption.collect(app, repo.exemption(month), R.string.inv_ir_exemption_failed, query = month) }
         readReport()
+    }
+
+    private fun dayTurned() {
+        val now = monthKey()
+        if (now == month) return
+        month = now
+        // O medidor nunca mostra as vendas de um mes com o nome de outro.
+        exemption.value = null
+        exemption.retrying()
+        val thisYear = LocalDate.now().year
+        year = followToday(year, currentYear - 1, thisYear - 1)
+        currentYear = thisYear
     }
 
     private fun readReport() {

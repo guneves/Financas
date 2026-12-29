@@ -21,6 +21,7 @@ import br.financas.app.data.InboxSettingsDto
 import br.financas.app.data.InboxWrite
 import br.financas.app.data.Load
 import br.financas.app.data.MeDto
+import br.financas.app.data.OpenFinanceCheckRowDto
 import br.financas.app.data.OpenFinanceDto
 import br.financas.app.data.OpenFinanceItemDto
 import br.financas.app.data.OpenFinanceSettingsDto
@@ -125,6 +126,8 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
 
     /** O item da Pluggy que esta em "Atualizar" (o botao dele gira). */
     var syncingItemId by mutableStateOf<String?>(null)
+        private set
+    var confirmingRowId by mutableStateOf<String?>(null)
         private set
 
     var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
@@ -655,7 +658,7 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
         syncingItemId = item.id
         write(R.string.ajustes_open_finance_sync_failed, { repo.syncOpenFinance(item.id) }, onFail = { syncingItemId = null }) { body ->
             syncingItemId = null
-            openFinance.value = body
+            openFinance.saved(body)
             notice(
                 OpenFinanceRules.syncSummary(
                     body.result?.counts, body.result?.removed, body.result?.autoRecorded, body.result?.investments,
@@ -664,9 +667,20 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Conferencia: "Aconteceu" e, em "Você disse que aconteceu", "Desfazer" ([undo]). */
+    fun confirmOpenFinanceRow(row: OpenFinanceCheckRowDto, undo: Boolean) {
+        if (busy) return
+        confirmingRowId = row.id
+        write(R.string.ajustes_open_finance_confirm_failed, { repo.confirmOpenFinanceRow(row, undo) }, onFail = { confirmingRowId = null }) { body ->
+            confirmingRowId = null
+            openFinance.saved(body)
+            notice(app.getString(if (undo) R.string.ajustes_open_finance_confirm_undone else R.string.ajustes_open_finance_confirmed))
+        }
+    }
+
     private fun saveOpenFinanceSettings(body: Map<String, Any?>, message: String) {
         write(R.string.ajustes_open_finance_settings_failed, { repo.updateOpenFinanceSettings(body) }) { saved ->
-            openFinanceSettings.value = saved
+            openFinanceSettings.saved(saved)
             notice(message)
         }
     }
@@ -778,7 +792,7 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
     fun setBankNotifications(value: Boolean) {
         if (inboxSettings.value?.bankNotifications == value) return
         write(R.string.ajustes_bank_notifications_failed, { graph.inbox.setBankNotifications(value) }) { saved ->
-            inboxSettings.value = saved
+            inboxSettings.saved(saved)
             notice(app.getString(if (saved.bankNotifications) R.string.ajustes_bank_notifications_on else R.string.ajustes_bank_notifications_off))
         }
     }

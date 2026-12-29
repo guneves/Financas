@@ -37,6 +37,7 @@ import useInvestments from './useInvestments'
 import { FIXED_INCOME_TYPES, describeFixedIncome } from '../../lib/fixedIncome'
 import {
   isMarketValued,
+  redemptionLimit,
   treasuryMarketRateText,
   treasuryRateLabel,
   treasuryRateText,
@@ -578,8 +579,9 @@ function RedeemSheet({ asset, onClose, onSave }) {
     event.preventDefault()
     // Em reais: "1.500" e mil e quinhentos (parseMoneyInput).
     const amount = parseMoneyInput(form.amount)
-    if (!Number.isFinite(amount) || amount <= 0 || amount > asset.current_value) {
-      setError(`Informe um valor entre R$ 0,01 e ${money(asset.current_value)}.`)
+    const limit = redemptionLimit(asset)
+    if (!Number.isFinite(amount) || amount <= 0 || (limit !== null && amount > limit)) {
+      setError(limit === null ? 'Informe um valor de resgate.' : `Informe um valor entre R$ 0,01 e ${money(limit)}.`)
       return
     }
     if (!form.date) {

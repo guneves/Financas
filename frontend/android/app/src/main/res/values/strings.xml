@@ -398,6 +398,7 @@
     <string name="cartoes_badge_past_due">Em atraso</string>
     <string name="cartoes_badge_closed">Fechada</string>
     <string name="cartoes_badge_open">Aberta</string>
+    <string name="cartoes_invoice_before_credit">Fatura de %1$s, menos o crédito do estorno</string>
     <string name="cartoes_badge_nearest">Próxima</string>
     <string name="cartoes_refund_prefix">Estorno · </string>
     <string name="cartoes_installment">parcela %1$d/%2$d</string>
@@ -876,6 +877,12 @@
     <string name="ajustes_open_finance_check_match">Movimentos conferem</string>
     <string name="ajustes_open_finance_check_bank">Só no banco</string>
     <string name="ajustes_open_finance_check_app">Só no app</string>
+    <string name="ajustes_open_finance_check_confirmed">Você disse que aconteceu</string>
+    <string name="ajustes_open_finance_confirm">Aconteceu</string>
+    <string name="ajustes_open_finance_confirm_undo">Desfazer</string>
+    <string name="ajustes_open_finance_confirmed">Certo: fica como feito.</string>
+    <string name="ajustes_open_finance_confirm_undone">Voltou para a conferência.</string>
+    <string name="ajustes_open_finance_confirm_failed">Não foi possível falar com o Open Finance.</string>
     <string name="ajustes_open_finance_check_balance">Confirmado pelo saldo (o banco já descontou; a Pluggy ainda não listou)</string>
     <string name="ajustes_open_finance_auto">Busca automática</string>
     <string name="ajustes_open_finance_auto_hint">O app só lê o que a Pluggy já trouxe do banco (ela atualiza sozinha, de 6 a 24 h); nunca menos de 6 h. \"Atualizar\" lê na hora.</string>
@@ -1061,6 +1068,7 @@
     <string name="inv_redeem_date_label">Data do resgate</string>
     <string name="inv_redeem_save">Registrar resgate</string>
     <string name="inv_redeem_range">Informe um valor entre R$ 0,01 e %1$s.</string>
+    <string name="inv_redeem_amount_missing">Informe um valor de resgate.</string>
     <string name="inv_redeem_date">Informe a data do resgate.</string>
     <string name="inv_redeem_failed">Não foi possível registrar o resgate.</string>
     <string name="inv_redeem_saved">Resgate de %1$s registrado nas operações.</string>

@@ -41,6 +41,14 @@ public class OutboxRulesTest {
         assertFalse(OutboxRules.deliveredDiffers(buy, new JSONArray().put(new JSONObject().put("quantity", 1))));
     }
 
+    /** Reabrir o app tenta mandar a fila ja, mas trocar de app toda hora nao martela o servidor. */
+    @Test
+    public void openingTheAppRetriesAtMostOncePerMinute() {
+        assertTrue(OutboxRules.retriesOnOpen(OutboxRules.NEVER, 0L));
+        assertFalse(OutboxRules.retriesOnOpen(0L, 59_999L));
+        assertTrue(OutboxRules.retriesOnOpen(0L, 60_000L));
+    }
+
     // "o client_id tem o formato que o servidor aceita"
     @Test
     public void clientIdFormat() {
@@ -180,6 +188,36 @@ public class OutboxRulesTest {
         JSONArray single = new JSONArray()
             .put(new JSONObject().put("amount", 100).put("purchase_date", "2026-10-16").put("card_id", 7));
         assertTrue(OutboxRules.deliveredDiffers(item, single));
+    }
+
+    @Test
+    public void aCorrectedCategoryOrDescriptionThatDidNotArriveIsADifference() throws Exception {
+        JSONObject payload = new JSONObject().put("amount", "50.00").put("date", "2026-10-16").put("account_id", "a1")
+            .put("category_id", "lazer").put("description", "Cinema ");
+        JSONObject row = new JSONObject().put("amount", 50).put("date", "2026-10-16").put("type", "EXPENSE").put("account_id", "a1")
+            .put("category_id", "lazer").put("description", "Cinema");
+        // O servidor tira os espacos das pontas: nao e diferenca.
+        assertFalse(OutboxRules.deliveredDiffers(item("EXPENSE", payload), row));
+        assertTrue(OutboxRules.deliveredDiffers(item("EXPENSE", payload), new JSONObject(row.toString()).put("category_id", "mercado")));
+        assertTrue(OutboxRules.deliveredDiffers(item("EXPENSE", payload), new JSONObject(row.toString()).put("description", "Mercado")));
+
+        JSONObject purchase = new JSONObject().put("total_amount", 50).put("installments", 1).put("purchase_date", "2026-10-16")
+            .put("card_id", "c7").put("category_id", "lazer").put("description", "Cinema");
+        JSONObject part = new JSONObject().put("amount", 50).put("purchase_date", "2026-10-16").put("card_id", "c7")
+            .put("category_id", "lazer").put("description", "Cinema");
+        assertFalse(OutboxRules.deliveredDiffers(item("CARD", purchase), new JSONArray().put(part)));
+        part.put("category_id", "mercado");
+        assertTrue(OutboxRules.deliveredDiffers(item("CARD", purchase), new JSONArray().put(part)));
+    }
+
+    @Test
+    public void theDescriptionTheServerChoseIsNotADifference() throws Exception {
+        // Transferencia sem descricao: o servidor escreve "Conta A -> Conta B".
+        JSONObject transfer = new JSONObject().put("amount", 7).put("date", "2026-10-16").put("account_id", "a")
+            .put("transfer_account_id", "b").put("description", "");
+        JSONObject row = new JSONObject().put("amount", 7).put("date", "2026-10-16").put("account_id", "a")
+            .put("transfer_account_id", "b").put("description", "Conta A -> Conta B").put("category_id", JSONObject.NULL);
+        assertFalse(OutboxRules.deliveredDiffers(item("TRANSFER", transfer), row));
     }
 
     @Test

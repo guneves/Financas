@@ -23,21 +23,35 @@ import java.util.concurrent.TimeUnit;
 public final class OutboxWorker extends Worker {
 
     private static final String UNIQUE_NAME = "financas-outbox-send";
+    // Ao abrir: mais que o prazo de um Salvar (6 s), que guarda o item antes de mandar. A rodada nao
+    // manda junto um lancamento cuja resposta ainda vai chegar na tela.
+    private static final int RESUME_DELAY_SECONDS = 10;
 
     public OutboxWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
     }
 
-    /** Agenda uma rodada se houver pendentes. Um job ja agendado ou rodando basta. */
+    /** Agenda uma rodada se houver pendentes, sem esperar o resto da espera de uma que falhou. */
     public static void schedule(Context context) {
+        schedule(context, 0);
+    }
+
+    /** O mesmo ao abrir o app (Outbox.resume). */
+    static void scheduleOnOpen(Context context) {
+        schedule(context, RESUME_DELAY_SECONDS);
+    }
+
+    private static void schedule(Context context, int delaySeconds) {
         if (OutboxStore.get(context).countPending() == 0) return;
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(OutboxWorker.class)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
             .build();
-        // KEEP: a rodada em curso tambem pega o que entrar na fila enquanto ela roda
-        // (OutboxSender repete ate nao sobrar item novo).
-        WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, request);
+        // REPLACE: com KEEP, a rodada que ja falhou varias vezes podia esperar ate 5 h, e abrir o app
+        // ou lancar de novo nao adiantava nada. Trocar uma rodada em curso nao perde nem duplica: ela
+        // termina (o LOCK de OutboxSender segura a nova) e o client_id torna o reenvio seguro.
+        WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.REPLACE, request);
     }
 
     /**

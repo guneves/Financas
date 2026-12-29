@@ -124,6 +124,8 @@ def test_xlsx_whole_quantity_has_no_trailing_separator():
 def test_quantity_in_csv_drops_trailing_zeros():
     assert export_csv.format_cell(100, "quantity") == "100"
     assert export_csv.format_cell(0.123456, "quantity") == "0,123456"
+    # O Bitcoin tem 8 casas: 0,00001234 saia como 0,000012.
+    assert export_csv.format_cell(0.00001234, "quantity") == "0,00001234"
 
 
 # --- extrato -------------------------------------------------------------------

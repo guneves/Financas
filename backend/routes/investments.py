@@ -53,6 +53,7 @@ from services.corporate_actions import (
     ensure_outside_corporate_actions,
     is_bonus_movement,
     list_corporate_actions,
+    resync_bonuses,
 )
 from services.fixed_income import (
     finish_fixed_income_refresh,
@@ -641,6 +642,13 @@ def investment_detail(current_user_id, investment_id):
                 "DELETE FROM investment_transactions WHERE id = ? AND user_id = ?",
                 (investment_id, current_user_id),
             )
+            if existing_item:
+                try:
+                    resync_bonuses(conn, current_user_id, existing_item["asset_id"], existing_item["transaction_date"])
+                    validate_asset_transaction_backing(conn, current_user_id, existing_item["asset_id"])
+                except ValidationError as exc:
+                    conn.rollback()
+                    return validation_error(str(exc), 409)
         refresh_realized_results(current_user_id)
         return jsonify({"deleted": True}), 200
 
@@ -808,6 +816,15 @@ def investment_detail(current_user_id, investment_id):
                 current_user_id,
             ),
         )
+
+        try:
+            resync_bonuses(
+                conn, current_user_id, existing["asset_id"], min(transaction_date, existing["transaction_date"]),
+            )
+            validate_asset_transaction_backing(conn, current_user_id, existing["asset_id"])
+        except ValidationError as exc:
+            conn.rollback()
+            return validation_error(str(exc), 409)
 
         if "current_price" in payload:
             record_price_quote(

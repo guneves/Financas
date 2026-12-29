@@ -197,3 +197,30 @@ class TestCardPurchaseUndo:
         assert sorted(response["restored"]["cc_expenses"]) == sorted(row["id"] for row in installments)
         after = sorted((row["id"], row["amount"], row["invoice_month"]) for row in world.get("/api/cc-expenses"))
         assert after == before
+
+    def test_a_purchase_of_a_deleted_card_says_why_it_does_not_come_back(self, world, monkeypatch):
+        freeze(monkeypatch, date(2026, 10, 20))
+        card = world.card()
+        row = world.purchase(card, 50, "2026-10-10", "Livro")[0]
+        undo_id = world.call("delete", f"/api/cc-expenses/purchases/{row['id']}").get_json()["undo_id"]
+        world.call("delete", f"/api/credit-cards/{card['id']}")
+
+        response = world.client.post(f"/api/deleted/{undo_id}/restore", headers=world.auth)
+        assert response.status_code == 409
+        assert "cartão dessa compra foi excluído" in response.get_json()["error"]
+
+    def test_a_debit_purchase_comes_back_without_the_deleted_card(self, world):
+        account = world.account("Banco", "CHECKING")
+        card = world.client.post("/api/credit-cards", headers=world.auth, json={
+            "name": "Debito", "due_day": 10, "closing_day": 3, "debit_account_id": account["id"],
+        }).get_json()
+        created = world.client.post("/api/transactions", headers=world.auth, json={
+            "account_id": account["id"], "card_id": card["id"], "amount": 20, "date": "2026-10-10",
+            "category": "Mercado", "type": "EXPENSE",
+        }).get_json()
+        undo_id = world.call("delete", f"/api/transactions/{created['id']}").get_json()["undo_id"]
+        world.call("delete", f"/api/credit-cards/{card['id']}")
+
+        world.call("post", f"/api/deleted/{undo_id}/restore")
+        row = next(row for row in world.get("/api/transactions") if row["id"] == created["id"])
+        assert row == {**row, "amount": 20, "account_id": account["id"], "card_id": None}

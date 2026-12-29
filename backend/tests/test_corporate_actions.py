@@ -171,6 +171,44 @@ class TestSplit:
         ).status_code == 400
 
 
+def record_dividend(client, auth, asset_id, **fields):
+    response = client.post("/api/investment-proceeds", headers=auth, json={
+        "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "2026-01-20",
+        "payment_date": "2026-01-30", "amount_per_unit": 0.5, **fields,
+    })
+    assert response.status_code == 201, response.get_data(as_text=True)
+
+
+def dividend(client, auth):
+    [item] = client.get("/api/investment-proceeds", headers=auth).get_json()
+    return tuple(item[key] for key in (
+        "eligible_quantity", "amount_per_unit", "gross_amount", "cost_basis_at_record_date", "yield_on_cost_percent",
+    ))
+
+
+class TestProceedsBeforeTheEvent:
+    @pytest.mark.parametrize("fields, quantity, unit", [
+        ({"action_type": "SPLIT", "ratio_from": 1, "ratio_to": 2}, 200, 0.25),
+        ({"action_type": "REVERSE_SPLIT", "ratio_from": 10, "ratio_to": 1}, 10, 5.0),
+    ])
+    def test_the_yield_on_cost_does_not_change_with_the_event(self, client, auth, fields, quantity, unit):
+        """Num 1:2 as cotas do provento ficavam na base antiga: o custo caia pela metade e o YOC dobrava."""
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        record_dividend(client, auth, purchase["asset_id"])
+        before = dividend(client, auth)
+        assert before == (100, 0.5, 50, 1000, 5)
+        action = create_action(client, auth, purchase["asset_id"], **fields).get_json()
+        assert dividend(client, auth) == (quantity, unit, 50, 1000, 5)
+        assert client.delete(f"/api/corporate-actions/{action['id']}", headers=auth).status_code == 200
+        assert dividend(client, auth) == before
+
+    def test_a_proceed_from_the_event_on_is_left_alone(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        record_dividend(client, auth, purchase["asset_id"], record_date="2026-02-01", payment_date="2026-02-20", eligible_quantity=200)
+        create_action(client, auth, purchase["asset_id"])
+        assert dividend(client, auth) == (200, 0.5, 100, 1000, 10)
+
+
 class TestBonus:
     def test_bonus_adds_shares_at_the_attributed_cost_without_cash(self, client, auth):
         # A compra vai ao extrato; a bonificacao nao tem caixa nenhum.
@@ -196,8 +234,49 @@ class TestBonus:
         assert client.delete(f"/api/investments/{bonus_id}", headers=auth).status_code == 409
         assert client.patch(f"/api/investments/{bonus_id}", headers=auth, json={"quantity": 50}).status_code == 409
 
+    def test_the_bonus_follows_a_correction_of_the_purchase_it_came_from(self, client, auth):
+        """Corrigir ou excluir a compra deixava as cotas gratis da posicao antiga."""
+        first = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        second = buy(client, auth, quantity=100, price=12.0, date="2026-01-11")
+        create_action(client, auth, first["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1, bonus_unit_cost=2)
+        # Uma operacao depois da data ex impede desfazer o evento: corrigir e o caminho.
+        buy(client, auth, quantity=5, price=10.0, date="2026-03-10")
+        assert client.patch(f"/api/investments/{first['id']}", headers=auth, json={"quantity": 200}).status_code == 200
+        assert position(client, auth)["quantity"] == pytest.approx(335)
+        assert client.delete(f"/api/investments/{first['id']}", headers=auth).status_code == 200
+        held = position(client, auth)
+        assert held["quantity"] == pytest.approx(115)
+        assert held["total_invested"] == pytest.approx(1200 + 20 + 50)
+
+    def test_the_purchase_behind_the_whole_bonus_is_not_deleted(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        create_action(client, auth, purchase["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1)
+        response = client.delete(f"/api/investments/{purchase['id']}", headers=auth)
+        assert response.status_code == 409 and "bonificacao" in response.get_json()["error"]
+        assert position(client, auth)["quantity"] == pytest.approx(110)
+
+    def test_a_correction_that_leaves_the_sale_uncovered_changes_nothing(self, client, auth):
+        purchase = buy(client, auth, quantity=200, price=10.0, date="2026-01-10")
+        create_action(client, auth, purchase["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1)
+        assert post_movement(client, auth, quantity=110, price=9.0, date="2026-03-10", sale=True).status_code == 201
+        # 95 + 9,5 de bonificacao nao cobrem a venda de 110 (95 + 20 cobriam).
+        response = client.patch(f"/api/investments/{purchase['id']}", headers=auth, json={"quantity": 95})
+        assert response.status_code == 409
+        assert position(client, auth)["quantity"] == pytest.approx(110)
+
 
 class TestGuards:
+    def test_a_reverse_split_that_the_later_sales_do_not_fit_is_refused(self, client, auth):
+        """100 cotas viram 10, e a venda de 50 depois da data ex sumia com o ativo e o custo dele."""
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        assert post_movement(client, auth, quantity=50, price=12.0, date="2026-03-10", sale=True).status_code == 201
+        response = create_action(
+            client, auth, purchase["asset_id"], action_type="REVERSE_SPLIT", ratio_from=10, ratio_to=1,
+        )
+        assert response.status_code == 400 and "2026-03-10" in response.get_json()["error"]
+        assert position(client, auth)["quantity"] == pytest.approx(50)
+        assert client.get("/api/corporate-actions", headers=auth).get_json() == []
+
     def test_nothing_can_be_entered_before_the_event(self, client, auth):
         purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
         create_action(client, auth, purchase["asset_id"])

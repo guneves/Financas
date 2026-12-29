@@ -22,7 +22,7 @@ import CardShareSheet from './CardShareSheet'
 import CardRefundSheet from './CardRefundSheet'
 import CardPurchaseEditSheet from './CardPurchaseEditSheet'
 import { isShared, shareSummary } from '../../lib/sharing'
-import { mergeCardGroups } from '../../lib/cardGroups'
+import { invoiceHint, invoiceToPay, mergeCardGroups } from '../../lib/cardGroups'
 import useLancamentos from './useLancamentos'
 import { confirmAction } from '../../lib/confirm'
 import { queryErrorMessage, useQuery } from '../../lib/queries'
@@ -74,6 +74,9 @@ function cardGroupOf(card) {
       nearest: invoice.nearest,
       future: invoice.future,
       total: invoice.total,
+      paymentTotal: invoice.payment_total,
+      // Numa copia guardada de antes do campo, vale o debito do cartao.
+      autopay: invoice.autopay ?? Boolean(card.autopay_account_id),
       purchases: invoice.purchases.map((purchase) => purchaseRow(purchase, card.card_id)),
     })),
   }
@@ -192,17 +195,6 @@ export default function Cartoes() {
     return <Badge>Aberta</Badge>
   }
 
-  // Uma linha sob a fatura. O app nao paga fatura (dono, 2026-12-03): paga-se
-  // pelo app do banco e o Open Finance (ou o debito automatico) a baixa aqui.
-  const invoiceHint = (invoice, cardGroup) => {
-    if (invoice.total < 0) return 'O crédito do estorno abate a próxima fatura'
-    if (!invoice.closed) return invoice.closingDate ? `Fecha em ${formatDateBR(invoice.closingDate)}` : null
-    if (cardGroup.autopayAccountId && invoice.dueDate) {
-      return `Débito automático em ${formatDateBR(invoice.dueDate)}`
-    }
-    return 'Pague pelo app do banco — o Open Finance registra o pagamento.'
-  }
-
   const openCreditTotal = invoiceData?.open_total || 0
 
   // Sem cartao nao ha onde lancar compra nem estorno: fica so o link para
@@ -218,7 +210,8 @@ export default function Cartoes() {
     const key = `${cardGroup.cardId}|${invoice.invoiceKey}`
     const expanded = isInvoiceExpanded(key)
     const isNearest = key === nearestInvoice?.key
-    const hint = invoiceHint(invoice, cardGroup)
+    const hint = invoiceHint(invoice)
+    const toPay = invoiceToPay(invoice.total, invoice.paymentTotal)
 
     return (
       <div key={invoice.invoiceKey}>
@@ -238,11 +231,12 @@ export default function Cartoes() {
               </div>
               {/* No celular o valor desce para baixo do rotulo, para os selos
                   nao passarem por cima dele. */}
-              <p className="num mt-0.5 whitespace-nowrap font-semibold text-zinc-950 sm:hidden">{money(invoice.total)}</p>
+              <p className="num mt-0.5 whitespace-nowrap font-semibold text-zinc-950 sm:hidden">{money(toPay)}</p>
+              {toPay < invoice.total ? <p className="mt-0.5 text-xs text-zinc-500">Fatura de {money(invoice.total)}, menos o crédito do estorno</p> : null}
               {hint ? <p className="mt-0.5 text-xs text-zinc-500">{hint}</p> : null}
             </div>
           </button>
-          <p className="num hidden whitespace-nowrap font-semibold text-zinc-950 sm:block">{money(invoice.total)}</p>
+          <p className="num hidden whitespace-nowrap font-semibold text-zinc-950 sm:block">{money(toPay)}</p>
         </div>
 
         <Expand open={expanded} innerClassName="px-3 pb-4 sm:px-5">
@@ -401,7 +395,7 @@ export default function Cartoes() {
       <PageHeader
         title="Cartões"
         description={nearestInvoice
-          ? `Próxima fatura: ${nearestInvoice.cardGroup.cardName} ${formatInvoiceLabel(nearestInvoice.invoice.invoiceMonth, nearestInvoice.invoice.invoiceYear)} · ${money(nearestInvoice.invoice.total)} · ${money(openCreditTotal)} em aberto nos cartões`
+          ? `Próxima fatura: ${nearestInvoice.cardGroup.cardName} ${formatInvoiceLabel(nearestInvoice.invoice.invoiceMonth, nearestInvoice.invoice.invoiceYear)} · ${money(invoiceToPay(nearestInvoice.invoice.total, nearestInvoice.invoice.paymentTotal))} · ${money(openCreditTotal)} em aberto nos cartões`
           : 'Faturas em aberto por cartão.'}
         actions={headerActions}
       />

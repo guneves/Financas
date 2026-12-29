@@ -81,6 +81,14 @@ test('the saved metadata comes back as the form', () => {
   assert.equal(fixedIncomeFormFromMetadata().rate, '')
 })
 
+test('a rate with many decimals goes through the edit form unchanged', () => {
+  for (const cdi of [1.10123456, 1.1, 0.07, 1.0333333]) {
+    assert.equal(fixedIncomeMetadataFromForm(fixedIncomeFormFromMetadata({ fixed_income_type: 'CDB', cdi_percentage: cdi })).cdi_percentage, cdi)
+  }
+  const selic = { fixed_income_type: 'TESOURO', rate_type: 'POS', indexer: 'SELIC', annual_rate: 0.0007123 }
+  assert.equal(fixedIncomeMetadataFromForm(fixedIncomeFormFromMetadata(selic)).annual_rate, 0.0007123)
+})
+
 test('rate modes, labels and placeholders', () => {
   assert.equal(rateModeOf({ rate_type: 'PRE', indexer: 'IPCA' }), 'PRE')
   assert.equal(rateModeOf({ rate_type: 'POS', indexer: 'IPCA' }), 'IPCA')

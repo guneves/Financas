@@ -20,7 +20,7 @@ from collections import namedtuple
 CSV_DELIMITER = ";"
 BOM = "﻿"
 
-# kind: "text", "date" (AAAA-MM-DD), "money" (2 casas), "quantity" (ate 6
+# kind: "text", "date" (AAAA-MM-DD), "money" (2 casas), "quantity" (ate 8
 # casas: cotas fracionadas) ou "percent" (12.5 quer dizer 12,5%).
 Column = namedtuple("Column", ["key", "header", "kind", "value"])
 
@@ -271,8 +271,8 @@ def format_cell(value, kind):
         number = to_number(value)
         if number is None:
             return ""
-        # Ate 6 casas, sem zeros a direita: 100 cotas saem "100", nao "100,000000".
-        text = f"{number:.6f}".rstrip("0").rstrip(".")
+        # Ate 8 casas (o satoshi), sem zeros a direita: 100 cotas saem "100".
+        text = f"{number:.8f}".rstrip("0").rstrip(".")
         return text.replace(".", ",")
     text = str(value)
     if kind == "text" and text.startswith(FORMULA_STARTS):

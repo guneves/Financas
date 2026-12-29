@@ -14,6 +14,7 @@ import br.financas.app.core.formatDateBR
 import br.financas.app.data.CardInvoiceDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.InvoiceCardDto
+import br.financas.app.data.NextInvoiceDto
 import br.financas.app.data.PurchaseInstallmentDto
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -72,14 +73,35 @@ object CardRules {
     /** O aviso de quem paga a fatura do app do banco (o app nao paga fatura; dono, 2026-12-03). */
     const val PAY_AT_BANK = "Pague pelo app do banco — o Open Finance registra o pagamento."
 
+    const val COVERED = "Coberta pelo crédito do estorno"
+
+    /**
+     * O que falta pagar de uma fatura, o valor em destaque nela: o total menos o credito que veio das
+     * anteriores (payment_total), nunca menos que zero. Uma em credito mostra o credito.
+     */
+    fun toPay(total: BigDecimal, paymentTotal: BigDecimal?): BigDecimal =
+        if (paymentTotal == null || total.signum() <= 0 || paymentTotal >= total) total else paymentTotal.max(BigDecimal.ZERO)
+
+    /** O credito de um estorno cobre a fatura inteira: nada a pagar nem a debitar. */
+    fun covered(total: BigDecimal, paymentTotal: BigDecimal?): Boolean =
+        total.signum() >= 0 && paymentTotal != null && paymentTotal.signum() <= 0
+
+    /** O total das proximas faturas do Inicio: a soma do que cada linha mostra. */
+    fun nextInvoicesToPay(invoices: List<NextInvoiceDto>, total: BigDecimal): BigDecimal =
+        invoices.fold(total) { sum, item -> sum - item.total + toPay(item.total, item.paymentTotal) }
+
     /**
      * Uma linha sob a fatura (invoiceHint da web): o credito, o fechamento, o debito automatico ou,
      * numa fechada sem ele, que se paga pelo banco; null sem nada a dizer.
      */
     fun invoiceHint(invoice: CardInvoiceDto, autopayAccountId: String?): String? {
         if (invoice.total.signum() < 0) return "O crédito do estorno abate a próxima fatura"
+        if (covered(invoice.total, invoice.paymentTotal)) return COVERED
         if (!invoice.closed) return invoice.closingDate?.takeIf { it.isNotEmpty() }?.let { "Fecha em ${formatDateBR(it)}" }
-        if (!autopayAccountId.isNullOrEmpty() && !invoice.dueDate.isNullOrEmpty()) {
+        val autopay = invoice.autopay ?: !autopayAccountId.isNullOrEmpty()
+        if (autopay && !invoice.dueDate.isNullOrEmpty()) {
+            // Venceu e nao saiu: faltou saldo na conta do debito.
+            if (invoice.pastDue) return "Débito automático sem saldo"
             return "Débito automático em ${formatDateBR(invoice.dueDate)}"
         }
         return PAY_AT_BANK
@@ -98,7 +120,7 @@ object CardRules {
     fun headerDescription(cards: List<InvoiceCardDto>, openTotal: BigDecimal): String {
         val (card, invoice) = nearest(cards) ?: return "Faturas em aberto por cartão."
         return "Próxima fatura: ${card.cardName} ${formatInvoiceLabel(invoice.invoiceMonth, invoice.invoiceYear)} · " +
-            "${formatCurrency(invoice.total)} · ${formatCurrency(openTotal)} em aberto nos cartões"
+            "${formatCurrency(toPay(invoice.total, invoice.paymentTotal))} · ${formatCurrency(openTotal)} em aberto nos cartões"
     }
 
     /** "Fecha dia N · vence dia M" (+ " · débito automático em <conta>"). */

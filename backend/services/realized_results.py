@@ -84,6 +84,12 @@ def days_between_dates(start_date, end_date):
     return max((end - start).days, 0)
 
 
+def rounded_quantity(quantity):
+    """Oito casas (o satoshi), nunca zero: o banco so aceita quantidade > 0, e a
+    venda de 0,0000004 BTC virava 0 e derrubava toda leitura da carteira."""
+    return round(quantity, 8) or quantity
+
+
 def realized_result_record(investment, *, quantity, gross_proceeds, fees, cost_basis, tax_amount, tax_rate, metadata):
     quantity = abs(safe_float(quantity))
     gross_proceeds = max(safe_float(gross_proceeds), 0)
@@ -105,7 +111,7 @@ def realized_result_record(investment, *, quantity, gross_proceeds, fees, cost_b
             investment.get("quantity"),
             investment.get("metadata") or {},
         ),
-        "quantity": round(quantity, 6),
+        "quantity": rounded_quantity(quantity),
         "average_cost": rounded_money(average_cost),
         "gross_proceeds": rounded_money(gross_proceeds),
         "fee_amount": rounded_money(fees),
@@ -142,7 +148,7 @@ def build_variable_realized_result(investment):
     tax_rate = realized_tax_rate(asset_class, metadata)
     tax_amount = max(profit, 0) * tax_rate
     allocation = {
-        "quantity": round(sold_quantity, 6),
+        "quantity": rounded_quantity(sold_quantity),
         "unit_cost": rounded_money(average_cost),
         "cost_basis": rounded_money(cost_basis),
         "gross_proceeds": rounded_money(gross_proceeds),
@@ -190,7 +196,7 @@ def build_fixed_income_realized_result(investment, investments_by_id):
     allocation = {
         "buy_transaction_id": related_id,
         "purchase_date": purchase_date,
-        "quantity": round(quantity, 6),
+        "quantity": rounded_quantity(quantity),
         "unit_cost": rounded_money(cost_basis / quantity if quantity > 0 else cost_basis),
         "cost_basis": rounded_money(cost_basis),
         "holding_days": holding_days,

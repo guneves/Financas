@@ -48,6 +48,13 @@ export function normalizeAssetName(value) {
   return String(value || '').trim().toUpperCase()
 }
 
+// A cotacao que uma compra grava: a que o ativo ja tem na carteira, senao o preco
+// pago. Na renda fixa a "cotacao" e o valor do titulo inteiro, e cada compra e um
+// titulo: a de outro com o mesmo nome fazia um CDB de mil valer os doze mil dele.
+export function buyQuote(existingAsset, { fixedIncome, price }) {
+  return existingAsset && !fixedIncome ? existingAsset.current_price : price
+}
+
 // O ativo da carteira pedido por quem abriu na venda: o da linha de Posicao
 // (initialAssetId) ou o do `prefill`, pelo ticker. Uma compra nao pede nenhum.
 export function requestedSaleAsset(assets, { prefill, initialAssetId }) {

@@ -24,6 +24,7 @@ from services.accounts import (
     resolve_category,
     transfer_amount_for,
 )
+from services.card_payload import fetch_purchase_by_client_id
 from services.inbox import TRANSFER_CATEGORY
 from services.inbox_decisions import absorb_created, absorb_other_side
 from services.invoices import apply_due_autopay
@@ -122,6 +123,8 @@ def transactions(current_user_id):
                 if existing["type"] == "TRANSFER":
                     return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
                 return jsonify(serialize_transaction(existing)), 200
+            if fetch_purchase_by_client_id(conn, current_user_id, client_id):
+                return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
             amount = parse_money(payload, "amount", "Valor")
             date_value = require_date(payload, "date", "Data")
             description = optional_string(payload, "description")

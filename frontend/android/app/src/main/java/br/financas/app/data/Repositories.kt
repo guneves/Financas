@@ -9,6 +9,7 @@ import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Uma leitura vista pela tela. Primeiro a copia guardada (se houver), depois a nova; se a nova
@@ -40,7 +41,28 @@ class CachedReader(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
+    // Duas leituras do mesmo endereco podem estar no ar (gravar relê com a de antes sem resposta). A
+    // de antes que chega por ultimo traz o dado de antes de gravar: vale a mais nova, ja guardada,
+    // na copia e nas telas (o Inicio, o Extrato, Cartoes).
+    private val started = AtomicLong()
+    private val answered = HashMap<String, Long>()
+
+    /** Guarda a resposta desta leitura; false quando uma mais nova ja respondeu. */
+    private fun store(key: String, reading: Long, body: String): CachedBody? = synchronized(answered) {
+        if (reading < (answered[key] ?: 0L)) return null
+        answered[key] = reading
+        cache.put(key, body)
+    }
+
+    // A resposta da leitura mais nova que [reading], se houver uma.
+    private fun <T> newer(key: String?, reading: Long, deserializer: DeserializationStrategy<T>): Load.Fresh<T>? {
+        if (key == null || synchronized(answered) { answered[key] ?: 0L } <= reading) return null
+        val entry = cache.get(key) ?: return null
+        return decodeOrNull(entry.body, deserializer)?.let { Load.Fresh(it, entry.storedAt) }
+    }
+
     fun <T> read(path: String, deserializer: DeserializationStrategy<T>): Flow<Load<T>> = flow {
+        val reading = started.incrementAndGet()
         val user = userId()
         val key = user?.let { "$it $path" }
         val cached = key?.let { cache.get(it) }?.let { entry ->
@@ -57,10 +79,11 @@ class CachedReader(
             } catch (error: IllegalArgumentException) {
                 throw ApiException.BadResponse(error)
             }
-            val stored = if (key != null) cache.put(key, body).storedAt else System.currentTimeMillis()
-            Load.Fresh(value, stored)
+            val stored = if (key != null) store(key, reading, body)?.storedAt else null
+            newer(key, reading, deserializer) ?: Load.Fresh(value, stored ?: System.currentTimeMillis())
         } catch (error: ApiException) {
-            Load.Failed(error, cached)
+            // Um 401 sempre aparece: a sessao acabou.
+            (if (error is ApiException.Unauthorized) null else newer(key, reading, deserializer)) ?: Load.Failed(error, cached)
         }
         emit(outcome)
     }.flowOn(io)

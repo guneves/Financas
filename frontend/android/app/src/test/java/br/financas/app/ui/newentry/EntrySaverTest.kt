@@ -4,6 +4,7 @@
 package br.financas.app.ui.newentry
 
 import br.financas.app.data.ApiException
+import br.financas.app.outbox.OutboxRules
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,7 +37,8 @@ class EntrySaverTest {
             stored[item.getString("client_id")] = item
         }
 
-        override fun remove(clientId: String) {
+        override fun remove(clientId: String, keep: (JSONObject) -> Boolean) {
+            if (stored[clientId]?.let(keep) == true) return
             stored.remove(clientId)
             removed.add(clientId)
         }
@@ -54,6 +56,7 @@ class EntrySaverTest {
         val posts = mutableListOf<Pair<String, JSONObject>>()
         val queue = FakeQueue()
         var ids = 0
+        var formGone: (Int) -> Boolean = { false }
 
         /** O que estava na fila no instante do POST (o item ja guardado antes do envio). */
         val storedDuringPost = mutableListOf<Set<String>>()
@@ -69,6 +72,7 @@ class EntrySaverTest {
             userId = { user },
             now = { 0L },
             newClientId = { ids += 1; "gerado-$ids-0000" },
+            formGone = { formGone(it) },
         )
     }
 
@@ -203,6 +207,21 @@ class EntrySaverTest {
     }
 
     @Test
+    fun withTheFormGoneAnExpiredSessionOrAServerErrorKeepsTheItem() = runTest {
+        // O sheet fechou com o envio no ar: o que foi digitado so existe na fila.
+        for (error in listOf(ApiException.Unauthorized("Token expirado"), ApiException.Http(502, null))) {
+            val fake = Fake(answer = { _, _ -> throw error }).apply { formGone = { true } }
+            assertTrue(fake.saver().create("EXPENSE", payload) is SaveResult.Queued)
+            assertEquals(setOf("gerado-1-0000"), fake.queue.stored.keys)
+            assertEquals(1, fake.queue.schedules)
+        }
+        // Uma recusa de verdade continua recusa: reenviar daria no mesmo.
+        val refused = Fake(answer = { _, _ -> throw ApiException.Http(400, "Data invalida.") }).apply { formGone = { true } }
+        assertEquals(SaveResult.Refused(400, "Data invalida."), refused.saver().create("EXPENSE", payload))
+        assertTrue(refused.queue.stored.isEmpty())
+    }
+
+    @Test
     fun withoutAUserNothingIsKept() = runTest {
         // Um item sem user_id nunca seria enviado (o remetente so manda os do usuario logado).
         for (user in listOf(null, "")) {
@@ -244,6 +263,30 @@ class EntrySaverTest {
         })
         assertTrue(fake.saver().create("EXPENSE", payload) is SaveResult.Saved)
         assertTrue(fake.queue.stored.isEmpty())
+    }
+
+    @Test
+    fun aCorrectionMadeDuringThePostStaysQueued() = runTest {
+        // Fechou o sheet com o envio no ar e corrigiu em Pendentes (NewEntryViewModel.updatePending):
+        // a resposta e a do valor antigo, e a correcao segue na fila para o envio dela.
+        val answers = listOf<() -> String>(
+            { "{\"id\":\"t1\"}" },
+            { throw ApiException.Http(400, "Categoria esta arquivada.") },
+            { throw ApiException.Unauthorized("Token expirado") },
+        )
+        for (answer in answers) {
+            lateinit var fake: Fake
+            fake = Fake(answer = { _, body ->
+                val sent = JSONObject(body)
+                val id = sent.getString("client_id")
+                fake.queue.put(OutboxRules.editedItem(fake.queue.stored.getValue(id), "EXPENSE", JSONObject(body).put("amount", 50)))
+                answer()
+            })
+            fake.saver().create("EXPENSE", payload)
+            val kept = fake.queue.stored.getValue("gerado-1-0000")
+            assertEquals(50, kept.getJSONObject("payload").getInt("amount"))
+            assertEquals("pending", kept.getString("status"))
+        }
     }
 
     @Test

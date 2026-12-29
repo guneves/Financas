@@ -239,6 +239,28 @@ test('item corrigido: o servidor devolver a versao antiga nao passa por entregue
   assert.equal(deliveredDiffers({ ...card, payload: { ...card.payload, total_amount: 90 } }, rows), true)
 })
 
+// Pares nativos: OutboxRulesTest.java (aCorrectedCategoryOrDescriptionThatDidNotArriveIsADifference,
+// theDescriptionTheServerChoseIsNotADifference).
+test('item corrigido: a categoria ou a descricao que nao chegou tambem e diferenca', () => {
+  const edited = item('EXPENSE', { amount: 50, date: '2026-10-16', account_id: 'a1', category_id: 'lazer', description: 'Cinema ' })
+  const row = { amount: 50, date: '2026-10-16', type: 'EXPENSE', account_id: 'a1', category_id: 'lazer', description: 'Cinema' }
+  assert.equal(deliveredDiffers(edited, row), false)
+  assert.equal(deliveredDiffers(edited, { ...row, category_id: 'mercado' }), true)
+  assert.equal(deliveredDiffers(edited, { ...row, category_id: null }), true)
+  assert.equal(deliveredDiffers(edited, { ...row, description: 'Mercado' }), true)
+
+  const purchase = item('CARD', { total_amount: 50, installments: 1, purchase_date: '2026-10-16', card_id: 'c7', category_id: 'lazer', description: 'Cinema' })
+  const part = { amount: 50, purchase_date: '2026-10-16', card_id: 'c7', category_id: 'lazer', description: 'Cinema' }
+  assert.equal(deliveredDiffers(purchase, [part]), false)
+  assert.equal(deliveredDiffers(purchase, [{ ...part, category_id: 'mercado' }]), true)
+})
+
+test('a descricao que o servidor escolheu nao e diferenca', () => {
+  const transfer = item('TRANSFER', { amount: 7, date: '2026-10-16', account_id: 'a', transfer_account_id: 'b', description: '' })
+  const row = { amount: 7, date: '2026-10-16', account_id: 'a', transfer_account_id: 'b', description: 'Conta A -> Conta B', category_id: null }
+  assert.equal(deliveredDiffers(transfer, row), false)
+})
+
 test('contagem por estado', () => {
   assert.deepEqual(
     countByStatus([item('EXPENSE', {}), item('EXPENSE', {}), item('EXPENSE', {}, { status: NEEDS_ATTENTION })]),

@@ -113,7 +113,7 @@ private fun ContributionPanel(data: AllocationDto, viewModel: AlocacaoViewModel)
             Field(stringResource(R.string.inv_aloc_contribution), hint = stringResource(R.string.inv_aloc_contribution_hint)) {
                 AppTextField(viewModel.contributionText, viewModel::typeContribution, placeholder = "0,00", keyboardType = KeyboardType.Decimal)
             }
-            if (viewModel.contribution.signum() > 0) {
+            if (viewModel.suggestionsReady) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     data.classes.filter { (it.suggested ?: BigDecimal.ZERO).signum() > 0 }.forEach {
                         Badge("${PortfolioView.classLabel(it.assetClass)}: ${moneyOrMasked(it.suggested, viewModel.hidden)}", BadgeTone.INFO)
@@ -177,7 +177,7 @@ private fun AllocationBar(percent: BigDecimal?, target: BigDecimal?) {
 private fun ClassesPanel(data: AllocationDto, viewModel: AlocacaoViewModel) {
     val palette = LocalPalette.current
     val hidden = viewModel.hidden
-    val hasContribution = viewModel.contribution.signum() > 0 && data.hasClassTargets
+    val hasContribution = viewModel.suggestionsReady && data.hasClassTargets
     val money = { value: BigDecimal -> moneyOrMasked(value, hidden) }
     Panel {
         Column(Modifier.padding(vertical = 16.dp)) {

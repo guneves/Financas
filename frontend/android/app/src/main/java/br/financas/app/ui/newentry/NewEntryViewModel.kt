@@ -89,10 +89,11 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
         post = { path, body -> graph.creationApi.send("POST", path, body) },
         queue = object : EntryQueue {
             override fun put(item: org.json.JSONObject) = OutboxStore.get(app).put(item)
-            override fun remove(clientId: String) = OutboxStore.get(app).remove(clientId)
+            override fun remove(clientId: String, keep: (org.json.JSONObject) -> Boolean) = OutboxStore.get(app).removeUnless(clientId, keep)
             override fun schedule() = OutboxWorker.schedule(app)
         },
         userId = { graph.sessionUserId() },
+        formGone = { cleared },
     )
 
     /**

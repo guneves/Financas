@@ -103,13 +103,19 @@ class ScreenLoad<T> {
 
     // O que a ultima leitura pediu, e o que o valor na tela responde.
     private var asked: Any? = null
-    private var shown: Any? = null
+    private var shown by mutableStateOf<Any?>(null)
+
+    // Quando o valor na tela chegou do servidor: uma copia mais velha nunca volta por cima dele.
+    private var shownAt = 0L
 
     /**
      * A leitura acabou sem nada para mostrar (sem conexao e sem copia, ou o servidor recusou): a
      * tela mostra o [LoadFailedState] com "Tentar de novo" no lugar do aviso.
      */
     val failedEmpty: Boolean get() = value == null && loaded && (offline || error.isNotEmpty())
+
+    /** O valor na tela responde a [query]? Falso enquanto a resposta dela nao chega (ou se falhou). */
+    fun answers(query: Any?): Boolean = value != null && shown == query
 
     /** O texto do que deu errado: o erro do servidor ou o "sem conexao". */
     val failureText: String get() = error.ifEmpty { offlineText }
@@ -122,12 +128,25 @@ class ScreenLoad<T> {
     }
 
     /**
+     * O que uma escrita devolveu (o servidor ja gravou): entra na tela, e nem uma leitura pedida
+     * antes nem a copia guardada, que e de antes, o desfazem.
+     */
+    fun saved(next: T, now: Long = System.currentTimeMillis()) {
+        answered = ++readings
+        show(next, asked, now)
+        loaded = true
+        offline = false
+        error = ""
+    }
+
+    /**
      * Le [flow] para dentro desta leitura; [accept] recusa uma copia que nao serve (o plano de antes
      * de 038). [query] e o que esta leitura pediu (o ano, o periodo, os filtros), nas telas que
      * trocam: a resposta anterior fica na tela ate a nova chegar, e sai se a nova falhar sem copia
-     * (mostraria os numeros de um periodo com o nome de outro).
+     * (mostraria os numeros de um periodo com o nome de outro). Com [keeps] o valor fica mesmo assim,
+     * na tela em que so uma parte depende do pedido e pergunta por [answers].
      */
-    suspend fun collect(app: Application, flow: Flow<Load<T>>, failure: Int, query: Any? = null, accept: (T) -> Boolean = { true }) =
+    suspend fun collect(app: Application, flow: Flow<Load<T>>, failure: Int, query: Any? = null, keeps: Boolean = false, accept: (T) -> Boolean = { true }) =
         collect(
             LoadTexts(
                 offline = { app.getString(R.string.lanc_offline, storedTimeLabel(it)) },
@@ -137,23 +156,24 @@ class ScreenLoad<T> {
             ),
             flow,
             query,
+            keeps,
             accept,
         )
 
     /** O mesmo, com os textos ja resolvidos (ScreenLoadTest). */
-    internal suspend fun collect(texts: LoadTexts, flow: Flow<Load<T>>, query: Any? = null, accept: (T) -> Boolean = { true }) {
+    internal suspend fun collect(texts: LoadTexts, flow: Flow<Load<T>>, query: Any? = null, keeps: Boolean = false, accept: (T) -> Boolean = { true }) {
         val reading = ++readings
         asked = query
         flow.collect { load ->
             if (reading < answered || query != asked) return@collect
             when (load) {
                 is Load.Cached -> if (accept(load.value)) {
-                    show(load.value, query)
+                    if (value == null || query != shown || load.storedAt >= shownAt) show(load.value, query, load.storedAt)
                     loaded = true
-                    offlineText = texts.offline(load.storedAt)
+                    offlineText = texts.offline(shownAt)
                 }
                 is Load.Fresh -> {
-                    if (accept(load.value)) show(load.value, query)
+                    if (accept(load.value)) show(load.value, query, load.storedAt)
                     answered = reading
                     loaded = true
                     offline = false
@@ -162,7 +182,7 @@ class ScreenLoad<T> {
                 is Load.Failed -> {
                     loaded = true
                     val copy = load.cached?.takeIf { accept(it.value) }
-                    if (copy == null && query != shown) value = null
+                    if (copy == null && query != shown && !keeps) value = null
                     when (val failed = load.error) {
                         is ApiException.Network, is ApiException.BadResponse -> {
                             offline = true
@@ -176,9 +196,10 @@ class ScreenLoad<T> {
         }
     }
 
-    private fun show(next: T, query: Any?) {
+    private fun show(next: T, query: Any?, at: Long) {
         value = next
         shown = query
+        shownAt = at
     }
 }
 

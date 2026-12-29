@@ -57,13 +57,13 @@ WORKBOOK_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </Relationships>"""
 
 # numFmtId 3 = "#,##0", 4 = "#,##0.00" e 10 = "0.00%" sao embutidos; 164/165 sao
-# nossos. O Excel sempre imprime a virgula de "#,##0.######", mesmo sem casas
+# nossos. O Excel sempre imprime a virgula de "#,##0.########", mesmo sem casas
 # ("3.024,"), entao quantidade inteira usa o 3.
 STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="2">
 <numFmt numFmtId="164" formatCode="dd/mm/yyyy"/>
-<numFmt numFmtId="165" formatCode="#,##0.######"/>
+<numFmt numFmtId="165" formatCode="#,##0.########"/>
 </numFmts>
 <fonts count="2">
 <font><sz val="11"/><name val="Calibri"/></font>
@@ -138,7 +138,7 @@ def value_cell(ref, value, kind):
             return ""
         if kind == "percent":
             number = number / 100
-        if kind == "quantity" and round(number, 6).is_integer():
+        if kind == "quantity" and round(number, 8).is_integer():
             return number_cell(ref, number, STYLE_QUANTITY_WHOLE)
         return number_cell(ref, number, KIND_STYLES[kind])
     return text_cell(ref, value)

@@ -95,6 +95,23 @@ def test_create_account_with_initial_balance(client, auth):
     assert balance_of(list_accounts(client, auth), "Poupanca") == 1500.5
 
 
+@pytest.mark.parametrize("value", [1e308, -1e308, 1_000_000_000_001])
+def test_an_initial_balance_beyond_the_money_limit_is_refused(client, auth, value):
+    """O mesmo teto da edicao: um valor desses zerava o saldo total do Inicio."""
+    response = client.post(
+        "/api/accounts", json={"name": "Digitada errado", "type": "CHECKING", "initial_balance": value}, headers=auth,
+    )
+    assert response.status_code == 400, response.get_data(as_text=True)
+    assert "Saldo inicial" in response.get_json()["error"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"initial_balance": None}, {"initial_balance": ""}, {"initial_balance": 0}])
+def test_an_account_without_initial_balance_starts_at_zero(client, auth, extra):
+    response = client.post("/api/accounts", json={"name": "Vazia", "type": "CHECKING", **extra}, headers=auth)
+    assert response.status_code == 201, response.get_data(as_text=True)
+    assert response.get_json()["initial_balance"] == 0
+
+
 def test_initial_balance_is_rounded_half_up(client, auth):
     account = create_account(client, auth, "Meia Ponta", initial_balance=10.125)
     assert account["initial_balance"] == 10.13

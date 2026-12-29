@@ -4,6 +4,7 @@ import {
   buildInvestmentStatement,
   entryDetail,
   groupEntriesByDay,
+  movementDateValue,
   movementEntry,
   proceedEntry,
   statementTotals,
@@ -30,6 +31,14 @@ test('a operacao leva o id para ser excluida; bonificacao nao se exclui', () => 
   assert.equal(movementEntry(buy).deletable, true)
   assert.equal(movementEntry(sale).deletable, true)
   assert.equal(movementEntry(bonus).deletable, false)
+})
+
+test('sem data no metadata vale a gravada na operacao, nao o created_at em UTC', () => {
+  const late = { ...buy, metadata: {}, transaction_date: '2026-06-30', created_at: '2026-07-01T01:30:00.000Z' }
+  assert.equal(movementEntry(late).date, '2026-06-30')
+  // A edicao em Operacoes parte da mesma data.
+  assert.equal(movementDateValue(late), '2026-06-30')
+  assert.equal(movementDateValue({ ...late, metadata: { purchase_date: '2026-06-10' } }), '2026-06-10')
 })
 
 test('renda fixa e aporte/resgate, sem quantidade', () => {

@@ -30,6 +30,7 @@ import {
 import { recurringApi } from '../lib/dataApi'
 import { dismissAttention, useAttentionItems, useDismissedAttention, useHome, useHomePanels, useInicioBudget } from '../lib/attention'
 import { invoiceMonthKey, invoicesAllClosed, undismissedItems } from '../lib/attentionRules'
+import { INVOICE_COVERED, invoiceCovered, invoiceToPay, nextInvoicesToPay } from '../lib/cardGroups'
 import { AttentionCards } from '../components/Attention'
 import { useOutbox } from '../lib/outbox'
 import { ACCOUNT_KINDS, PENDING } from '../lib/outboxRules'
@@ -199,7 +200,7 @@ export default function Dashboard() {
   // fatura do mes que vem" deixava de fora quem fecha antes de vencer no mesmo
   // mes (fecha 3, vence 10): a de novembro, fechada, so aparecia vencida.
   const nextInvoices = home?.next_invoices || NO_ITEMS
-  const nextInvoiceTotal = home?.next_invoices_total || 0
+  const nextInvoiceTotal = nextInvoicesToPay(nextInvoices)
   // Os meses delas: com cartoes de ciclos diferentes, pode ser mais de um.
   const nextInvoiceMonths = useMemo(() => [...new Set(nextInvoices.map(invoiceMonthKey))].sort(), [nextInvoices])
 
@@ -756,7 +757,7 @@ function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
   // aberto, o topo mostra quando o aberto fecha e a linha do fechado leva o selo.
   const allClosed = invoicesAllClosed(invoices)
   // O app nao paga fatura (dono, 2026-12-03): com uma fechada, so o lembrete.
-  const anyClosed = invoices.some((invoice) => invoice.payable)
+  const anyClosed = invoices.some((invoice) => invoice.payable && !invoiceCovered(invoice.total, invoice.payment_total))
   return (
     <Panel className="space-y-3 p-5 sm:p-6">
       <Link to="/lancamentos/cartoes" className="flex items-center gap-4">
@@ -798,6 +799,7 @@ function NextInvoiceTile({ total, closingDate, label, invoices, expenses }) {
 function InvoiceDropdown({ invoice, expenses, closedBadge }) {
   const money = usePrivateFormatter(formatCurrency)
   const [open, setOpen] = useState(false)
+  const toPay = invoiceToPay(invoice.total, invoice.payment_total)
   const items = expenses.filter((item) => (
     item.card_id === invoice.card_id && item.invoice_month === invoice.invoice_month && item.invoice_year === invoice.invoice_year
   ))
@@ -812,9 +814,14 @@ function InvoiceDropdown({ invoice, expenses, closedBadge }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-zinc-900">{invoice.card_name || 'Cartão'}</span>
           <span className="block text-xs text-zinc-500">{monthLabel(invoiceMonthKey(invoice))}</span>
+          {toPay < invoice.total ? (
+            <span className="block text-xs text-zinc-500">
+              {invoiceCovered(invoice.total, invoice.payment_total) ? INVOICE_COVERED : `Fatura de ${money(invoice.total)}, menos o crédito do estorno`}
+            </span>
+          ) : null}
         </span>
         {closedBadge ? <Badge tone="warning">Fechada</Badge> : null}
-        <span className="whitespace-nowrap text-sm font-semibold tabular text-zinc-950">{money(invoice.total)}</span>
+        <span className="whitespace-nowrap text-sm font-semibold tabular text-zinc-950">{money(toPay)}</span>
         <ChevronDown className={cx('h-4 w-4 shrink-0 text-zinc-500 transition-transform', open && 'rotate-180')} />
       </button>
       {open ? (

@@ -16,7 +16,7 @@ import {
   SummaryPanel,
   cx,
 } from '../../components/ui'
-import { formatCurrency, formatSignedCurrency, formatUnitCurrency, getLocalDateString } from '../../lib/format'
+import { formatCurrency, formatQuantity, formatSignedCurrency, formatUnitCurrency, getLocalDateString } from '../../lib/format'
 import { MASKED_TEXT, usePrivateFormatter } from '../../lib/privacy'
 import { queryErrorMessage, useQuery } from '../../lib/queries'
 import { useProceedsSync } from '../../lib/proceedsSync'
@@ -55,8 +55,6 @@ function amountClass(entry) {
   return entry.amount > 0 ? 'text-emerald-700' : 'text-zinc-950'
 }
 
-const quantityText = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
-
 export default function ExtratoInvestimentos({ viewSwitch }) {
   useProceedsSync()
   const [kind, setKind] = useState('ALL')
@@ -80,7 +78,7 @@ export default function ExtratoInvestimentos({ viewSwitch }) {
   const money = usePrivateFormatter(formatCurrency)
   const signed = usePrivateFormatter(formatSignedCurrency)
   const unitMoney = usePrivateFormatter(formatUnitCurrency)
-  const quantity = usePrivateFormatter(quantityText, MASKED_TEXT)
+  const quantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
 
   const today = getLocalDateString()
   const entries = useMemo(
