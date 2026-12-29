@@ -278,7 +278,7 @@ def import_source_id(account_id, row, seen):
         base = statement_import.ofx_source_id(account_id, row["fitid"])
     else:
         base = statement_import.row_hash(
-            account_id, row["date"], row["amount"], row.get("description")
+            account_id, row["date"], row["amount"], row.get("source_description") or row.get("description")
         )
     occurrence = seen.get(base, 0)
     seen[base] = occurrence + 1

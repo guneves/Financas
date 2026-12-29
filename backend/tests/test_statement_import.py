@@ -578,3 +578,19 @@ def test_an_ofx_full_of_open_tags_does_not_hold_the_server(client, auth):
     started = time.monotonic()
     assert preview(client, auth, "<STMTTRN>" * 20_000).status_code == 200
     assert time.monotonic() - started < 3
+
+
+def test_an_ofx_description_comes_without_the_file_escapes(client, auth):
+    """O OFX escreve & como &amp;: "C&A" aparecia como "C&amp;A" no Extrato."""
+    content = OFX.replace("PADARIA DO ZE", "C&amp;A &lt;LOJA 1&gt;")
+    body = preview(client, auth, content).get_json()
+    assert body["rows"][0]["description"] == "C&A <LOJA 1>"
+
+
+def test_a_file_imported_before_the_escapes_were_read_is_not_imported_again(client, auth):
+    """Sem FITID a chave sai da descricao: ela continua a do texto do arquivo."""
+    content = OFX.replace("PADARIA DO ZE", "C&amp;A").replace("<FITID>ABC1", "")
+    body = preview(client, auth, content).get_json()
+    account_id = body["account_id"]
+    assert body["rows"][0]["source_id"] == statement_import.row_hash(account_id, "2026-09-01", 1234.56, "C&amp;A")
+    assert body["rows"][0]["description"] == "C&A"
