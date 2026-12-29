@@ -204,7 +204,7 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
         if status:
             return status
         existing["superseded_by"] = None
-    if existing["conflict"] == "vanished" and _undone_payment(conn, current_user_id, existing):
+    if existing["conflict"] == "vanished" and undone_payment(conn, current_user_id, existing):
         # O dono desfez o pagamento porque ele sumira do banco: listado de novo, vale.
         existing.update(role="REMOVED", target_table=None, target_id=None, conflict=None)
         _update_row(
@@ -566,7 +566,7 @@ def flag_gone_payment(conn, current_user_id, row):
     que nunca virou lancamento sai: ligar o gravar sozinho nao o grava depois."""
     if row.get("conflict") == "vanished" or not _gone_again(conn, current_user_id, row):
         return
-    if _undone_payment(conn, current_user_id, row):
+    if undone_payment(conn, current_user_id, row):
         # Desfeito antes de sumir: nada a avisar, e a volta dele ao banco nao o grava.
         return
     if row["target_id"]:
@@ -602,7 +602,7 @@ def take_over_retired(conn, current_user_id, old, row, account):
     usual: an invoice payment finds the app's one again, and a broker statement line
     is written under the new id. The payment the owner undid stays undone."""
     broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
-    undone = row["movement"] == "INVOICE_PAYMENT" and old["conflict"] != "vanished" and _undone_payment(
+    undone = row["movement"] == "INVOICE_PAYMENT" and old["conflict"] != "vanished" and undone_payment(
         conn, current_user_id, old)
     if not undone and (
         old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT"
@@ -624,7 +624,7 @@ def take_over_retired(conn, current_user_id, old, row, account):
     return True
 
 
-def _undone_payment(conn, current_user_id, row):
+def undone_payment(conn, current_user_id, row):
     """The owner undid the invoice payment of this row: its entry no longer exists."""
     return row["role"] == "INVOICE_PAYMENT" and bool(row["target_id"]) and not conn.execute(
         "SELECT 1 FROM transactions WHERE id = ? AND user_id = ?", (row["target_id"], current_user_id),
@@ -1819,7 +1819,7 @@ def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
         if row["pluggy_transaction_id"] not in seen_ids
         and (row["role"] != "COVERED" or (account["type"] == "BANK" and not broker and _portability_side(row)))
         # O pagamento que sumiu e o dono desfez: outro que chegue e um novo.
-        and not (row["conflict"] == "vanished" and _undone_payment(conn, current_user_id, row))
+        and not (row["conflict"] == "vanished" and undone_payment(conn, current_user_id, row))
     ]
 
 

@@ -5,14 +5,15 @@ botoes de cada linha dela:
 
 - **Lancar** (`record_bank_row()`): um movimento so no banco vira lancamento, na
   conta ou no cartao mapeado: a transferencia de uma ponta so vira despesa/receita
-  pelo lado que o banco viu, e nasce a revisar como o que grava sozinho;
+  pelo lado que o banco viu, e nasce a revisar como o que grava sozinho; o pagamento
+  de fatura baixa a fatura dele, como o que grava sozinho;
 - **Aconteceu** (`confirm_app_row()`): um lancamento que o banco nao mostra fica,
   porque o dono diz que foi feito. Sai de "so no app" e fica listado em
   `confirmed`; `undo` devolve.
 """
 
 from db import row_to_dict
-from services import inbox, inbox_decisions, open_finance_inbox, review
+from services import inbox, inbox_decisions, open_finance_inbox, open_finance_invoices, review
 from services.inbox_defaults import fill_defaults
 from validators import ValidationError
 
@@ -67,11 +68,19 @@ def _single_type(conn, current_user_id, row, item, account):
 def record_bank_row(conn, current_user_id, row_id):
     """Lanca um movimento so no banco. Devolve {target_table, target_id}."""
     row = _bank_row(conn, current_user_id, row_id)
-    if row["role"] in CLOSED_ROLES or row["target_id"]:
+    payment = row["role"] == "INVOICE_PAYMENT" and row["direction"] == "OUT" and (
+        not row["target_id"] or open_finance_inbox.undone_payment(conn, current_user_id, row)
+    )
+    if not payment and (row["role"] in CLOSED_ROLES or row["target_id"]):
         raise ValidationError("Este movimento nao precisa de lancamento.")
     account = open_finance_inbox.fetch_account(conn, current_user_id, row["of_account_id"])
     if not account or account["ignored_at"] or not open_finance_inbox.mapped_target(account):
         raise ValidationError("Escolha o destino desta conta antes de lancar.")
+    if payment:
+        if account["type"] != "BANK":
+            raise ValidationError("Este movimento nao precisa de lancamento.")
+        target_id = open_finance_invoices.record_payment_row(conn, current_user_id, row, account)
+        return {"target_table": "transactions", "target_id": target_id}
     item = _single_type(
         conn, current_user_id, row, inbox.item_dict(_open_item(conn, current_user_id, row, account)), account,
     )

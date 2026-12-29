@@ -431,6 +431,18 @@ def record_bank_payments(conn, current_user_id):
     return counts
 
 
+def record_payment_row(conn, current_user_id, row, account):
+    """"Lancar" na Conferencia: o dono manda gravar este pagamento (com o gravar
+    sozinho desligado, ou o que ele tinha desfeito). Devolve o id do lancamento."""
+    mirror_cards(conn, current_user_id)
+    _link(conn, current_user_id, row, None)
+    cards = mapped_cards(conn, current_user_id)
+    _record_one(conn, current_user_id, row, account, cards, _card_side_claims(conn, current_user_id))
+    return conn.execute(
+        "SELECT target_id FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row["id"], current_user_id),
+    ).fetchone()["target_id"]
+
+
 def _link(conn, current_user_id, row, transaction_id):
     conn.execute(
         "UPDATE open_finance_transactions SET target_table = 'transactions', target_id = ?, updated_at = ?"
