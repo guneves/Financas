@@ -291,8 +291,8 @@ class TestInvestments:
         assert response.status_code == 400
 
     @pytest.mark.parametrize("metadata", [
-        r'{"cash_account_id": "\ud83d"}', r'{"note": "\ud83d"}', "[" * 100_000,
-    ], ids=["account", "note", "nested"])
+        r'{"cash_account_id": "\ud83d"}', r'{"note": "\ud83d"}', "[" * 100_000, "[" * 10, "[]",
+    ], ids=["account", "note", "nested", "broken", "list"])
     def test_half_an_emoji_inside_a_text_metadata_is_a_400(self, client, auth, metadata):
         # O metadata pode vir como texto JSON: a metade do emoji so aparece depois de lido.
         assert operation(client, auth, metadata=metadata).status_code == 400

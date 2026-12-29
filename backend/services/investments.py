@@ -26,6 +26,7 @@ exterior). O caixa ligado tambem sai em reais. As telas de operacao leem
 `fetch_investment_rows()`, na moeda original.
 """
 
+import json
 import math
 
 from asset_classes import ASSET_CLASS_LABELS, CRYPTO_ASSETS, QUOTED_ASSET_CLASSES, crypto_ticker, is_crypto_asset
@@ -77,12 +78,19 @@ def serialize_investment(row):
 
 def investment_metadata_dict(value):
     """O metadata de um pedido: objeto, ou o texto JSON de um. No texto, a metade de
-    um emoji so aparece depois de lido, e o corpo do pedido ja passou."""
+    um emoji so aparece depois de lido, e o corpo do pedido ja passou.
+
+    Um texto que nao e um objeto e recusado: seria gravado como veio, e um "[[[..."
+    comprido demais so estoura a pilha (RecursionError) em algumas maquinas."""
+    if not value or not isinstance(value, str):
+        return parse_metadata_value(value)
     try:
-        metadata = parse_metadata_value(value)
-    except RecursionError:
+        metadata = json.loads(value)
+    except (ValueError, RecursionError):
+        metadata = None
+    if not isinstance(metadata, dict):
         raise ValidationError("Metadata deve ser um objeto valido.")
-    return ensure_valid_text(metadata) if isinstance(value, str) else metadata
+    return ensure_valid_text(metadata)
 
 
 def investment_transaction_date(metadata, created_at=None):
