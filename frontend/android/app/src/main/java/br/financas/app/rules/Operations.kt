@@ -483,7 +483,7 @@ object Operations {
     /**
      * O corpo da compra (createBuyMovement), um objeto so: a classe gravada, o ticker em caixa
      * alta, a quantidade (1 na renda fixa), o preco medio com os custos (6 casas), a cotacao da
-     * posicao que ja existe (senao o preco digitado) e o metadata com a data, os custos, a renda
+     * posicao cotada que ja existe (senao o preco digitado) e o metadata com a data, os custos, a renda
      * fixa e a conta. [existingCurrentPrice]: a cotacao da posicao de mesmo nome, se houver.
      */
     fun buyPayload(form: LaunchForm, existingCurrentPrice: BigDecimal?, existing: Boolean): Map<String, Any?> {
@@ -519,7 +519,9 @@ object Operations {
             "ticker_or_name" to ticker,
             "quantity" to finalQuantity,
             "average_price" to averagePrice.stripTrailingZeros(),
-            "current_price" to if (existing) existingCurrentPrice else price,
+            // Na renda fixa a "cotacao" e o valor do titulo inteiro, e cada compra e um titulo: a de
+            // outro com o mesmo nome fazia um CDB de mil valer os doze mil dele.
+            "current_price" to if (existing && !form.isFixedIncome) existingCurrentPrice else price,
             "metadata" to metadata,
         )
     }

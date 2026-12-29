@@ -209,6 +209,14 @@ class OperationsTest {
         assertEquals(money("31"), Operations.buyPayload(form, money("31"), existing = true)["current_price"])
     }
 
+    // node: 'um segundo CDB de mesmo nome nao leva a cotacao do primeiro'
+    @Test
+    fun aSecondTitleOfTheSameNameDoesNotTakeTheFirstOnesValue() {
+        val base = Operations.changeAssetType(LaunchForm(date = "2026-10-22", cashLink = PortfolioAccount.CashLink(false, "", false)), "FIXED_INCOME")
+        val form = base.copy(tickerOrName = "CDB BANCO X", price = "1000", fixedIncome = base.fixedIncome.copy(rate = "110"))
+        assertEquals(money("1000"), Operations.buyPayload(form, money("12000"), existing = true)["current_price"])
+    }
+
     @Test
     fun treasuryBuyCarriesRateAndUnits() {
         val base = Operations.changeAssetType(LaunchForm(date = "2026-10-22", cashLink = PortfolioAccount.CashLink(false, "", false)), "TESOURO")
