@@ -168,6 +168,9 @@ class RecorrentesViewModel(application: Application) : AndroidViewModel(applicat
     // ---- Nova recorrencia ----
 
     fun toggleForm() {
+        // Em branco, o inicio e hoje: a aba fica guardada por dias, e o de quando ela abriu (ou da
+        // ultima criada) lancaria os vencimentos desde la.
+        if (!formOpen && form == RecurringForm(startDate = form.startDate)) form = RecurringForm()
         formOpen = !formOpen
     }
 

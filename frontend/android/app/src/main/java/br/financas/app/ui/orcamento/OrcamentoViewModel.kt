@@ -26,6 +26,7 @@ import br.financas.app.data.PlanRowDto
 import br.financas.app.rules.AttentionRules
 import br.financas.app.rules.LivePlanTotals
 import br.financas.app.rules.MonthlyPlan
+import br.financas.app.rules.followToday
 import br.financas.app.ui.components.ConfirmRequest
 import br.financas.app.ui.home.AttentionDismissals
 import br.financas.app.ui.nav.ShellEvents
@@ -80,6 +81,7 @@ class OrcamentoViewModel(application: Application) : AndroidViewModel(applicatio
 
     var month by mutableStateOf(monthKey())
         private set
+    private var currentMonth = month
     val plan = ScreenLoad<MonthlyPlanDto>()
     var categories by mutableStateOf<List<CategoryDto>>(emptyList())
         private set
@@ -169,6 +171,7 @@ class OrcamentoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshAll() {
         hidden = ShellPrefs.valuesHidden(app) ?: hidden
+        monthTurned()
         readPlan()
         viewModelScope.launch {
             graph.categories.categories(includeArchived = true).collect { load ->
@@ -191,13 +194,27 @@ class OrcamentoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // O mes virou com a aba guardada: o mes atual da vez passada da lugar ao de agora. Com algo
+    // sendo digitado, so na proxima volta.
+    private fun monthTurned() {
+        val now = monthKey()
+        if (now == currentMonth || sheet != null || editingId.isNotEmpty() || addForm != BudgetForm()) return
+        val next = followToday(month, currentMonth, now)
+        currentMonth = now
+        if (next != month) show(next)
+    }
+
     fun shift(offset: Int) {
-        month = shiftMonth(month, offset)
+        show(shiftMonth(month, offset))
+        readPlan()
+    }
+
+    private fun show(next: String) {
+        month = next
         plan.loaded = false
         editingId = ""
         openLines = emptySet()
         lines = emptyMap()
-        readPlan()
     }
 
     fun toggleHidden() {

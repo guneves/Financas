@@ -20,6 +20,7 @@ import br.financas.app.data.ProceedsSummaryDto
 import br.financas.app.rules.AssetSearch
 import br.financas.app.rules.ProceedsForm
 import br.financas.app.rules.ProceedsRules
+import br.financas.app.rules.followToday
 import br.financas.app.ui.components.ConfirmRequest
 import br.financas.app.ui.nav.ShellEvents
 import br.financas.app.ui.newentry.SaveResult
@@ -82,9 +83,9 @@ class ProventosViewModel(application: Application) : AndroidViewModel(applicatio
     private val repo = graph.investimentos
     private val saver = investmentSaver(application)
 
-    private val year = LocalDate.now().year
+    private var year = LocalDate.now().year
 
-    var filters by mutableStateOf(ProceedsFilters("$year-01-01", "$year-12-31"))
+    var filters by mutableStateOf(filtersOf(year))
         private set
     var filtersOpen by mutableStateOf(false)
         private set
@@ -132,8 +133,21 @@ class ProventosViewModel(application: Application) : AndroidViewModel(applicatio
     fun refreshAll() {
         hidden = ShellPrefs.valuesHidden(app) ?: hidden
         queued = queuedCount(app, "PROCEED")
+        yearTurned()
         read()
         ProceedsSync.onOpen(app) { reread() }
+    }
+
+    private fun filtersOf(year: Int) = ProceedsFilters("$year-01-01", "$year-12-31")
+
+    // O ano virou com a aba guardada: o filtro de fabrica passa a ser o do ano novo.
+    private fun yearTurned() {
+        val now = LocalDate.now().year
+        if (now == year) return
+        val next = followToday(filters, filtersOf(year), filtersOf(now))
+        year = now
+        if (next != filters) chartSelected = null
+        filters = next
     }
 
     // Cada combinacao de filtros e uma leitura (a copia de uma busca velha nunca cobre a nova);
