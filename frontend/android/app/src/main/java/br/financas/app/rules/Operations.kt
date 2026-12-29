@@ -175,8 +175,16 @@ object Operations {
 
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
-    /** [money] escreve o valor do resgate no rotulo (a tela passa o que mascara no modo privado). */
-    fun describe(movement: Movement, zone: ZoneId = ZoneId.systemDefault(), money: (BigDecimal) -> String = ::formatCurrency): Description {
+    /**
+     * [money] escreve o valor do resgate no rotulo e [quantity], as cotas (a tela passa os que
+     * mascaram no modo privado).
+     */
+    fun describe(
+        movement: Movement,
+        zone: ZoneId = ZoneId.systemDefault(),
+        money: (BigDecimal) -> String = ::formatCurrency,
+        quantity: (String) -> String = { it },
+    ): Description {
         val fixed = movement.assetClass == "FIXED_INCOME"
         val sale = isSale(movement)
         val redemption = metaFlag(movement.metadata, "is_redemption")
@@ -205,7 +213,7 @@ object Operations {
             fixed -> if (sale) "Resgate" else "Aporte"
             else -> if (sale) "Venda" else "Compra"
         }
-        val quantityText = formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6)
+        val quantityText = quantity(formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6))
         val inStatement = cashAccountOf(movement.metadata).isNotEmpty()
         return Description(
             isSale = sale,

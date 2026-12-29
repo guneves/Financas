@@ -54,6 +54,7 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
@@ -235,7 +236,7 @@ private fun MovementCard(movement: OperationDto, viewModel: OperacoesViewModel) 
     val palette = LocalPalette.current
     val hidden = viewModel.hidden
     val view = OperacoesViewModel.movementOf(movement)
-    val info = Operations.describe(view, money = { moneyOrMasked(it, hidden) })
+    val info = Operations.describe(view, money = { moneyOrMasked(it, hidden) }, quantity = { PrivacyText.quantity(it, hidden) })
     Panel {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

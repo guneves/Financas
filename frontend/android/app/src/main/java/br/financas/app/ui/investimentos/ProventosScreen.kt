@@ -51,6 +51,7 @@ import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.MenuAction
 import br.financas.app.ui.components.OverflowMenu
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.PrivacyText
 import br.financas.app.ui.components.SegmentedChoice
 import br.financas.app.ui.components.SelectField
 import br.financas.app.ui.components.SelectOption
@@ -324,7 +325,7 @@ private fun ProceedCard(item: ProceedDto, viewModel: ProventosViewModel) {
                         stringResource(
                             R.string.inv_proceed_per_unit,
                             if (hidden) br.financas.app.ui.home.HomeLogic.MASKED_CURRENCY else formatUnitCurrency(item.amountPerUnit),
-                            if (hidden) "••••••" else formatDecimal(item.eligibleQuantity ?: BigDecimal.ZERO, 6),
+                            PrivacyText.quantity(formatDecimal(item.eligibleQuantity ?: BigDecimal.ZERO, 6), hidden),
                         ) + " · "
                     }
                     Text(

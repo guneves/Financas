@@ -11,6 +11,7 @@ import br.financas.app.rules.InvestmentStatement.groupEntriesByDay
 import br.financas.app.rules.InvestmentStatement.movementEntry
 import br.financas.app.rules.InvestmentStatement.proceedEntry
 import br.financas.app.rules.InvestmentStatement.statementTotals
+import br.financas.app.ui.components.PrivacyText
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -150,5 +151,14 @@ class InvestmentStatementTest {
         assertEquals("10 un. · R$ 20,00", InvestmentStatement.detailText(movementEntry(buy)))
         assertEquals("10 cotas · R$ 1,00/cota · IR R$ 1,75", InvestmentStatement.detailText(proceedEntry(paid, "2026-10-16")))
         assertEquals("", InvestmentStatement.detailText(movementEntry(redemption)))
+    }
+
+    /** O modo privado esconde as cotas tambem: com a cotacao, que e publica, elas dao o valor. */
+    @Test
+    fun theDetailLineOfPrivateModeHasNoNumbers() {
+        fun hidden(entry: StatementEntry) =
+            PrivacyText.maskAmounts(InvestmentStatement.detailText(entry) { PrivacyText.quantity(it, hidden = true) }, hidden = true)
+        assertEquals("•••••• un. · R$ ••••••", hidden(movementEntry(buy)))
+        assertEquals("•••••• cotas · R$ ••••••/cota · IR R$ ••••••", hidden(proceedEntry(paid, "2026-10-16")))
     }
 }

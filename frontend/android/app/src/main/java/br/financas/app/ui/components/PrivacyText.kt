@@ -14,6 +14,12 @@ import java.math.BigDecimal
 object PrivacyText {
     const val MASKED: String = HomeLogic.MASKED_CURRENCY
 
+    /** O MASKED_TEXT de lib/privacy.js: o que nao e dinheiro (as cotas, que com a cotacao dao o valor). */
+    const val MASKED_TEXT: String = "••••••"
+
+    /** Uma quantidade ja escrita ("10"), ou a mascara. */
+    fun quantity(text: String, hidden: Boolean): String = if (hidden) MASKED_TEXT else text
+
     /** "R$ 1.234,56", ou a mascara. */
     fun money(value: BigDecimal?, hidden: Boolean): String = if (hidden) MASKED else formatCurrency(value)
 

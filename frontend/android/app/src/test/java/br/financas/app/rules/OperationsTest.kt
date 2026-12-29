@@ -5,6 +5,7 @@ package br.financas.app.rules
 import br.financas.app.core.moneyInputValue
 import br.financas.app.rules.Operations.LaunchForm
 import br.financas.app.rules.Operations.Movement
+import br.financas.app.ui.components.PrivacyText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -327,5 +328,16 @@ class OperationsTest {
             val saved = (Operations.editPayload(edit, null)["metadata"] as Map<*, *>)["other_costs"] as BigDecimal
             assertEquals(cost, 0, money(cost).compareTo(saved))
         }
+    }
+
+    /** O modo privado: nem as cotas da compra, nem o valor do resgate. */
+    @Test
+    fun theLabelOfPrivateModeHasNoNumbers() {
+        fun label(movement: Movement) = Operations.describe(
+            movement, zone, money = { PrivacyText.money(it, hidden = true) }, quantity = { PrivacyText.quantity(it, hidden = true) },
+        ).kindLabel
+        assertEquals("Compra de ••••••", label(movement("10")))
+        assertEquals("Venda de ••••••", label(movement("-4", metadata = """{"sale_price":15}""")))
+        assertEquals("Resgate de R$ ••••••", label(movement("-1", current = "500", assetClass = "FIXED_INCOME", metadata = """{"is_redemption":true}""")))
     }
 }
