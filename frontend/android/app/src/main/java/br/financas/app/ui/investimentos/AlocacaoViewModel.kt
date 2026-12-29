@@ -57,10 +57,16 @@ class AlocacaoViewModel(application: Application) : AndroidViewModel(application
 
     private fun readAllocation() {
         allocationJob?.cancel()
-        val amount = contribution
-        val param = if (amount.signum() > 0) amount.stripTrailingZeros().toPlainString() else ""
-        allocationJob = viewModelScope.launch { allocation.collect(app, repo.allocation(param), R.string.inv_allocation_failed) }
+        val param = contributionParam()
+        allocationJob = viewModelScope.launch {
+            allocation.collect(app, repo.allocation(param), R.string.inv_allocation_failed, query = param, keeps = true)
+        }
     }
+
+    private fun contributionParam() = if (contribution.signum() > 0) contribution.stripTrailingZeros().toPlainString() else ""
+
+    /** As sugestoes na tela sao mesmo deste aporte? Sem conexao, as do aporte anterior ficariam. */
+    val suggestionsReady: Boolean get() = contribution.signum() > 0 && allocation.answers(contributionParam())
 
     fun readSectors() {
         sectorsJob?.cancel()

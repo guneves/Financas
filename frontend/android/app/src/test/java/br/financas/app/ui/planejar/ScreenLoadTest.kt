@@ -231,4 +231,16 @@ class ScreenLoadTest {
         assertEquals("de tarde", load.value)
         assertEquals("guardado às 9", load.offlineText)
     }
+
+    /** Alocacao: de R$ 5.000 para R$ 8.000 sem conexao. A carteira fica; as sugestoes de 5.000, nao. */
+    @Test
+    fun aKeptValueSaysItAnswersAnotherQuestion() = runTest {
+        val load = ScreenLoad<String>()
+        load.collect(texts, flowOf(Load.Fresh("sugestoes de 5000", 1L)), query = "5000", keeps = true)
+        assertTrue(load.answers("5000"))
+        load.collect(texts, flowOf(Load.Failed(network, null)), query = "8000", keeps = true)
+        assertEquals("sugestoes de 5000", load.value)
+        assertFalse(load.answers("8000"))
+        assertTrue(load.offline)
+    }
 }
