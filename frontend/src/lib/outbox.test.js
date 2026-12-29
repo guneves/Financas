@@ -96,3 +96,36 @@ test('corrigir um item que ja foi enviado devolve null, para a tela avisar', asy
   assert.equal(await updateItem(item.client_id, { kind: 'EXPENSE', payload: spend(25) }), null)
   assert.deepEqual(queued(), [])
 })
+
+// Outra aba do mesmo aparelho: mexe no guardado, e a memoria desta nao sabe.
+const otherTab = {
+  discard: (id) => server.stored.delete(id),
+  edit: (id, amount) => {
+    const item = server.stored.get(id)
+    server.stored.set(id, { ...item, payload: { ...item.payload, amount }, edited: true })
+  },
+}
+
+test('descartado, ou ja enviado, em outra aba: esta nao envia de novo', async () => {
+  const item = await enqueue({ kind: 'EXPENSE', payload: spend(10) })
+  otherTab.discard(item.client_id)
+  const sent = []
+  server.send = async (path, body) => { sent.push(body.amount); return { ...body, id: 'x' } }
+  await flush()
+  assert.deepEqual(sent, [])
+  assert.equal(await updateItem(item.client_id, { kind: 'EXPENSE', payload: spend(25) }), null)
+  assert.deepEqual(queued(), [])
+})
+
+test('corrigido em outra aba: vai o corrigido, e o corrigido no meio do envio fica na fila', async () => {
+  const item = await enqueue({ kind: 'EXPENSE', payload: spend(10) })
+  otherTab.edit(item.client_id, 25)
+  const held = heldRequest()
+  const sending = flush()
+  assert.equal((await held.arrived).amount, 25)
+  otherTab.edit(item.client_id, 40)
+  held.answer()
+  await sending
+  assert.deepEqual(queued().map((entry) => entry.payload.amount), [40])
+  await discardItem(item.client_id)
+})
