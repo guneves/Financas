@@ -281,6 +281,31 @@ class TestInvestments:
         assert response.status_code == 400
 
 
+    def test_a_tiny_quantity_does_not_make_an_infinite_value_per_share(self, client, auth):
+        # 100 / 1e-320 e Infinity, que nao e JSON: a tela de Proventos nao abria mais.
+        asset_id = operation(client, auth).get_json()[0]["asset_id"]
+        response = client.post("/api/investment-proceeds", headers=auth, json={
+            "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "2026-03-01",
+            "payment_date": "2026-03-10", "gross_amount": 100, "eligible_quantity": 1e-320,
+        })
+        assert response.status_code == 400
+
+    @pytest.mark.parametrize("metadata", [
+        r'{"cash_account_id": "\ud83d"}', r'{"note": "\ud83d"}', "[" * 100_000,
+    ], ids=["account", "note", "nested"])
+    def test_half_an_emoji_inside_a_text_metadata_is_a_400(self, client, auth, metadata):
+        # O metadata pode vir como texto JSON: a metade do emoji so aparece depois de lido.
+        assert operation(client, auth, metadata=metadata).status_code == 400
+        saved = operation(client, auth).get_json()[0]
+        response = client.patch(f"/api/investments/{saved['id']}", headers=auth, json={"metadata": metadata})
+        assert response.status_code == 400
+        response = client.post("/api/investment-proceeds", headers=auth, json={
+            "asset_id": saved["asset_id"], "proceeds_type": "DIVIDEND", "record_date": "2026-03-01",
+            "payment_date": "2026-03-10", "gross_amount": 10, "metadata": metadata,
+        })
+        assert response.status_code == 400
+
+
 def test_a_purchase_smaller_than_its_installments_is_refused(client, auth):
     card_id = create_card(client, auth)
     response = client.post("/api/cc-expenses/purchases", json={

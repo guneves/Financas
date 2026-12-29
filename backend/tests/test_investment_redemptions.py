@@ -9,6 +9,9 @@ lib/treasury.js) e mandava um resgate por compra. Agora:
   posicao inteira e nem um centavo a mais;
 - a rota acha a posicao pela carteira e grava um resgate por compra, todos
   ou nenhum; um titulo so (CDB) tem custo = preco medio x valor / bruto;
+- o teto e o valor do app mais o que o titulo pode ter rendido desde a ultima
+  cotacao dele (2026-12-29);
+- os resgates nunca baixam mais custo do que a compra tem;
 - `cash_account_id` como no POST de operacoes;
 - o resgate nunca e antes da compra (2026-12-29): gravado assim, ele nao
   baixava o titulo em Bens e Direitos;
@@ -16,6 +19,7 @@ lib/treasury.js) e mandava um resgate por compra. Agora:
 """
 
 import importlib
+import random
 
 import pytest
 
@@ -93,6 +97,23 @@ class TestTheRedemptionRoute:
         assert response.status_code == 400
         assert "saldo bruto" in response.get_json()["error"]
         assert len(movements(client, auth)) == before
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_value_on_screen_redeems_the_whole_title(self, client, auth, prices, seed):
+        # A tela soma as compras sem arredondar; no centavo de cada uma a soma
+        # era outra: recusava o valor mostrado, ou deixava um centavo aberto.
+        rnd = random.Random(seed)
+        bought = [round(rnd.uniform(500, 3000), 2) for _ in range(5)]
+        for index, paid in enumerate(bought):
+            buy(client, auth, "Tesouro IPCA+ 2045", paid, D1 if index % 2 else D2, rate=0.065)
+        [position] = treasury_assets(portfolio(client, auth))
+        response = redeem(client, auth, position_id=position["id"], amount=position["current_value"],
+                          date=TODAY.isoformat(), cash_account_id=None)
+        assert response.status_code == 201, response.get_json()
+        parts = response.get_json()
+        assert sum(part["current_price"] for part in parts) == pytest.approx(position["current_value"], abs=0.001)
+        assert sum(part["average_price"] for part in parts) == pytest.approx(sum(bought), abs=0.001)
+        assert treasury_assets(portfolio(client, auth)) == []
 
     def test_a_single_cdb_keeps_the_proportional_cost(self, client, auth, prices):
         response = client.post("/api/investments", headers=auth, json=[{
@@ -188,8 +209,38 @@ class TestNoMoreThanTheTitleIsWorth:
 
     @pytest.mark.parametrize("value, amount", [(1100.0, 1122.01), (20.0, 21.01)])
     def test_the_limit_of_the_allowance(self, client, auth, prices, value, amount):
+        # No dia da cotacao: sem tempo para o titulo ter rendido mais que ela.
         position = cdb(client, auth, paid=value - 10, value=value)
-        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-01", cash_account_id=None)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-03-10", cash_account_id=None)
+        assert response.status_code == 400
+
+    @pytest.mark.parametrize("amount, status", [
+        (1050.0, 201), (1150.0, 201), (1300.0, 201), (1500.0, 400), (50000.0, 400),
+    ])
+    def test_a_title_stuck_at_its_cost_can_still_be_redeemed(self, client, auth, prices, amount, status):
+        """Sem taxa cadastrada (ou com o BCB fora) o valor para no da compra: o
+        banco paga 15% a mais em nove meses, e "Lançar o resgate?" era recusado sem saida."""
+        response = client.post("/api/investments", headers=auth, json=[{
+            "asset_class": "FIXED_INCOME", "ticker_or_name": "CDB SEM TAXA", "quantity": 1,
+            "average_price": 1000.0, "current_price": 1000.0,
+            "metadata": {"purchase_date": "2025-09-10", "cash_account_id": None},
+        }])
+        assert response.status_code == 201
+        [position] = open_titles(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-10", cash_account_id=None)
+        assert response.status_code == status, response.get_json()
+        if status == 400:
+            assert len(movements(client, auth)) == 1
+            return
+        [part] = response.get_json()
+        assert part["average_price"] == pytest.approx(1000)
+        [result] = client.get("/api/investment-realized-results", headers=auth).get_json()
+        assert result["realized_profit"] == pytest.approx(amount - 1000)
+        assert open_titles(client, auth) == []
+
+    def test_a_date_far_ahead_does_not_raise_the_limit(self, client, auth, prices):
+        position = cdb(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=50000, date="2095-06-01", cash_account_id=None)
         assert response.status_code == 400
 
     def test_after_a_partial_redemption_the_limit_is_what_is_left(self, client, auth, prices):
@@ -201,6 +252,62 @@ class TestNoMoreThanTheTitleIsWorth:
         assert redeem(client, auth, position_id=position["id"], amount=550.03, date="2026-06-02",
                       cash_account_id=None).status_code == 201
         assert open_titles(client, auth) == []
+
+
+def set_cost(client, auth, movement, cost):
+    return client.patch(f"/api/investments/{movement['id']}", headers=auth, json={"average_price": cost})
+
+
+class TestNeverMoreCostThanThePurchase:
+    """A "Base de custo resgatada" da edição não tinha limite (2026-12-29)."""
+
+    def test_an_edit_stops_at_what_is_left_of_the_purchase(self, client, auth, prices):
+        position = cdb(client, auth)
+        [first] = redeem(client, auth, position_id=position["id"], amount=330, date="2026-05-20",
+                         cash_account_id=None).get_json()
+        [second] = redeem(client, auth, position_id=position["id"], amount=330, date="2026-05-20",
+                          cash_account_id=None).get_json()
+        assert set_cost(client, auth, second, 45000).status_code == 409
+        assert set_cost(client, auth, second, 700.02).status_code == 409
+        assert open_titles(client, auth)[0]["total_invested"] == 400
+        # Levar o custo que resta e o jeito de fechar um titulo ja todo resgatado.
+        assert set_cost(client, auth, second, 700).status_code == 200
+        assert open_titles(client, auth) == []
+        assert set_cost(client, auth, first, 299).status_code == 200
+
+    def test_an_old_record_like_that_is_still_editable(self, client, auth, prices, db_module):
+        position = cdb(client, auth)
+        [redemption] = redeem(client, auth, position_id=position["id"], amount=550, date="2026-05-20",
+                              cash_account_id=None).get_json()
+        with db_module.get_db() as conn:
+            conn.execute("UPDATE investment_transactions SET unit_price = 45000 WHERE id = ?", (redemption["id"],))
+        assert edit(client, auth, redemption, other_costs=1).status_code == 200
+        assert set_cost(client, auth, redemption, 40000).status_code == 200
+        assert set_cost(client, auth, redemption, 500).status_code == 200
+
+    @pytest.mark.parametrize("seed", range(10))
+    def test_the_cost_taken_and_the_cost_left_are_the_purchase(self, client, auth, prices, seed):
+        rnd = random.Random(seed)
+        paid = round(rnd.uniform(100, 9000), 2)
+        position = cdb(client, auth, paid=paid, value=round(paid * rnd.uniform(0.95, 1.4), 2))
+        while True:
+            open_ = open_titles(client, auth)
+            taken = sum(row["average_price"] for row in movements(client, auth) if row["quantity"] < 0)
+            left = open_[0]["total_invested"] if open_ else 0
+            assert taken + left == pytest.approx(paid, abs=0.011)
+            if not open_:
+                break
+            value = open_[0]["current_value"]
+            total = value < 50 or rnd.random() < 0.25
+            amount = value if total else round(rnd.uniform(0.01, value), 2)
+            payload = {"position_id": position["id"], "amount": amount, "date": "2026-06-01", "cash_account_id": None}
+            [part] = redeem(client, auth, **payload).get_json()
+            if rnd.random() < 0.4:
+                # Excluir e refazer da o mesmo resgate.
+                assert client.delete(f"/api/investments/{part['id']}", headers=auth).status_code == 200
+                assert open_titles(client, auth) == open_
+                [again] = redeem(client, auth, **payload).get_json()
+                assert again["average_price"] == part["average_price"]
 
 
 class TestNeverBeforeThePurchase:

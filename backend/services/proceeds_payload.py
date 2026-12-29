@@ -122,6 +122,11 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
         maximum=MAX_MOVEMENT_NUMBER,
     )
 
+    metadata = merged.get("metadata")
+    if metadata not in (None, "") and not isinstance(metadata, (dict, str)):
+        raise ValidationError("Metadata deve ser um objeto valido.")
+    metadata = investment_metadata_dict(metadata)
+
     position = investment_position_at_date(conn, current_user_id, asset_id, record_date)
     if eligible_quantity is None:
         eligible_quantity = position["quantity"]
@@ -171,17 +176,16 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
                 proceeds_type,
                 gross_amount,
                 record_date,
-                (parse_metadata_value(merged.get("metadata")) or {}).get("kind"),
+                metadata.get("kind"),
             )
 
+    # Um numero minusculo na quantidade levava o valor por cota ao infinito.
+    if max(gross_amount, safe_float(amount_per_unit)) > MAX_MOVEMENT_NUMBER:
+        raise ValidationError("O valor do provento e grande demais; confira a quantidade e o valor por cota.")
     gross_amount = rounded_money(gross_amount)
     tax_amount = rounded_money(tax_amount)
     if tax_amount - gross_amount > 0.000001:
         raise ValidationError("Imposto nao pode ser maior que o valor bruto.")
-
-    metadata = merged.get("metadata")
-    if metadata not in (None, "") and not isinstance(metadata, (dict, str)):
-        raise ValidationError("Metadata deve ser um objeto valido.")
 
     return {
         "asset_id": asset_id,
@@ -197,7 +201,7 @@ def normalize_proceed_payload(conn, current_user_id, payload, existing=None):
         "net_amount": rounded_money(gross_amount - tax_amount),
         "source": optional_string(merged, "source", 100) or "manual",
         "notes": optional_string(merged, "notes", 1000),
-        "metadata": investment_metadata_dict(metadata),
+        "metadata": metadata,
     }
 
 

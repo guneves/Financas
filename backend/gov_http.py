@@ -14,6 +14,7 @@ esgotado, 429/502/503/504) e um erro que diz a causa ("certificado recusado",
 Os testes trocam `urllib.request.urlopen`; a funcao e lida na hora da chamada.
 """
 
+import http.client
 import socket
 import ssl
 import time
@@ -61,6 +62,8 @@ def describe_error(exc, timeout):
         return "endereco nao encontrado (DNS)"
     if isinstance(reason, ConnectionRefusedError):
         return "conexao recusada"
+    if isinstance(reason, http.client.HTTPException):
+        return "a conexao caiu antes da resposta inteira"
     return str(reason) or exc.__class__.__name__
 
 
@@ -81,7 +84,7 @@ def get(url, timeout, accept="*/*"):
         try:
             with urllib.request.urlopen(request, timeout=timeout, context=_shared_context()) as response:
                 return response.read()
-        except (urllib.error.URLError, OSError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
             if delays and _retryable(exc):
                 time.sleep(delays.pop(0))
                 continue

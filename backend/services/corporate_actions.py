@@ -178,8 +178,15 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
 
     if fields["action_type"] in ("SPLIT", "REVERSE_SPLIT"):
         factor = fields["ratio_to"] / fields["ratio_from"]
+        # Rounded on the running balance, not row by row: three buys of 10 grouped
+        # 3 to 1 are 10 shares, not 9.999999, and a position sold out before the
+        # event stays at zero (a millionth below blocked every new operation).
+        balance = new_balance = 0.0
         for row in rows:
-            rescale_transaction(conn, current_user_id, row, factor, action_id)
+            balance += safe_float(row["quantity"])
+            quantity = round(round(balance * factor, QUANTITY_PLACES) - new_balance, QUANTITY_PLACES)
+            new_balance = round(new_balance + quantity, QUANTITY_PLACES)
+            rescale_transaction(conn, current_user_id, row, factor, action_id, quantity)
             adjusted["transactions"].append(row["id"])
         # Cotacoes do ativo anteriores a data ex (manuais ou do mercado) vao
         # para a base nova; a cotacao seguinte do mercado ja vem nela.
@@ -250,14 +257,15 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
     return serialize_corporate_action(fetch_corporate_action(conn, current_user_id, action_id))
 
 
-def rescale_transaction(conn, current_user_id, row, factor, action_id):
-    """Quantidade x fator, precos / fator; o original fica no metadata."""
+def rescale_transaction(conn, current_user_id, row, factor, action_id, quantity):
+    """A quantidade na base nova, precos / fator; o original fica no metadata."""
     metadata = parse_metadata_value(row["metadata"]) or {}
     adjustments = list(metadata.get("corporate_adjustments") or [])
     adjustments.append({
         "action_id": action_id,
         "factor": factor,
         "quantity_before": safe_float(row["quantity"]),
+        "quantity_after": quantity,
         "unit_price_before": safe_float(row["unit_price"]),
     })
     metadata["corporate_adjustments"] = adjustments
@@ -272,7 +280,7 @@ def rescale_transaction(conn, current_user_id, row, factor, action_id):
         WHERE id = ? AND user_id = ?
         """,
         (
-            round(safe_float(row["quantity"]) * factor, QUANTITY_PLACES),
+            quantity,
             round(safe_float(row["unit_price"]) / factor, UNIT_PRICE_PLACES),
             encode_metadata(metadata),
             row["id"],
@@ -284,8 +292,10 @@ def rescale_transaction(conn, current_user_id, row, factor, action_id):
 def quantity_before(entry, quantity, factor):
     """The quantity without the event: the original one, unless it was edited since."""
     before = entry.get("quantity_before")
-    if before is not None and safe_float(quantity) == round(before * factor, QUANTITY_PLACES):
-        return before
+    if before is not None:
+        after = entry.get("quantity_after", round(before * factor, QUANTITY_PLACES))
+        if safe_float(quantity) == after:
+            return before
     return round(safe_float(quantity) / factor, QUANTITY_PLACES)
 
 
