@@ -3,7 +3,20 @@
 // inteiro e vem na primeira pagina; o total de cada dia vem do servidor, que
 // soma o dia todo mesmo quando ele cai partido entre duas paginas.
 
+import { parseMoneyInput } from './monthlyPlan.js'
+
 export const STATEMENT_PAGE_LIMIT = 200
+
+// Os filtros como o servidor le: a faixa de valor e digitada em reais ("1.500" e
+// mil e quinhentos). O que nao se le vai como foi digitado, e o servidor diz.
+// Par nativo: ExtratoRules.filterParams.
+export function statementQuery(filters) {
+  const amount = (text) => {
+    const value = parseMoneyInput(text)
+    return value === null || Number.isNaN(value) ? String(text ?? '').trim() : String(value)
+  }
+  return { ...filters, min_amount: amount(filters.min_amount), max_amount: amount(filters.max_amount) }
+}
 
 export function mergeTransactionPages(pages) {
   const list = Array.isArray(pages) ? pages.filter(Boolean) : []

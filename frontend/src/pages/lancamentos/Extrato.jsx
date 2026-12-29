@@ -35,7 +35,7 @@ import { toast } from '../../lib/toast'
 import { toastDeleted } from '../../lib/undoToast'
 import ExportSheet from '../../components/ExportSheet'
 import { dropStatementRow, keepPreviousData, queryErrorMessage, updateStatementRow, useInfiniteQuery, useQuery } from '../../lib/queries'
-import { mergeTransactionPages, nextPageCursor, STATEMENT_PAGE_LIMIT } from '../../lib/transactionPages'
+import { mergeTransactionPages, nextPageCursor, STATEMENT_PAGE_LIMIT, statementQuery } from '../../lib/transactionPages'
 import useDebouncedValue from '../../lib/useDebouncedValue'
 import ExtratoInvestimentos from './ExtratoInvestimentos'
 import { cardAmountSign, isCardRow, mergeStatement, oldestDate, statementKey } from '../../lib/review'
@@ -340,7 +340,7 @@ function ExtratoContas({ viewSwitch }) {
   const debouncedFilters = useDebouncedValue(filters, 250)
   const filteredQuery = useInfiniteQuery({
     queryKey: ['lancamentos', 'filtrado-paginas', debouncedFilters],
-    queryFn: ({ pageParam }) => transactionsApi.list({ ...debouncedFilters, limit: STATEMENT_PAGE_LIMIT, cursor: pageParam }),
+    queryFn: ({ pageParam }) => transactionsApi.list({ ...statementQuery(debouncedFilters), limit: STATEMENT_PAGE_LIMIT, cursor: pageParam }),
     initialPageParam: '',
     getNextPageParam: nextPageCursor,
     enabled: filtersActive && hasActiveFilters(debouncedFilters),
@@ -356,7 +356,7 @@ function ExtratoContas({ viewSwitch }) {
   const cardFilters = filtersActive ? debouncedFilters : EMPTY_FILTERS
   const cardQuery = useQuery({
     queryKey: ['lancamentos', 'cartoes-extrato', cardFilters],
-    queryFn: () => ccExpensesApi.statement(cardFilters),
+    queryFn: () => ccExpensesApi.statement(statementQuery(cardFilters)),
     placeholderData: keepPreviousData,
   })
   const accountRows = filteredPages?.items ?? transactions
@@ -382,7 +382,7 @@ function ExtratoContas({ viewSwitch }) {
 
   // Exporta exatamente o que a tela mostra: o backend refaz a mesma consulta
   // com os filtros da URL. Sem filtro, sai o extrato inteiro.
-  const handleExport = (options) => transactionsApi.exportFile({ ...filters, ...options })
+  const handleExport = (options) => transactionsApi.exportFile({ ...statementQuery(filters), ...options })
 
   // Investimento e liquido: aportes menos resgates. O resgate nao soma na
   // receita, como o aporte nao soma na despesa.
@@ -746,10 +746,10 @@ function ExtratoContas({ viewSwitch }) {
               </Field>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Valor mín.">
-                  <input type="number" inputMode="decimal" min="0" step="0.01" value={filters.min_amount} onChange={(event) => updateFilter('min_amount', event.target.value)} className="app-input" />
+                  <input type="text" inputMode="decimal" autoComplete="off" value={filters.min_amount} onChange={(event) => updateFilter('min_amount', event.target.value)} className="app-input" />
                 </Field>
                 <Field label="Valor máx.">
-                  <input type="number" inputMode="decimal" min="0" step="0.01" value={filters.max_amount} onChange={(event) => updateFilter('max_amount', event.target.value)} className="app-input" />
+                  <input type="text" inputMode="decimal" autoComplete="off" value={filters.max_amount} onChange={(event) => updateFilter('max_amount', event.target.value)} className="app-input" />
                 </Field>
               </div>
             </div>
