@@ -200,15 +200,25 @@ def budget_detail(current_user_id, budget_id):
                 old = stored_percent(row["planned_percent"]) or 0
                 new = updates.get("planned_percent", old)
                 _, rows = effective_budget_rows(conn, current_user_id, destination)
-                others = assigned_percent(
-                    [item for item in rows if item["category_id"] not in (category_id, row["category_id"])]
-                )
+                # A que muda de categoria no proprio mes sai da antiga; a que vai para
+                # outro mes ocupa la so o lugar da categoria dela.
+                replaced = {category_id, row["category_id"]} if destination == month else {category_id}
+                others = assigned_percent([item for item in rows if item["category_id"] not in replaced])
                 same_place = destination == month and category_id == row["category_id"]
                 if not same_place or new > old:
                     ensure_categories_fit(others + new)
 
             materialize_month(conn, current_user_id, month)
             target = own_row(conn, current_user_id, row["category_id"], month)
+            destination = updates.get("month", month)
+            if category_source_month(conn, current_user_id, destination) != destination:
+                # O mes de destino herda: vira um plano proprio antes de receber a
+                # linha, senao ficaria so com ela. A copia da mesma categoria da lugar.
+                materialize_month(conn, current_user_id, destination)
+                conn.execute(
+                    "DELETE FROM budgets WHERE user_id = ? AND month = ? AND category_id = ?",
+                    (current_user_id, destination, updates.get("category_id", row["category_id"])),
+                )
             stored = dict(updates)
             if "planned_percent" in stored:
                 stored["planned_percent"] = format(stored["planned_percent"], "f")
