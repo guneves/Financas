@@ -52,7 +52,7 @@ public final class DetectionSender {
             Session session = Session.load(app);
             if (session == null) return queue.count() > 0 ? "login" : "";
             while (true) {
-                List<JSONObject> batch = queue.oldest(BATCH);
+                List<JSONObject> batch = queue.oldest(session.userId, BATCH);
                 if (batch.isEmpty()) return "";
                 JSONArray list = new JSONArray();
                 List<String> keys = new ArrayList<>();

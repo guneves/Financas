@@ -798,7 +798,8 @@ private fun OpenFinanceSettingsBlock(settings: OpenFinanceSettingsDto, viewModel
 }
 
 @Composable
-private fun OpenFinanceCheckBlock(check: OpenFinanceCheckDto?, hidden: Boolean) {
+private fun OpenFinanceCheckBlock(check: OpenFinanceCheckDto?, viewModel: AjustesViewModel) {
+    val hidden = viewModel.hidden
     val palette = LocalPalette.current
     val summary = OpenFinanceRules.checkSummary(check != null, check?.bankOnlyCount ?: 0, check?.appOnlyCount ?: 0, check?.awaitingCount ?: 0)
     if (summary.state == "none" || check == null) return
@@ -811,14 +812,18 @@ private fun OpenFinanceCheckBlock(check: OpenFinanceCheckDto?, hidden: Boolean) 
     listOf(
         R.string.ajustes_open_finance_check_bank to check.bankOnly,
         R.string.ajustes_open_finance_check_app to check.appOnly,
+        R.string.ajustes_open_finance_check_confirmed to check.confirmed,
         R.string.ajustes_open_finance_check_balance to check.balanceConfirmed,
         R.string.ajustes_open_finance_check_conflicts to check.conflicts,
     )
         .filter { it.second.isNotEmpty() }
         .forEach { (title, rows) ->
             Text(stringResource(title), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-700"])
+            // "Só no app" e o que o dono disse que aconteceu: a unica escolha dele aqui, e ela se desfaz.
+            val undo = rows === check.confirmed
+            val chooses = undo || rows === check.appOnly
             rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (chooses) Alignment.CenterVertically else Alignment.Top) {
                     val reason = OpenFinanceRules.checkReasonLabel(row.reason)
                     Text(
                         "${formatDateBR(row.date)} · ${row.description.orEmpty().ifEmpty { "Sem descrição" }}" +
@@ -828,6 +833,15 @@ private fun OpenFinanceCheckBlock(check: OpenFinanceCheckDto?, hidden: Boolean) 
                         modifier = Modifier.weight(1f),
                     )
                     Text(moneyOrMasked(row.amount, hidden), fontSize = 12.sp, color = palette["zinc-600"])
+                    if (chooses && row.id != null) {
+                        AppButton(
+                            stringResource(if (undo) R.string.ajustes_open_finance_confirm_undo else R.string.ajustes_open_finance_confirm),
+                            { viewModel.confirmOpenFinanceRow(row, undo) },
+                            variant = ButtonVariant.SECONDARY,
+                            loading = viewModel.confirmingRowId == row.id,
+                            enabled = !viewModel.busy,
+                        )
+                    }
                 }
             }
         }
@@ -892,7 +906,7 @@ private fun OpenFinanceItemCard(item: OpenFinanceItemDto, viewModel: AjustesView
                             color = palette.muted,
                         )
                     }
-                    OpenFinanceCheckBlock(account.check, viewModel.hidden)
+                    OpenFinanceCheckBlock(account.check, viewModel)
                 }
             }
             AppButton(

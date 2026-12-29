@@ -190,4 +190,57 @@ class ScreenLoadTest {
         assertEquals("dados de 2026", load.value)
         jobs.forEach { it.cancel() }
     }
+
+    /** Ajustes: desligar os avisos dos bancos e voltar a tela sem conexao. A copia guardada e de antes. */
+    @Test
+    fun whatWasJustSavedIsNotUndoneByTheOlderCopy() = runTest {
+        val load = ScreenLoad<String>()
+        val before = Load.Cached("ligado", 5L)
+        load.answer(null, before, Load.Fresh("ligado", 5L))
+        load.saved("desligado", now = 8L)
+        load.answer(null, before, Load.Failed(network, before))
+        assertEquals("desligado", load.value)
+        assertTrue(load.offline)
+        assertEquals("guardado às 8", load.offlineText)
+        assertFalse(load.failedEmpty)
+    }
+
+    /** A leitura pedida antes de gravar responde depois: o que o servidor confirmou fica. */
+    @Test
+    fun anOlderReadingNeverUndoesWhatWasJustSaved() = runTest(UnconfinedTestDispatcher()) {
+        val load = ScreenLoad<String>()
+        val before = MutableSharedFlow<Load<String>>()
+        val job = launch { load.collect(texts, before) }
+        load.saved("desligado", now = 8L)
+        before.emit(Load.Fresh("ligado", 9L))
+        assertEquals("desligado", load.value)
+        assertTrue(load.loaded)
+        job.cancel()
+        // A leitura seguinte volta a mandar.
+        load.answer(null, Load.Fresh("ligado de novo", 10L))
+        assertEquals("ligado de novo", load.value)
+    }
+
+    /** Outra tela releu o mesmo endereco: a copia mais nova entra, mesmo sem conexao aqui. */
+    @Test
+    fun aNewerCopyStillReplacesWhatIsOnScreen() = runTest {
+        val load = ScreenLoad<String>()
+        load.answer(null, Load.Fresh("de manha", 5L))
+        val copy = Load.Cached("de tarde", 9L)
+        load.answer(null, copy, Load.Failed(network, copy))
+        assertEquals("de tarde", load.value)
+        assertEquals("guardado às 9", load.offlineText)
+    }
+
+    /** Alocacao: de R$ 5.000 para R$ 8.000 sem conexao. A carteira fica; as sugestoes de 5.000, nao. */
+    @Test
+    fun aKeptValueSaysItAnswersAnotherQuestion() = runTest {
+        val load = ScreenLoad<String>()
+        load.collect(texts, flowOf(Load.Fresh("sugestoes de 5000", 1L)), query = "5000", keeps = true)
+        assertTrue(load.answers("5000"))
+        load.collect(texts, flowOf(Load.Failed(network, null)), query = "8000", keeps = true)
+        assertEquals("sugestoes de 5000", load.value)
+        assertFalse(load.answers("8000"))
+        assertTrue(load.offline)
+    }
 }

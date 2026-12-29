@@ -62,7 +62,6 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import br.financas.app.data.AppGraph
-import br.financas.app.outbox.Outbox
 import br.financas.app.outbox.Session
 import br.financas.app.ui.ajustes.AjustesScreen
 import br.financas.app.ui.ajustes.AjustesViewModel
@@ -181,8 +180,6 @@ class NativeActivity : ComponentActivity() {
         val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
-        // Pendentes de uma sessao anterior (o app foi atualizado ou morto no meio).
-        Outbox.resume(this)
         askNotificationPermission()
         forgetInboxNotification()
         val signedIn = Session.load(this) != null
@@ -387,6 +384,7 @@ private fun AppShell(
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             shell.refresh()
+            shell.resumeSending()
             shell.checkApk()
         }
     }

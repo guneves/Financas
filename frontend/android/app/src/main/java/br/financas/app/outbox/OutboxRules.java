@@ -36,7 +36,17 @@ public final class OutboxRules {
         "O servidor respondeu algo que não é o lançamento (uma rede Wi-Fi com página de login?). "
             + "Confira no extrato se ele chegou antes de tentar de novo.";
 
+    /** retriesOnOpen: o app ainda nao tentou desde que o processo subiu. */
+    static final long NEVER = -1L;
+
+    private static final long OPEN_RETRY_MS = 60_000L;
+
     private OutboxRules() {}
+
+    /** Abrir o app (ou voltar a ele) tenta mandar a fila de novo? Uma vez por minuto basta. */
+    static boolean retriesOnOpen(long last, long now) {
+        return last == NEVER || now - last >= OPEN_RETRY_MS;
+    }
 
     /**
      * A rota de cada um dos quatro formularios do "+ Novo" e das duas criacoes de Investimentos

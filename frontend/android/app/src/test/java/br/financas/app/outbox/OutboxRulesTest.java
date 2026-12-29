@@ -41,6 +41,14 @@ public class OutboxRulesTest {
         assertFalse(OutboxRules.deliveredDiffers(buy, new JSONArray().put(new JSONObject().put("quantity", 1))));
     }
 
+    /** Reabrir o app tenta mandar a fila ja, mas trocar de app toda hora nao martela o servidor. */
+    @Test
+    public void openingTheAppRetriesAtMostOncePerMinute() {
+        assertTrue(OutboxRules.retriesOnOpen(OutboxRules.NEVER, 0L));
+        assertFalse(OutboxRules.retriesOnOpen(0L, 59_999L));
+        assertTrue(OutboxRules.retriesOnOpen(0L, 60_000L));
+    }
+
     // "o client_id tem o formato que o servidor aceita"
     @Test
     public void clientIdFormat() {

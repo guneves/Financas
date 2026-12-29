@@ -132,6 +132,11 @@ class ShellViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** O que ficou guardado (de agora ou de uma sessao anterior) tenta sair a cada volta ao app. */
+    fun resumeSending() {
+        graph.appScope.launch(Dispatchers.IO) { Outbox.resume(app) }
+    }
+
     fun notice(notice: ShellNotice) {
         _notices.tryEmit(notice)
     }
