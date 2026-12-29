@@ -63,6 +63,8 @@ def accounts(current_user_id):
             ensure_default_account(conn, current_user_id)
             apply_due_autopay(conn, current_user_id)
             apply_paid_proceeds(conn, current_user_id)
+            # O saldo em dolar pode buscar a PTAX no BCB: nunca com a escrita aberta.
+            conn.commit()
             rows = account_balance_rows(conn, current_user_id)
             items = [with_balance_in_brl(conn, current_user_id, serialize_account(row)) for row in rows]
             fed = manual_entries.bank_fed_account_ids(conn, current_user_id)
