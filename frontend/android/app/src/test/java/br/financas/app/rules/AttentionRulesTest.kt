@@ -118,10 +118,17 @@ class AttentionRulesTest {
         assertEquals(
             AttentionText(
                 "Débito automático sem saldo: faltam R$ ••••••",
-                "Itaú tem R$ •••••• para R$${nbsp}900,00 a debitar · o primeiro em 05/11/2026",
+                "Itaú tem R$ •••••• para R$ •••••• a debitar · o primeiro em 05/11/2026",
             ),
             attentionText(shortfall) { "R$ ••••••" },
         )
+    }
+
+    // node: 'modo privado: fatura e orcamento sem valor'
+    @Test
+    fun theOverBudgetNoticeHidesItsValuesToo() {
+        val item = AttentionItem(key = "k", kind = "OVER_BUDGET", categoryName = "Mercado", spent = money("650"), available = money("600"))
+        assertEquals("R$ •••••• de R$ ••••••", attentionText(item) { "R$ ••••••" }.detail)
     }
 
     // node: 'para onde cada aviso leva'
