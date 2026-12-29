@@ -599,16 +599,15 @@ def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
     Pluggy, entao ela nunca vem, ou o dono apontou como transferencia uma linha
     que a Pluggy trouxe da outra ponta. Uma por transacao: a que nenhuma outra
     deste lado ja explica. A linha com categoria de gasto ou de renda (a compra na
-    padaria do mesmo valor, o salario) nunca e esta ponta: ela sumia do app."""
-    if is_spending_or_income(row):
-        return None
+    padaria do mesmo valor, o salario) nao e esta ponta (ela sumia do app), a nao ser
+    que diga a outra conta: a Pluggy da "Servicos" a saida para a Flash."""
     if row["direction"] == "OUT":
         side, other, value = "t.account_id", "t.transfer_account_id", "t.amount"
     else:
         side, other, value = "t.transfer_account_id", "t.account_id", "COALESCE(t.transfer_amount, t.amount)"
     found = conn.execute(
         f"""
-        SELECT t.id, t.date FROM transactions t
+        SELECT t.id, t.date, {other} AS other_id FROM transactions t
         WHERE t.user_id = ? AND t.type = 'TRANSFER' AND {side} = ? AND {other} IS NOT NULL
           AND CAST(ROUND({value} * 100) AS INTEGER) = ? AND t.date BETWEEN ? AND ?
           AND (
@@ -634,8 +633,30 @@ def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
             inbox._shift(row["date"], inbox.TRANSFER_MATCH_DAYS), row["direction"], row["id"], row["direction"],
         ),
     ).fetchall()
+    if is_spending_or_income(row):
+        found = [entry for entry in found if says_account(conn, current_user_id, row, account_id, entry["other_id"])]
     found = sorted(found, key=lambda entry: (inbox._date_gap(entry["date"], row["date"]), entry["date"], entry["id"]))
     return found[0]["id"] if found else None
+
+
+def _says_other_side(conn, current_user_id, row, account_id, transfer_id):
+    side = "transfer_account_id" if row["direction"] == "OUT" else "account_id"
+    other = conn.execute(
+        f"SELECT {side} AS id FROM transactions WHERE id = ? AND user_id = ?", (transfer_id, current_user_id),
+    ).fetchone()
+    return bool(other and other["id"]) and says_account(conn, current_user_id, row, account_id, other["id"])
+
+
+def says_account(conn, current_user_id, row, account_id, other_id):
+    """A linha do banco diz que a outra ponta e a conta `other_id`: o texto cita o
+    nome ou o banco dela, ou o dono ja mandou lembrar esta descricao para ela."""
+    hint = inbox.remembered_transfer(
+        conn, current_user_id, account_id=account_id, direction=row["direction"], description=row["description"],
+    )
+    if hint and hint["transfer_account_id"] == other_id:
+        return True
+    texts = (row["description"], row["merchant_name"], row["counterparty"])
+    return inbox.names_account(conn, current_user_id, other_id, *texts)
 
 
 def _place_cross_currency(conn, current_user_id, row, account_id, cents):
@@ -1317,7 +1338,10 @@ def new_item_for_row(conn, current_user_id, row, account=None, rules=None):
         account_id=account_id, card_id=card_id, claimed_by=inbox.CLAIM_PLUGGY,
     )
     if is_spending_or_income(row):
-        candidates = [entry for entry in candidates if entry["kind"] != "transfer"]
+        candidates = [
+            entry for entry in candidates
+            if entry["kind"] != "transfer" or _says_other_side(conn, current_user_id, row, account_id, entry["id"])
+        ]
     installments = int(row["total_installments"] or 1) if entry_type == "CARD" and direction == "OUT" else 1
     values = {
         "reason": "several_candidates" if len(candidates) > 1 else ("possible_duplicate" if candidates else "new"),

@@ -251,3 +251,33 @@ def test_an_entry_the_owner_deleted_does_not_come_back_with_another_id(world, us
         itau.sync()
     assert [row["amount"] for row in world.transactions()] == [1.0]
     assert world.pending() == []
+
+
+@pytest.mark.parametrize("how", ["other_id", "gone_then_other_id", "renewed", "gone_then_renewed"])
+def test_an_expense_the_owner_called_a_transfer_stays_one(world, user, how):
+    """O dono disse que a saida "Servicos" foi para outra conta dele: de volta com
+    outra id, ou por uma conexao nova, ela nao vira tambem uma despesa."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "CAFE")])
+    auto_on(world)
+    service = bank_tx(-50, "2026-10-20", "PAGAMENTO", category_id="16000000", tx_id="servico")
+    world.fake.add_tx(itau.bank_pluggy, service)
+    itau.sync()
+    [row] = [row for row in world.transactions() if row["amount"] == 50]
+    world.call("patch", f"/api/transactions/{row['id']}", json={
+        "type": "TRANSFER", "account_id": itau.account, "transfer_account_id": world.account("Vale"),
+    })
+    everything = list(world.fake.transactions[itau.bank_pluggy])
+    if how != "renewed":
+        world.fake.drop_tx(itau.bank_pluggy, "servico")
+    if how.startswith("gone"):
+        itau.sync()
+    if how.endswith("renewed"):
+        itau.disconnect()
+        itau.connect(renewed(everything))
+    else:
+        world.fake.add_tx(itau.bank_pluggy, {**service, "id": "outra"})
+        itau.sync()
+    assert [(row["id"], row["type"]) for row in world.transactions() if row["amount"] == 50] == [(row["id"], "TRANSFER")]
+    assert_identity(user["id"])
+
