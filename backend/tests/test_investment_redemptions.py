@@ -162,6 +162,47 @@ def edit(client, auth, movement, **metadata):
                         json={"metadata": {**movement["metadata"], **metadata}})
 
 
+class TestNoMoreThanTheTitleIsWorth:
+    """O resgate de um titulo fora do Tesouro nao tinha teto (2026-12-29): R$ 50
+    mil de um CDB de R$ 1.100 tirava R$ 45 mil de custo de uma compra de R$ 1 mil."""
+
+    def test_far_above_is_refused_and_writes_nothing(self, client, auth, prices):
+        position = cdb(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=50000, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 400
+        assert "saldo bruto" in response.get_json()["error"]
+        assert len(movements(client, auth)) == 1
+
+    @pytest.mark.parametrize("value, amount", [(1100.0, 1100.0), (1100.0, 1100.07), (1100.0, 1122.0), (20.0, 21.0)])
+    def test_the_bank_paid_a_little_more_and_the_title_closes(self, client, auth, prices, value, amount):
+        position = cdb(client, auth, paid=value - 10, value=value)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 201, response.get_json()
+        [part] = response.get_json()
+        # O custo e o da compra, e nem um centavo a mais: o resto e rendimento.
+        assert part["average_price"] == pytest.approx(value - 10)
+        assert part["current_price"] == pytest.approx(amount)
+        [result] = client.get("/api/investment-realized-results", headers=auth).get_json()
+        assert result["realized_profit"] == pytest.approx(amount - (value - 10))
+        assert open_titles(client, auth) == []
+
+    @pytest.mark.parametrize("value, amount", [(1100.0, 1122.01), (20.0, 21.01)])
+    def test_the_limit_of_the_allowance(self, client, auth, prices, value, amount):
+        position = cdb(client, auth, paid=value - 10, value=value)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 400
+
+    def test_after_a_partial_redemption_the_limit_is_what_is_left(self, client, auth, prices):
+        position = cdb(client, auth)
+        assert redeem(client, auth, position_id=position["id"], amount=550, date="2026-06-01",
+                      cash_account_id=None).status_code == 201
+        assert redeem(client, auth, position_id=position["id"], amount=1100, date="2026-06-02",
+                      cash_account_id=None).status_code == 400
+        assert redeem(client, auth, position_id=position["id"], amount=550.03, date="2026-06-02",
+                      cash_account_id=None).status_code == 201
+        assert open_titles(client, auth) == []
+
+
 class TestNeverBeforeThePurchase:
     def test_the_redemption_is_refused_and_writes_nothing(self, client, auth, prices):
         position = cdb(client, auth)
