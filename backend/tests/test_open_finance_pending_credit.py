@@ -26,6 +26,7 @@ from datetime import date
 
 import pytest
 
+from identity_check import assert_identity
 from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
 from test_auto_record import notifications_on
 from test_inbox import ITAU, detection, ms, send
@@ -361,3 +362,17 @@ class TestPortabilityCancelled:
         world.sync(item_id)
         assert flag() is None
         assert self._amounts(world, mine) == [("EXPENSE", 5.0), ("INCOME", 1680.0)]
+
+    @pytest.mark.parametrize("side, amounts", [
+        ("port-c", [("EXPENSE", 5.0), ("EXPENSE", 1675.0), ("INCOME", 1680.0)]),
+        ("sal-c", [("EXPENSE", 5.0), ("EXPENSE", 1680.0), ("INCOME", 1675.0)]),
+    ])
+    def test_a_side_that_changes_value_frees_the_other(self, world, monkeypatch, invoices_module, side, amounts):
+        """Com outro valor eles nao se anulam: o outro lado ficava fora do app para sempre."""
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        [raw] = [raw for raw in world.fake.transactions[pluggy_account] if raw["id"] == side]
+        raw["amount"] = 1675 if raw["amount"] > 0 else -1675
+        world.sync(item_id)
+        world.sync(item_id)
+        assert self._amounts(world, mine) == amounts
+

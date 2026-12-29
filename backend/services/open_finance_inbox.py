@@ -224,7 +224,13 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
             conn, current_user_id, existing["id"], role="UNMAPPED", item_id=None, target_table=None, target_id=None,
             **{field: tx[field] for field in ROW_FIELDS if field != "dedup_key"},
         )
-        return place(conn, current_user_id, row_to_dict(_by_id(conn, current_user_id, existing["id"])), account, rules)
+        status = place(
+            conn, current_user_id, row_to_dict(_by_id(conn, current_user_id, existing["id"])), account, rules,
+        )
+        if existing["role"] == "COVERED" and account["type"] == "BANK" and _portability_side(existing):
+            # Um lado da portabilidade mudou de valor: o outro ja nao se anula com ele.
+            free_portability_partner(conn, current_user_id, existing)
+        return status
     if _conflict_is_over(conn, current_user_id, existing, tx):
         _update_row(
             conn, current_user_id, existing["id"], conflict=None, conflict_amount_cents=None, conflict_at=None,
@@ -1640,8 +1646,13 @@ def release_portability(conn, current_user_id, row, seen_ids):
     So no segundo pull seguido sem ele: a pendente que liquida com outra id pode
     faltar num pull, e a sucessora toma o lugar dela (hand_over). Se ele voltar,
     os dois se anulam de novo (portability_pass_through)."""
-    if not _gone_again(conn, current_user_id, row):
-        return
+    if _gone_again(conn, current_user_id, row) and free_portability_partner(conn, current_user_id, row, seen_ids):
+        _update_row(conn, current_user_id, row["id"], role="REMOVED")
+
+
+def free_portability_partner(conn, current_user_id, row, seen_ids=None):
+    """O lado que se anulava com `row` volta a ser um movimento, se o banco ainda o
+    lista (`seen_ids`; sem ele, o pull anterior o trouxe). True se achou."""
     day = date.fromisoformat(str(row["date"])[:10])
     others = [
         row_to_dict(entry) for entry in conn.execute(
@@ -1655,18 +1666,29 @@ def release_portability(conn, current_user_id, row, seen_ids):
              (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
         ).fetchall()
     ]
-    others = [entry for entry in others if entry["pluggy_transaction_id"] in seen_ids and _portability_side(entry)]
+    others = [
+        entry for entry in others
+        if _portability_side(entry) and (
+            entry["pluggy_transaction_id"] in seen_ids if seen_ids is not None else not _gone_again(conn, current_user_id, entry)
+        )
+    ]
     if not others:
-        return
+        return False
     other = min(others, key=lambda entry: inbox._date_gap(entry["date"], row["date"]))
-    _update_row(conn, current_user_id, row["id"], role="REMOVED")
+    # Fora da conta antes de repor o outro: senao os dois se anulavam de novo.
+    conn.execute(
+        "UPDATE open_finance_transactions SET role = 'REMOVED' WHERE id = ? AND user_id = ? AND role = 'COVERED'"
+        " AND amount_cents = ?",
+        (row["id"], current_user_id, int(row["amount_cents"])),
+    )
     if other["role"] != "COVERED":
         # O dono tinha mexido no lancamento: ele ficou, so apontado.
         _update_row(conn, current_user_id, other["id"], conflict=None, conflict_amount_cents=None, conflict_at=None)
-        return
+        return True
     _update_row(conn, current_user_id, other["id"], role="UNMAPPED")
     other["role"] = "UNMAPPED"
     place(conn, current_user_id, other, fetch_account(conn, current_user_id, other["of_account_id"]))
+    return True
 
 
 def is_auto_invest_row(row):
