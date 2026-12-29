@@ -291,10 +291,11 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveCorporate() {
         val form = corporate ?: return
         if (corporateSaving) return
+        corporateError = Operations.bonusCostError(form.actionType, form.bonusUnitCost)
+        if (corporateError.isNotEmpty()) return
         val body = LinkedHashMap(Operations.corporateActionPayload(form.assetId, form.actionType, form.exDate, form.ratioFrom, form.ratioTo, form.bonusUnitCost, form.notes))
         body["client_id"] = form.clientId
         corporateSaving = true
-        corporateError = ""
         graph.appScope.launch {
             val result = repo.createCorporateAction(body)
             corporateSaving = false

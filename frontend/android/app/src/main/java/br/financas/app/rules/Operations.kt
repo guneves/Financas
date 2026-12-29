@@ -103,6 +103,13 @@ object Operations {
         MoneyInput.Invalid -> null
     }
 
+    /**
+     * A cotacao manual ("Editar cotação"), em reais: "350.000" e 350 mil (decisao de 2026-12-29). O preco
+     * que o app preenche vai com virgula (moneyInputValue): "10,123" continua 10,123. Vazio ou
+     * ilegivel e null.
+     */
+    fun parseQuote(raw: String?): BigDecimal? = (parseMoneyInput(raw) as? MoneyInput.Amount)?.value
+
     private fun launchPrice(form: LaunchForm): BigDecimal =
         if (form.mode == "BUY" && form.isFixedIncome) parseInvested(form.price) ?: BigDecimal.ZERO else parseAmount(form.price)
 
@@ -560,6 +567,10 @@ object Operations {
         return Decimal.Value(normalized.toBigDecimalOrNull())
     }
 
+    /** O custo atribuido que nao se le ("" = pode ir): o servidor gravaria um null como zero. */
+    fun bonusCostError(actionType: String, bonusUnitCost: String): String =
+        if (actionType == "BONUS" && parseMoneyInput(bonusUnitCost) == MoneyInput.Invalid) "Informe um custo atribuído válido." else ""
+
     /** O corpo de POST /api/corporate-actions (sem o client_id, que o ViewModel poe). */
     fun corporateActionPayload(
         assetId: String,
@@ -573,7 +584,12 @@ object Operations {
         val body = linkedMapOf<String, Any?>("asset_id" to assetId, "action_type" to actionType, "ex_date" to exDate)
         (parseDecimal(ratioFrom) as? Decimal.Value)?.let { body["ratio_from"] = it.value }
         (parseDecimal(ratioTo) as? Decimal.Value)?.let { body["ratio_to"] = it.value }
-        if (actionType == "BONUS") (parseDecimal(bonusUnitCost) as? Decimal.Value)?.let { body["bonus_unit_cost"] = it.value }
+        // O custo e em reais ("350.000" e 350 mil); a proporcao, em cotas (o ponto e decimal).
+        if (actionType == "BONUS") when (val cost = parseMoneyInput(bonusUnitCost)) {
+            is MoneyInput.Amount -> body["bonus_unit_cost"] = cost.value
+            MoneyInput.Invalid -> body["bonus_unit_cost"] = null
+            MoneyInput.Empty -> Unit
+        }
         if (notes.isNotEmpty()) body["notes"] = notes
         return body
     }

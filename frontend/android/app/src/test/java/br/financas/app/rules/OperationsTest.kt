@@ -2,6 +2,7 @@
 // CorporateActionsPanel.jsx (sem teste do lado web): os casos sao o comportamento da web hoje.
 package br.financas.app.rules
 
+import br.financas.app.core.moneyInputValue
 import br.financas.app.rules.Operations.LaunchForm
 import br.financas.app.rules.Operations.Movement
 import kotlinx.serialization.json.Json
@@ -271,5 +272,38 @@ class OperationsTest {
         assertNull(bad["bonus_unit_cost"])
         assertEquals("1 para 2", Operations.ratioLabel(money("1"), money("2")))
         assertEquals("1,5 para 0,333333", Operations.ratioLabel(money("1.5"), money("0.3333333")))
+    }
+
+    /** O preco que o app preenche (3 casas incluidas) e o que ele le de volta sao o mesmo. */
+    private val prices = listOf("10.123", "1.234", "0.123", "0.5", "100.001", "999.999", "22.02", "1022.5", "1234.567", "10.123456", "350000", "350000.125", "0")
+
+    @Test
+    fun aTypedQuoteIsInReais() {
+        assertEquals(money("350000"), Operations.parseQuote("350.000"))
+        assertEquals(money("350000.5"), Operations.parseQuote("350.000,50"))
+        assertEquals(money("10.123"), Operations.parseQuote("10,123"))
+        assertEquals(money("0.5"), Operations.parseQuote("0.500"))
+        prices.forEach { price ->
+            assertEquals(price, 0, money(price).compareTo(Operations.parseQuote(moneyInputValue(money(price)))))
+        }
+        // Vazio nao e cotacao zero.
+        listOf("", " ", "abc", "-1").forEach { assertNull(it, Operations.parseQuote(it)) }
+    }
+
+    @Test
+    fun theBonusCostIsInReaisAndAnUnreadableOneIsRefused() {
+        fun cost(text: String) = Operations.corporateActionPayload("a1", "BONUS", "2026-10-01", "10", "1", text, "")["bonus_unit_cost"]
+        assertEquals(money("350000"), cost("350.000"))
+        assertEquals(money("10.123"), cost("10,123"))
+        // A proporcao continua em cotas: o ponto e decimal.
+        assertEquals(0, money("1.5").compareTo(Operations.corporateActionPayload("a1", "BONUS", "2026-10-01", "10", "1.500", "", "")["ratio_to"] as BigDecimal))
+        prices.forEach { price -> assertEquals(price, 0, money(price).compareTo(cost(moneyInputValue(money(price))) as BigDecimal)) }
+
+        // O servidor gravaria um custo ilegivel (null) como zero.
+        assertEquals("Informe um custo atribuído válido.", Operations.bonusCostError("BONUS", "abc"))
+        assertEquals("Informe um custo atribuído válido.", Operations.bonusCostError("BONUS", "-5"))
+        assertEquals("", Operations.bonusCostError("BONUS", ""))
+        assertEquals("", Operations.bonusCostError("BONUS", "12,50"))
+        assertEquals("", Operations.bonusCostError("SPLIT", "abc"))
     }
 }
