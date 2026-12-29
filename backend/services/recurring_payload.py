@@ -77,8 +77,13 @@ def read_recurring_payload(conn, current_user_id, payload, existing=None):
         fields.setdefault("interval_count", 1)
         fields.setdefault("active", 1)
         fields["next_run_date"] = fields.get("next_run_date") or fields["start_date"]
-    elif "start_date" in fields and "next_run_date" not in fields and not existing["last_run_at"]:
+    elif (
+        "start_date" in fields and "next_run_date" not in fields and not existing["last_run_at"]
+        and fields["start_date"] != existing["start_date"]
+    ):
         # Ainda nao gerou nada: mover a data inicial move a proxima ocorrencia.
+        # A tela manda a mesma data em toda edicao, e isso nao e mover: a proxima
+        # escolhida a mao (ou adiantada por uma ocorrencia ja feita) fica.
         # Depois de gerar, mexer em start_date so muda o dia de ancoragem.
         fields["next_run_date"] = fields["start_date"]
 

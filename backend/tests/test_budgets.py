@@ -553,6 +553,24 @@ def test_patch_into_an_existing_month_is_refused(client, auth):
     assert response.status_code == 409
 
 
+def test_patch_into_an_inherited_month_keeps_its_categories(client, auth):
+    """Mudar o mes de uma categoria para um mes herdado: ele continua com as que
+    herdava, e a categoria movida entra no lugar da copia dela."""
+    categories = categories_of(client, auth)
+    lazer = create_budget(client, auth, categories["Lazer"]["id"], "2026-08", 400).get_json()
+    create_budget(client, auth, categories["Transporte"]["id"], "2026-08", 300)
+
+    response = client.patch(
+        f"/api/budgets/{lazer['id']}", json={"month": "2026-09", "planned_percent": 5}, headers=auth
+    )
+    assert response.status_code == 200, response.get_data(as_text=True)
+    september = get_month(client, auth, "2026-09")
+    assert {item["category_name"]: item["planned_amount"] for item in september["items"]} == {
+        "Lazer": 500, "Transporte": 300,
+    }
+    assert [item["category_name"] for item in get_month(client, auth, "2026-08")["items"]] == ["Transporte"]
+
+
 def test_delete_removes_the_budget_and_keeps_the_transactions(client, auth):
     outros = categories_of(client, auth)["Outros"]
     created = create_budget(client, auth, outros["id"], "2026-09", 100).get_json()
