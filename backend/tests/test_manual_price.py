@@ -5,6 +5,8 @@ no lancamento, e ela vence a do ativo: a cotacao manual gravava so a do ativo,
 a tela dizia "Cotação salva" e o valor nao mudava.
 """
 
+import importlib
+
 import pytest
 
 
@@ -71,3 +73,27 @@ def test_another_users_asset_is_not_found(client, auth, other_user):
     asset_id = trade(client, auth, 10, 100.0, "2026-01-10")["asset_id"]
     assert set_price(client, other_user["headers"], asset_id, 1.0).status_code == 404
     assert portfolio(client, auth)[0]["current_value"] == 1000
+
+
+def test_a_purchase_launched_late_does_not_take_the_price_back(client, auth):
+    """A compra de 2024 lancada depois da de 2025 levava a posicao ao preco de 2024."""
+    trade(client, auth, 10, 200.0, "2025-01-10")
+    trade(client, auth, 10, 100.0, "2024-01-10")
+    asset, _ = portfolio(client, auth)
+    assert (asset["current_price"], asset["current_value"]) == (200.0, 4000.0)
+
+
+def test_the_position_and_the_returns_agree_whatever_the_order(client, auth, monkeypatch, fixed_income_module):
+    """A Posicao lia as operacoes na ordem do lancamento e a Rentabilidade, na das
+    datas: a mesma carteira tinha dois valores hoje."""
+    # Sem rede: nem o CDI, nem os indices de comparacao.
+    monkeypatch.setattr(fixed_income_module, "fetch_bcb_series", lambda *args, **kwargs: [])
+    monkeypatch.setattr(importlib.import_module("routes.investments"), "load_benchmarks", lambda *args: {})
+    asset_id = trade(client, auth, 10, 200.0, "2026-02-10")["asset_id"]
+    trade(client, auth, 10, 100.0, "2026-01-10")
+    returns = client.get("/api/investments/returns?months=6&asset_class=OTHER", headers=auth).get_json()
+    assert returns["series"][-1]["value"] == portfolio(client, auth)[0]["current_value"]
+    # A cotacao digitada hoje continua valendo depois de mais uma compra antiga.
+    set_price(client, auth, asset_id, 180.0)
+    trade(client, auth, 10, 90.0, "2025-12-10")
+    assert portfolio(client, auth)[0]["current_price"] == 180.0

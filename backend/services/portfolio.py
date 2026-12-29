@@ -25,7 +25,7 @@ from services.fixed_income import (
 from services import market_listing
 import tesouro_client
 from services.asset_categories import RESERVE_CATEGORY, category_fields
-from services.investments import asset_display_name, fetch_investments
+from services.investments import asset_display_name, fetch_investments, investment_operation_date
 from services.prices import (
     get_market_prices_with_status,
     market_price_provider,
@@ -141,6 +141,29 @@ def evolution_group_key(investment):
     return str(investment.get("id")) if asset_class == "FIXED_INCOME" else f"{asset_class}:{ticker}"
 
 
+def is_newest_quote(position, investment):
+    """A cotacao desta operacao e a mais nova da posicao? (e a anota na posicao).
+
+    "Outros" sem fonte de mercado tem uma cotacao por operacao, e vale a do dia
+    mais recente (empate: a operacao gravada por ultimo). A ordem do lancamento
+    decidia: uma compra antiga, lancada depois, levava a posicao de volta ao preco
+    dela, e a Posicao e a Rentabilidade, que leem em ordens diferentes, davam
+    valores diferentes. A venda sem cotacao propria nao diz o preco do ativo."""
+    if investment.get("current_price") is None:
+        return False
+    quoted_at = investment.get("current_quote_quoted_at")
+    if not quoted_at and safe_float(investment.get("quantity")) < 0:
+        return False
+    key = (
+        str(quoted_at or investment_operation_date(investment))[:10],
+        str(investment.get("created_at") or ""),
+    )
+    if key < position.get("price_key", ("", "")):
+        return False
+    position["price_key"] = key
+    return True
+
+
 def add_movement_to_positions(positions, investment):
     """Soma a movimentacao a sua posicao em `positions` ({group_key: posicao}).
 
@@ -177,7 +200,7 @@ def add_movement_to_positions(positions, investment):
             position["metadata"] = metadata
             position["ticker"] = ticker
             position["purchase_date"] = investment_movement_date(investment)
-    if investment.get("current_price") is not None and not movement_affects_fixed_income_position(investment):
+    if not movement_affects_fixed_income_position(investment) and is_newest_quote(position, investment):
         position["current_price"] = safe_float(investment.get("current_price"), average_price)
     return group_key
 
@@ -735,7 +758,7 @@ def build_portfolio_snapshot(current_user_id):
                 grouped_assets[group_key]["asset_id"] = asset_id
                 grouped_assets[group_key]["source_transaction_id"] = str(asset["id"])
                 grouped_assets[group_key]["quote"] = quote_info
-            if asset.get("current_price") is not None:
+            if is_newest_quote(grouped_assets[group_key], asset):
                 grouped_assets[group_key]["current_price"] = curr_price
                 grouped_assets[group_key]["quote"] = quote_info
                 grouped_assets[group_key]["native_current_price"] = asset.get("native_current_price")
