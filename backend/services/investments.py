@@ -26,6 +26,7 @@ exterior). O caixa ligado tambem sai em reais. As telas de operacao leem
 `fetch_investment_rows()`, na moeda original.
 """
 
+from functools import lru_cache
 import json
 import math
 
@@ -93,17 +94,22 @@ def investment_metadata_dict(value):
     return ensure_valid_text(metadata)
 
 
+@lru_cache(maxsize=16384)
+def iso_day(text):
+    """AAAA-MM-DD do comeco do texto, ou None. Com memoria: cada tela le a data de
+    cada operacao varias vezes, e o strptime era um quinto do tempo da Posicao."""
+    parsed = parse_iso_date(text)
+    return parsed.strftime("%Y-%m-%d") if parsed else None
+
+
 def investment_transaction_date(metadata, created_at=None):
     metadata = metadata or {}
     for key in ("redemption_date", "sale_date", "purchase_date"):
-        parsed = parse_iso_date(metadata.get(key))
-        if parsed:
-            return parsed.strftime("%Y-%m-%d")
+        day = iso_day(str(metadata.get(key) or "")[:10])
+        if day:
+            return day
 
-    parsed_created_at = parse_iso_date(created_at)
-    if parsed_created_at:
-        return parsed_created_at.strftime("%Y-%m-%d")
-    return local_now().strftime("%Y-%m-%d")
+    return iso_day(str(created_at or "")[:10]) or local_now().strftime("%Y-%m-%d")
 
 
 MOVEMENT_DATE_KEYS = ("redemption_date", "sale_date", "purchase_date", SETTLEMENT_DATE_KEY)

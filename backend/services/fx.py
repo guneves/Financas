@@ -27,6 +27,8 @@ SUPPORTED_CURRENCIES = {BASE_CURRENCY, *BCB_FX_SERIES}
 CURRENCY_SYMBOLS = {"BRL": "R$", "USD": "US$", "EUR": "€", "GBP": "£"}
 # Janela buscada quando a data pedida nao esta no banco: cobre feriados longos.
 LOOKBACK_DAYS = 10
+# Uma PTAX guardada serve ate esta idade (fim de semana + feriado).
+STORED_RATE_MAX_AGE_DAYS = 4
 # O SGS limita cada consulta a 10 anos.
 MAX_WINDOW_DAYS = 3650
 
@@ -141,7 +143,7 @@ def rate_on(conn, current_user_id, currency, on_date=None, *, fetch=True):
     # a PTAX do dia sai a tarde.
     fresh_enough = row and (
         row["rate_date"] == target.isoformat()
-        or (target < local_now().date() and (target - _as_date(row["rate_date"])).days <= 4)
+        or (target < local_now().date() and (target - _as_date(row["rate_date"])).days <= STORED_RATE_MAX_AGE_DAYS)
     )
     if fresh_enough:
         return safe_float(row["rate"])
@@ -164,24 +166,25 @@ def monthly_rates(conn, current_user_id, currency, month_keys):
         return {key: 1.0 for key in month_keys}
     first = min(month_keys)
     start = date(int(first[:4]), int(first[5:7]), 1)
-    have = conn.execute(
-        "SELECT MIN(rate_date) AS first_date FROM fx_rates WHERE user_id = ? AND currency = ?",
-        (current_user_id, currency),
-    ).fetchone()
-    missing_history = not have or not have["first_date"] or have["first_date"] > start.isoformat()
+    month_ends = {}
+    for key in month_keys:
+        year, month = int(key[:4]), int(key[5:7])
+        next_month = date(year + (month == 12), month % 12 + 1, 1)
+        month_ends[key] = min(next_month - timedelta(days=1), local_now().date())
+    stored = {key: _stored_rate(conn, current_user_id, currency, day) for key, day in month_ends.items()}
+    # Cada operacao guarda so a janela da data dela: sem olhar mes a mes, um mes
+    # entre duas compras usava o dolar da primeira, de meses antes.
+    missing_history = any(
+        not row or (month_ends[key] - _as_date(row["rate_date"])).days > STORED_RATE_MAX_AGE_DAYS
+        for key, row in stored.items()
+    )
     if missing_history and _may_fetch((current_user_id, currency, "monthly", start.isoformat())):
         try:
             fetch_and_store(conn, current_user_id, currency, start - timedelta(days=LOOKBACK_DAYS), local_now().date())
         except Exception as exc:
             logger.warning(f"Serie mensal de {currency} indisponivel: {exc}", extra={"currency": currency})
-    rates = {}
-    for key in month_keys:
-        year, month = int(key[:4]), int(key[5:7])
-        next_month = date(year + (month == 12), month % 12 + 1, 1)
-        month_end = min(next_month - timedelta(days=1), local_now().date())
-        row = _stored_rate(conn, current_user_id, currency, month_end)
-        rates[key] = safe_float(row["rate"]) if row else None
-    return rates
+        stored = {key: _stored_rate(conn, current_user_id, currency, day) for key, day in month_ends.items()}
+    return {key: safe_float(row["rate"]) if row else None for key, row in stored.items()}
 
 
 def with_balance_in_brl(conn, current_user_id, item):
