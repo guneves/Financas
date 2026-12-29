@@ -167,8 +167,8 @@ def resolve_account_id(conn, current_user_id, payload, key="account_id", label="
 # Despesa/receita e transferencia dividem o indice do client_id: o mesmo id
 # reenviado para a outra rota nao pode devolver, como se fosse sucesso, um
 # lancamento de outro tipo. A compra no cartao mora em outra tabela: o pendente
-# corrigido de cartao para conta guarda o client_id, e a compra que ja tinha
-# chegado entraria de novo como despesa.
+# corrigido de cartao para conta (ou o contrario) guarda o client_id, e o que ja
+# tinha chegado entraria de novo do outro lado.
 CLIENT_ID_OTHER_KIND_MESSAGE = (
     "Este envio ja foi gravado como outro tipo de lancamento. Confira o extrato."
 )

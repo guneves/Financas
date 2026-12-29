@@ -391,6 +391,30 @@ def test_a_pending_purchase_corrected_to_the_account_is_not_recorded_twice(clien
     assert len(client.get("/api/cc-expenses", headers=auth).get_json()) == 3
 
 
+@pytest.mark.parametrize("sent_as", ["EXPENSE", "INCOME", "TRANSFER"])
+def test_a_pending_entry_corrected_to_the_card_is_not_recorded_twice(client, auth, sent_as):
+    """O contrario: o que ja entrou na conta nao entra de novo na fatura."""
+    card = create_card(client, auth)
+    client_id = new_client_id()
+    if sent_as == "TRANSFER":
+        first, second = create_account(client, auth, "Reserva"), create_account(client, auth, "Banco")
+        sent = client.post("/api/transfers", headers=auth, json={
+            "amount": 42.5, "date": "2026-03-05", "client_id": client_id,
+            "account_id": first["id"], "transfer_account_id": second["id"],
+        })
+    else:
+        sent = client.post("/api/transactions", json=entry_payload(sent_as, client_id), headers=auth)
+    assert sent.status_code == 201, sent.get_data(as_text=True)
+
+    as_purchase = client.post("/api/cc-expenses/purchases", json=purchase_payload(card, client_id), headers=auth)
+    as_refund = client.post("/api/cc-expenses/refunds", headers=auth, json={
+        "card_id": card["id"], "amount": 10, "purchase_date": "2026-03-05", "description": "Estorno", "client_id": client_id,
+    })
+    assert [as_purchase.status_code, as_refund.status_code] == [409, 409]
+    assert client.get("/api/cc-expenses", headers=auth).get_json() == []
+    assert len(client.get("/api/transactions", headers=auth).get_json()) == 1
+
+
 # --- duas entregas ao mesmo tempo -----------------------------------------------
 
 def blind_first_lookup(monkeypatch, module_name, function_name):
@@ -471,8 +495,10 @@ def test_unique_indexes_refuse_a_second_row_for_the_same_delivery(client, auth, 
         "/api/transactions", json=entry_payload("EXPENSE", client_id), headers=auth
     ).get_json()
     card = create_card(client, auth)
+    # Um envio por tabela: o mesmo id nas duas e recusado pela rota.
+    purchase_client_id = new_client_id()
     purchase = client.post(
-        "/api/cc-expenses/purchases", json=purchase_payload(card, client_id), headers=auth
+        "/api/cc-expenses/purchases", json=purchase_payload(card, purchase_client_id), headers=auth
     ).get_json()
 
     conn = db.get_db()
@@ -493,7 +519,7 @@ def test_unique_indexes_refuse_a_second_row_for_the_same_delivery(client, auth, 
                  invoice_month, invoice_year, installment_info, status, client_id)
                 VALUES (?, ?, ?, 'Compras', 'x', 1, '2026-03-01', 3, 2026, ?, 'OPEN', ?)
                 """,
-                (db.new_id(), user["id"], card["id"], purchase[0]["installment_info"], client_id),
+                (db.new_id(), user["id"], card["id"], purchase[0]["installment_info"], purchase_client_id),
             )
     finally:
         conn.rollback()

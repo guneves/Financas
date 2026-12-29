@@ -19,6 +19,7 @@ from services import entries, manual_entries, trash
 from services.accounts import (
     CLIENT_ID_OTHER_KIND_MESSAGE,
     category_id_for_name,
+    fetch_transaction_by_client_id,
     resolve_category,
 )
 from services.attachments import (
@@ -471,7 +472,8 @@ def create_cc_purchase(current_user_id):
         # criou, antes de validar — o cartao pode ter sido alterado nesse meio.
         with get_db() as conn:
             existing = fetch_purchase_by_client_id(conn, current_user_id, client_id)
-        if existing and existing[0]["kind"] != "PURCHASE":
+            in_account = fetch_transaction_by_client_id(conn, current_user_id, client_id)
+        if in_account or (existing and existing[0]["kind"] != "PURCHASE"):
             return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
         if existing:
             return jsonify([row_to_dict(row) for row in existing]), 200
@@ -652,7 +654,8 @@ def create_cc_refund(current_user_id):
         client_id = optional_client_id(payload)
         with get_db() as conn:
             existing = fetch_purchase_by_client_id(conn, current_user_id, client_id)
-        if existing and existing[0]["kind"] != "REFUND":
+            in_account = fetch_transaction_by_client_id(conn, current_user_id, client_id)
+        if in_account or (existing and existing[0]["kind"] != "REFUND"):
             return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
         if existing:
             return jsonify(row_to_dict(existing[0])), 200
