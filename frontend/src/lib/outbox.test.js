@@ -9,6 +9,8 @@ const server = { stored: new Map(), send: async () => ({}) }
 globalThis.outboxTestServer = server
 
 const stubs = {
+  // Os testes rodam sem node_modules (o deploy nao faz `npm ci` antes deles).
+  react: 'export const useSyncExternalStore = () => {}',
   './api': `
     export const getStoredAuth = () => ({ access_token: 't', user: { id: 'u' } })
     export const apiFetch = (path, options) => globalThis.outboxTestServer.send(path, JSON.parse(options.body))
