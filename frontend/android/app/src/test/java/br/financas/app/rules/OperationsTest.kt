@@ -77,7 +77,10 @@ class OperationsTest {
         // Sem data digitada: o created_at com a hora local.
         val noDate = Operations.describe(movement("0.333333333"), zone)
         assertEquals("22/10/2026 às 14:03", noDate.dateLabel)
-        assertEquals("Compra de 0,333333", noDate.kindLabel)
+        assertEquals("Compra de 0,33333333", noDate.kindLabel)
+        // Cripto: 1 satoshi nao pode sair como 0.
+        assertEquals("Compra de 0,00001234", Operations.describe(movement("0.00001234"), zone).kindLabel)
+        assertEquals("Compra de 0,00000001", Operations.describe(movement("0.00000001"), zone).kindLabel)
         val sale = Operations.describe(movement("-4", metadata = """{"sale_price":15,"other_costs":1}"""), zone)
         assertEquals("Venda de 4", sale.kindLabel)
         assertEquals(0, money("59").compareTo(sale.netProceeds))

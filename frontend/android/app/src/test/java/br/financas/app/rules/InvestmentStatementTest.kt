@@ -151,6 +151,8 @@ class InvestmentStatementTest {
         assertEquals("10 un. · R$ 20,00", InvestmentStatement.detailText(movementEntry(buy)))
         assertEquals("10 cotas · R$ 1,00/cota · IR R$ 1,75", InvestmentStatement.detailText(proceedEntry(paid, "2026-10-16")))
         assertEquals("", InvestmentStatement.detailText(movementEntry(redemption)))
+        // Cripto: 1 satoshi nao pode sair como 0.
+        assertEquals("0,00000001 un. · R$\u00A020,00", InvestmentStatement.detailText(movementEntry(buy.copy(quantity = BigDecimal("0.00000001")))))
     }
 
     /** O modo privado esconde as cotas tambem: com a cotacao, que e publica, elas dao o valor. */

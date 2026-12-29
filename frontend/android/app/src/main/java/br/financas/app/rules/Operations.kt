@@ -16,6 +16,7 @@ import br.financas.app.core.MoneyInput
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.formatDecimal
+import br.financas.app.core.formatQuantity
 import br.financas.app.core.formatPercent
 import br.financas.app.core.localDateOfTimestamp
 import br.financas.app.core.parseMoneyInput
@@ -213,7 +214,7 @@ object Operations {
             fixed -> if (sale) "Resgate" else "Aporte"
             else -> if (sale) "Venda" else "Compra"
         }
-        val quantityText = quantity(formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6))
+        val quantityText = quantity(formatQuantity((movement.quantity ?: BigDecimal.ZERO).abs()))
         val inStatement = cashAccountOf(movement.metadata).isNotEmpty()
         return Description(
             isSale = sale,
