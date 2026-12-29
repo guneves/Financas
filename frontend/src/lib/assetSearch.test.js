@@ -2,7 +2,7 @@
 // Par nativo: android/.../rules/AssetSearch.kt (AssetSearchTest.kt), os mesmos casos na mesma ordem.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filterAssetOptions, normalizeSearchText } from './assetSearch.js'
+import { filterAssetOptions, normalizeSearchText, tickerLookupMessage } from './assetSearch.js'
 
 const options = [
   { value: '1', label: 'ITSA4', name: 'Itaúsa' },
@@ -56,4 +56,12 @@ test('normalizeSearchText: accents, case and spaces', () => {
   assert.equal(normalizeSearchText('Ação Ômega'), 'ACAO OMEGA')
   assert.equal(normalizeSearchText(null), '')
   assert.equal(normalizeSearchText(undefined), '')
+})
+
+test('so o 404 diz que o ticker nao existe; sem resposta, nao se sabe', () => {
+  assert.equal(tickerLookupMessage('XYZW9', { status: 404, message: 'Ativo nao encontrado na lista da B3.' }), 'XYZW9 não está na lista da B3. Selecione um ativo pela busca.')
+  const offline = tickerLookupMessage('PETR4', { network: true, message: 'Sem conexão com o servidor. Esta ação só funciona conectado.' })
+  assert.equal(offline, 'Não foi possível conferir PETR4 na lista da B3. Sem conexão com o servidor. Esta ação só funciona conectado.')
+  assert.doesNotMatch(tickerLookupMessage('PETR4', { status: 500, message: 'Erro HTTP 500' }), /não está/)
+  assert.equal(tickerLookupMessage('PETR4', undefined), 'Não foi possível conferir PETR4 na lista da B3. Tente de novo.')
 })

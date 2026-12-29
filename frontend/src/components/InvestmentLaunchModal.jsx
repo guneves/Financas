@@ -5,6 +5,7 @@ import { investmentsApi, marketApi, refreshQuotes } from '../lib/dataApi'
 import { AlertMessage, Button, Field, SegmentedControl, Sheet } from './ui'
 import { formatCurrency, formatQuantity, getLocalDateString } from '../lib/format'
 import { MASKED_TEXT, usePrivateFormatter } from '../lib/privacy'
+import { tickerLookupMessage } from '../lib/assetSearch'
 import { toast } from '../lib/toast'
 import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
@@ -347,8 +348,8 @@ export default function InvestmentLaunchModal({
 
     try {
       await marketApi.ticker(ticker)
-    } catch {
-      throw new Error(`${ticker} não está na lista da B3. Selecione um ativo pela busca.`)
+    } catch (lookupError) {
+      throw new Error(tickerLookupMessage(ticker, lookupError))
     }
   }
 
