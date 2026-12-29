@@ -10,6 +10,8 @@ lib/treasury.js) e mandava um resgate por compra. Agora:
 - a rota acha a posicao pela carteira e grava um resgate por compra, todos
   ou nenhum; um titulo so (CDB) tem custo = preco medio x valor / bruto;
 - `cash_account_id` como no POST de operacoes;
+- o resgate nunca e antes da compra (2026-12-29): gravado assim, ele nao
+  baixava o titulo em Bens e Direitos;
 - a exclusao de varios ativos desfaz tudo se um deles nao confere.
 """
 
@@ -136,6 +138,110 @@ class TestTheRedemptionRoute:
         response = redeem(client, other_user["headers"], position_id=position["id"], amount=100,
                           date=TODAY.isoformat())
         assert response.status_code == 404
+
+
+def cdb(client, auth, *, paid=1000.0, value=1100.0, bought="2026-03-10"):
+    """Um CDB com o valor de hoje digitado; devolve a posicao dele."""
+    response = client.post("/api/investments", headers=auth, json=[{
+        "asset_class": "FIXED_INCOME", "ticker_or_name": "CDB BANCO X", "quantity": 1,
+        "average_price": paid, "current_price": value,
+        "metadata": {"fixed_income_type": "CDB", "rate_type": "PRE", "annual_rate": 12,
+                     "purchase_date": bought, "cash_account_id": None},
+    }])
+    assert response.status_code == 201, response.get_json()
+    [position] = open_titles(client, auth)
+    return position
+
+
+def open_titles(client, auth):
+    return [asset for asset in portfolio(client, auth)["assets"] if asset["class"] == "FIXED_INCOME"]
+
+
+def edit(client, auth, movement, **metadata):
+    return client.patch(f"/api/investments/{movement['id']}", headers=auth,
+                        json={"metadata": {**movement["metadata"], **metadata}})
+
+
+class TestNoMoreThanTheTitleIsWorth:
+    """O resgate de um titulo fora do Tesouro nao tinha teto (2026-12-29): R$ 50
+    mil de um CDB de R$ 1.100 tirava R$ 45 mil de custo de uma compra de R$ 1 mil."""
+
+    def test_far_above_is_refused_and_writes_nothing(self, client, auth, prices):
+        position = cdb(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=50000, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 400
+        assert "saldo bruto" in response.get_json()["error"]
+        assert len(movements(client, auth)) == 1
+
+    @pytest.mark.parametrize("value, amount", [(1100.0, 1100.0), (1100.0, 1100.07), (1100.0, 1122.0), (20.0, 21.0)])
+    def test_the_bank_paid_a_little_more_and_the_title_closes(self, client, auth, prices, value, amount):
+        position = cdb(client, auth, paid=value - 10, value=value)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 201, response.get_json()
+        [part] = response.get_json()
+        # O custo e o da compra, e nem um centavo a mais: o resto e rendimento.
+        assert part["average_price"] == pytest.approx(value - 10)
+        assert part["current_price"] == pytest.approx(amount)
+        [result] = client.get("/api/investment-realized-results", headers=auth).get_json()
+        assert result["realized_profit"] == pytest.approx(amount - (value - 10))
+        assert open_titles(client, auth) == []
+
+    @pytest.mark.parametrize("value, amount", [(1100.0, 1122.01), (20.0, 21.01)])
+    def test_the_limit_of_the_allowance(self, client, auth, prices, value, amount):
+        position = cdb(client, auth, paid=value - 10, value=value)
+        response = redeem(client, auth, position_id=position["id"], amount=amount, date="2026-06-01", cash_account_id=None)
+        assert response.status_code == 400
+
+    def test_after_a_partial_redemption_the_limit_is_what_is_left(self, client, auth, prices):
+        position = cdb(client, auth)
+        assert redeem(client, auth, position_id=position["id"], amount=550, date="2026-06-01",
+                      cash_account_id=None).status_code == 201
+        assert redeem(client, auth, position_id=position["id"], amount=1100, date="2026-06-02",
+                      cash_account_id=None).status_code == 400
+        assert redeem(client, auth, position_id=position["id"], amount=550.03, date="2026-06-02",
+                      cash_account_id=None).status_code == 201
+        assert open_titles(client, auth) == []
+
+
+class TestNeverBeforeThePurchase:
+    def test_the_redemption_is_refused_and_writes_nothing(self, client, auth, prices):
+        position = cdb(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=550, date="2026-03-09", cash_account_id=None)
+        assert response.status_code == 400
+        assert "10/03/2026" in response.get_json()["error"]
+        assert len(movements(client, auth)) == 1
+
+    def test_on_the_day_of_the_purchase_it_passes_and_leaves_bens_e_direitos(self, client, auth, prices):
+        position = cdb(client, auth)
+        response = redeem(client, auth, position_id=position["id"], amount=550, date="2026-03-10", cash_account_id=None)
+        assert response.status_code == 201, response.get_json()
+        [item] = client.get("/api/tax-report?year=2026", headers=auth).get_json()["bens_e_direitos"]
+        assert item["cost"] == pytest.approx(500)
+
+    def test_no_edit_puts_one_before_the_other(self, client, auth, prices):
+        position = cdb(client, auth)
+        [redemption] = redeem(client, auth, position_id=position["id"], amount=550, date="2026-05-20",
+                              cash_account_id=None).get_json()
+        [purchase] = [row for row in movements(client, auth) if row["quantity"] > 0]
+        assert edit(client, auth, redemption, redemption_date="2026-03-09").status_code == 409
+        response = edit(client, auth, purchase, purchase_date="2026-05-21")
+        assert response.status_code == 409
+        assert "20/05/2026" in response.get_json()["error"]
+        assert edit(client, auth, purchase, purchase_date="2026-05-20").status_code == 200
+        assert edit(client, auth, redemption, redemption_date="2026-05-25").status_code == 200
+
+    def test_an_old_record_like_that_is_still_editable(self, client, auth, prices, db_module):
+        position = cdb(client, auth)
+        [redemption] = redeem(client, auth, position_id=position["id"], amount=550, date="2026-05-20",
+                              cash_account_id=None).get_json()
+        with db_module.get_db() as conn:
+            conn.execute(
+                "UPDATE investment_transactions SET transaction_date = '2026-01-05',"
+                " metadata = json_set(metadata, '$.redemption_date', '2026-01-05') WHERE id = ?", (redemption["id"],),
+            )
+        old = {**redemption, "metadata": {**redemption["metadata"], "redemption_date": "2026-01-05"}}
+        assert edit(client, auth, old, other_costs=1).status_code == 200
+        assert edit(client, auth, old, redemption_date="2026-05-20").status_code == 200
 
 
 def delete_assets(client, auth, **payload):

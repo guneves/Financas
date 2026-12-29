@@ -582,11 +582,20 @@ def allocate_treasury_redemption(lots, amount):
     return parts
 
 
+# Quanto o banco pode pagar acima do valor do app no resgate total: o valor
+# daqui e uma estimativa (o IPCA que ainda nao saiu, os dias desde a ultima
+# correcao). Mais que isso e digitacao, ou falta uma compra na carteira.
+REDEMPTION_EXCESS_RATE = 0.02
+REDEMPTION_EXCESS_FLOOR = 1.0
+
+
 def redemption_parts(position, amount):
     """As partes do resgate de uma posicao de renda fixa da carteira
     (`build_portfolio_snapshot()`): PEPS pelas compras quando ela traz `lots`
     (Tesouro), senao uma parte so, com custo = preco medio x bruto resgatado /
-    valor bruto atual."""
+    valor bruto atual. Um pouco acima do valor (REDEMPTION_EXCESS_*) e o resgate
+    total: o custo e o da posicao inteira, nunca mais, e a diferenca e
+    rendimento. Alem disso: erro."""
     if position.get("lots"):
         return allocate_treasury_redemption(position["lots"], amount)
     amount = rounded_money(amount or 0)
@@ -595,10 +604,15 @@ def redemption_parts(position, amount):
     current_value = safe_float(position.get("current_value"))
     if current_value <= 0:
         raise ValidationError("O titulo nao tem saldo para resgatar.")
+    allowance = max(REDEMPTION_EXCESS_FLOOR, current_value * REDEMPTION_EXCESS_RATE)
+    if amount > rounded_money(current_value + allowance):
+        raise ValidationError(
+            "O valor passa do saldo bruto do título. Atualize as cotações ou confira as compras dele."
+        )
     return [{
         "lot_id": position["id"],
         "amount": amount,
-        "cost": safe_float(position.get("average_price")) * (amount / current_value),
+        "cost": safe_float(position.get("average_price")) * min(amount / current_value, 1),
     }]
 
 

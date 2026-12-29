@@ -94,6 +94,7 @@ from services.investments import (
     investment_gross_amount,
     investment_metadata_dict,
     investment_movement_type,
+    investment_operation_date,
     investment_transaction_date,
     portfolio_cash_account_id,
     resolve_catalog_ticker,
@@ -104,6 +105,7 @@ from services.investments import (
     validate_asset_transaction_backing,
     validate_investment_movement,
     validate_movement_metadata,
+    validate_redemption_date,
     with_investment_cash_account,
 )
 from services.manual_entries import require_manual_investment_cash
@@ -451,6 +453,8 @@ def create_movements(current_user_id, items, client_id=None):
                 affected_asset_ids.add(asset_id)
                 transaction_date = investment_transaction_date(metadata_dict)
                 ensure_outside_corporate_actions(conn, current_user_id, asset_id, transaction_date)
+                if metadata_dict.get("is_redemption"):
+                    validate_redemption_date(conn, current_user_id, item_id, metadata_dict, transaction_date)
                 conn.execute(
                     """
                     INSERT INTO investment_transactions
@@ -727,12 +731,16 @@ def investment_detail(current_user_id, investment_id):
             validate_fixed_income_metadata(asset_class, quantity, metadata)
         except ValidationError as exc:
             return validation_error(str(exc))
-        transaction_date = investment_transaction_date(metadata, existing.get("created_at"))
+        # Sem data no metadata, a data gravada: o created_at e UTC, e depois das
+        # 21h ele ja e o dia seguinte.
+        transaction_date = investment_operation_date({**existing, "metadata": metadata})
         try:
             ensure_outside_corporate_actions(
                 conn, current_user_id, existing["asset_id"], transaction_date,
                 previous_date=existing.get("transaction_date"),
             )
+            if transaction_date != existing.get("transaction_date"):
+                validate_redemption_date(conn, current_user_id, investment_id, metadata, transaction_date)
         except ValidationError as exc:
             return validation_error(str(exc), 409)
 
@@ -958,6 +966,11 @@ def update_price_by_asset(current_user_id, asset_id):
             return jsonify({"updated": 0, "error": "Ativo nao encontrado."}), 404
         if asset["asset_class"] != asset_class:
             return validation_error("Classe do ativo nao confere com o ativo informado.", 409)
+        if asset_class == "FIXED_INCOME":
+            # O nome junta compras de valores diferentes, e a cotacao de cada uma
+            # vence a do ativo: respondia sucesso sem mudar nada. As telas nao
+            # oferecem a cotacao manual aqui.
+            return validation_error("O valor da renda fixa vem da taxa do titulo: edite a operacao para muda-lo.")
 
         for transaction_id in manual_quote_targets(conn, current_user_id, asset_id, asset_class):
             record_price_quote(
@@ -1122,7 +1135,7 @@ def load_history_inputs(current_user_id, months_back, asset_class_filter):
         and not (inv.get("metadata") or {}).get("is_redemption")
     ]
     if fixed_titles:
-        first_purchase = min(parse_iso_date(investment_transaction_date(inv.get("metadata") or {}, inv.get("created_at"))) for inv in fixed_titles)
+        first_purchase = min(parse_iso_date(investment_operation_date(inv)) for inv in fixed_titles)
         need_ipca = any((inv.get("metadata") or {}).get("indexer") == "IPCA" for inv in fixed_titles)
         pending_index = start_index_history(first_purchase, need_ipca, needs_selic(fixed_titles))
 

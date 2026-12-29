@@ -40,6 +40,7 @@ from routes import (
 )
 from services.attachments import prune_orphan_attachment_files
 from services.trash import purge_all_expired
+from validators import ValidationError, validation_error
 
 app = Flask(__name__)
 # Sem CORS: a tela e a API sao uma origem so (o build servido aqui, o Vite
@@ -69,6 +70,9 @@ for blueprint_module in (
     frontend_routes,
 ):
     app.register_blueprint(blueprint_module.bp)
+
+# O corpo que nem da para ler (parse_json_body) e 400 em toda rota, nao 500.
+app.register_error_handler(ValidationError, lambda exc: validation_error(str(exc)))
 
 # JSON grande (Extrato, Cartoes) vai comprimido: gzip_responses.py.
 app.after_request(lambda response: compress_response(request, response))
