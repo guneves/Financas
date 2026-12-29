@@ -80,6 +80,16 @@ class TestMatcher:
         bank, app = check.match_movements([entry("b", "2026-10-10", -9999)], [entry("a", "2026-10-10", -10000)])
         assert len(bank) == 1
 
+    def test_a_long_history_reads_each_date_once(self, check, monkeypatch):
+        """O app inteiro era varrido por linha do banco: 3 mil lancamentos, 2 s em Ajustes."""
+        reads, real = [], check._ordinal
+        monkeypatch.setattr(check, "_ordinal", lambda text: reads.append(1) or real(text))
+        days = [f"2026-{month:02d}-{day:02d}" for month in range(1, 11) for day in range(1, 29)]
+        bank = [entry(f"b{index}", day, -100 - index) for index, day in enumerate(days)]
+        app = [entry(f"a{index}", day, -100 - index) for index, day in enumerate(days)]
+        assert check.match_movements(bank, app) == ([], [])
+        assert len(reads) == len(bank) + len(app)
+
 
 class TestBankAccount:
     def test_nothing_before_the_first_pull_or_without_mapping(self, world):

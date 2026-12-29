@@ -40,29 +40,32 @@ def match_movements(bank, app, days=MATCH_DAYS):
     sinal: + entra, - sai). Devolve (bank sem par, app sem par), cada um na
     ordem de entrada. Um para um; entre candidatos, o de data mais proxima,
     depois o de valor mais proximo."""
-    free = list(range(len(app)))
+    # Por dia: varrer o app inteiro por linha do banco custava segundos com o historico.
+    free = {}
+    for index, candidate in enumerate(app):
+        free.setdefault(_ordinal(candidate["date"]), []).append(index)
     unmatched_bank = []
     for entry in sorted(bank, key=lambda item: (str(item["date"]), str(item["id"]))):
         tolerance = int(entry.get("tolerance") or 0)
         day = _ordinal(entry["date"])
         best = None
-        for index in free:
-            candidate = app[index]
-            if (candidate["cents"] > 0) != (entry["cents"] > 0):
-                continue
-            gap = abs(candidate["cents"] - entry["cents"])
-            distance = abs(_ordinal(candidate["date"]) - day)
-            if gap > tolerance or distance > days:
-                continue
-            key = (distance, gap)
-            if best is None or key < best[0]:
-                best = (key, index)
+        for near in range(day - days, day + days + 1):
+            for index in free.get(near, ()):
+                candidate = app[index]
+                if (candidate["cents"] > 0) != (entry["cents"] > 0):
+                    continue
+                gap = abs(candidate["cents"] - entry["cents"])
+                if gap > tolerance:
+                    continue
+                key = (abs(near - day), gap, index)
+                if best is None or key < best[0]:
+                    best = (key, near)
         if best is None:
             unmatched_bank.append(entry)
         else:
-            free.remove(best[1])
+            free[best[1]].remove(best[0][2])
     bank_ids = {id(entry) for entry in unmatched_bank}
-    return [entry for entry in bank if id(entry) in bank_ids], [app[index] for index in sorted(free)]
+    return [entry for entry in bank if id(entry) in bank_ids], [app[index] for index in sorted(index for left in free.values() for index in left)]
 
 
 def _bank_purchase_cents(conn, current_user_id, of_account):
