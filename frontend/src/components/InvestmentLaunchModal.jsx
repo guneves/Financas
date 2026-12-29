@@ -157,7 +157,7 @@ export default function InvestmentLaunchModal({
         transaction_date: launch.date || getLocalDateString(),
         quantity: launch.quantity || '1',
         price: moneyInputValue(launch.price),
-        other_costs: launch.otherCosts,
+        other_costs: moneyInputValue(launch.otherCosts),
         treasury_units: launch.treasuryUnits,
         fixed_income: launch.fixedIncome || fixedIncomeFormFor(launch.assetType),
         cash_link: launch.cash,
@@ -208,7 +208,9 @@ export default function InvestmentLaunchModal({
   // APK). Preco por cota segue parseAmount ("10.123" e 10,123). O que o app
   // preenche vai com virgula, que as duas leituras entendem igual.
   const unitPrice = mode === 'BUY' && isFixedIncome ? parseMoneyInput(form.price) || 0 : parseAmount(form.price)
-  const otherCosts = parseAmount(form.other_costs)
+  // Os custos tambem sao reais: "1.500" e mil e quinhentos. Ilegivel: NaN, recusado ao salvar.
+  const typedCosts = parseMoneyInput(form.other_costs)
+  const otherCosts = typedCosts || 0
   const totalValue = mode === 'SELL'
     ? Math.max((quantity * unitPrice) - otherCosts, 0)
     : isFixedIncome
@@ -306,6 +308,7 @@ export default function InvestmentLaunchModal({
     setError('')
 
     try {
+      if (Number.isNaN(typedCosts)) throw new Error('Informe custos válidos.')
       // Compra: a cotacao do ativo depois de fechar. A venda nao busca cotacao.
       let createdId = null
       if (mode === 'BUY') {
@@ -545,7 +548,7 @@ export default function InvestmentLaunchModal({
               <input
                 type="number"
                 min="0"
-                step={form.asset_class === BITCOIN ? 'any' : '0.0001'}
+                step="any"
                 inputMode="decimal"
                 value={form.quantity}
                 onChange={(event) => updateForm('quantity', event.target.value)}
@@ -570,10 +573,9 @@ export default function InvestmentLaunchModal({
 
           <Field label="Outros custos (opcional)">
             <input
-              type="number"
-              min="0"
-              step="0.01"
+              type="text"
               inputMode="decimal"
+              autoComplete="off"
               value={form.other_costs}
               onChange={(event) => updateForm('other_costs', event.target.value)}
               placeholder="0,00"
