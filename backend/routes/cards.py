@@ -361,6 +361,7 @@ def cc_expenses(current_user_id):
 
         placeholders = ",".join("?" for _ in ids)
         with get_db() as conn:
+            begin_write(conn)  # um pagamento no meio nao baixa itens que vao sair
             # Item de fatura paga fica: o pagamento saiu com ele, e apaga-lo
             # deixava o lancamento com o valor antigo e a compra fora dos
             # orcamentos passados. Desfaz-se o pagamento antes (Extrato).
@@ -569,6 +570,7 @@ def delete_cc_purchase(current_user_id, item_id):
     nenhuma em aberto, 409 e nada sai.
     """
     with get_db() as conn:
+        begin_write(conn)  # um pagamento no meio nao baixa itens que vao sair
         ids = cc_purchase_expense_ids(conn, current_user_id, item_id)
         if not ids:
             return jsonify({"error": "Compra nao encontrada."}), 404
@@ -624,6 +626,7 @@ def update_cc_purchase(current_user_id, item_id):
     if not isinstance(payload, dict):
         return validation_error("Informe a compra.")
     with get_db() as conn:
+        begin_write(conn)
         ids = cc_purchase_expense_ids(conn, current_user_id, item_id)
         if not ids:
             return jsonify({"error": "Compra nao encontrada."}), 404
