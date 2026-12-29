@@ -576,7 +576,7 @@ def redeem_fixed_income(current_user_id):
     if position is None:
         return jsonify({"error": "Posicao de renda fixa nao encontrada."}), 404
     try:
-        parts = redemption_parts(position, amount)
+        parts = redemption_parts(position, amount, redemption_date)
     except ValidationError as exc:
         return validation_error(str(exc))
 
