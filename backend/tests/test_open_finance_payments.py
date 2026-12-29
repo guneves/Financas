@@ -311,6 +311,16 @@ class TestPaymentGoneFromTheBank:
         assert self._warned(bank) == []
         assert_identity(user["id"])
 
+    def test_undone_while_the_bank_listed_it_stays_undone(self, world, user):
+        """O dono desfez com o pagamento no banco: sumir e voltar depois nao muda a decisao."""
+        bank, payment = self._paid(world)
+        world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-10", tx_id="pago"))
+        self._bank_moves_on(bank, 2)
+        assert bank.payments() == {} and self._warned(bank) == []
+
     def test_back_after_an_equal_one_took_its_entry_both_count(self, world, user):
         """O banco lista os dois: sao dois pagamentos, e o que voltou nao e engolido."""
         bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],

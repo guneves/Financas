@@ -556,6 +556,9 @@ def flag_gone_payment(conn, current_user_id, row):
     que nunca virou lancamento sai: ligar o gravar sozinho nao o grava depois."""
     if row.get("conflict") == "vanished" or not _gone_again(conn, current_user_id, row):
         return
+    if _undone_payment(conn, current_user_id, row):
+        # Desfeito antes de sumir: nada a avisar, e a volta dele ao banco nao o grava.
+        return
     if row["target_id"]:
         _flag(conn, current_user_id, row, "vanished")
     elif row["direction"] == "OUT":
