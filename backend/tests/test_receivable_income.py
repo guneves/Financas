@@ -343,3 +343,18 @@ def test_an_income_the_owner_split_after_linking_comes_back_as_it_was(client, au
     undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
     assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
     assert row_of(pix) == before
+
+
+def test_a_paying_income_that_was_an_expense_is_not_another_receivable(client, auth, user, account):
+    """O "Pix recebido" era uma despesa: a parte dos outros dele veio do item pago e
+    nao vira um item a mais (o pago abatia a receita do mes duas vezes)."""
+    pix, item = settled_expense(client, auth, account)
+    income(client, auth, account, 1000, f"{this_month()}-01", "Salario")
+    assert client.patch(f"/api/transactions/{pix}", headers=auth, json={"type": "EXPENSE"}).status_code == 200
+    assert row_of(pix)["share_mode"] is None
+    assert flow(user, "2026-03")["expense"] == 300
+    assert [entry["id"] for entry in client.get("/api/receivables?include_settled=1", headers=auth).get_json()] == [item]
+    assert flow(user, this_month())["income"] == 900
+    # De volta a receita, ela paga o item outra vez.
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={"type": "INCOME"})
+    assert (row_of(pix)["share_others_amount"], march_income(user)) == (100, 200)
