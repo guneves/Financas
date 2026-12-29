@@ -257,6 +257,47 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
     return serialize_corporate_action(fetch_corporate_action(conn, current_user_id, action_id))
 
 
+def resync_bonuses(conn, current_user_id, asset_id, changed_date):
+    """Refaz as cotas das bonificacoes depois de `changed_date` (a data da operacao
+    corrigida ou excluida): elas vieram da posicao de antes, e a operacao da
+    bonificacao nao se edita sozinha. Sem isto, excluir a compra deixava na
+    carteira as cotas gratis de uma posicao que nunca existiu."""
+    for action in conn.execute(
+        """
+        SELECT * FROM corporate_actions
+        WHERE user_id = ? AND asset_id = ? AND action_type = 'BONUS' AND ex_date > ?
+          AND bonus_transaction_id IS NOT NULL
+        ORDER BY ex_date, created_at
+        """,
+        (current_user_id, asset_id, str(changed_date)[:10]),
+    ).fetchall():
+        rows = asset_rows(conn, current_user_id, asset_id, before_date=action["ex_date"])
+        held = sum(safe_float(row["quantity"]) for row in rows)
+        quantity = round(held * action_factor(action), QUANTITY_PLACES)
+        if held <= 0.000001 or quantity <= 0:
+            raise ValidationError(
+                f"A bonificacao de {action['ex_date']} veio desta posicao; exclua o evento antes, em Operacoes."
+            )
+        bonus = conn.execute(
+            "SELECT quantity, unit_price FROM investment_transactions WHERE id = ? AND user_id = ?",
+            (action["bonus_transaction_id"], current_user_id),
+        ).fetchone()
+        # Um milionesimo e o arredondamento de um desdobramento posterior.
+        if abs(safe_float(bonus["quantity"]) - quantity) <= 0.000002:
+            continue
+        conn.execute(
+            """
+            UPDATE investment_transactions
+            SET quantity = ?, gross_amount = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND user_id = ?
+            """,
+            (
+                quantity, rounded_money(quantity * safe_float(bonus["unit_price"])),
+                action["bonus_transaction_id"], current_user_id,
+            ),
+        )
+
+
 def rescale_transaction(conn, current_user_id, row, factor, action_id, quantity):
     """A quantidade na base nova, precos / fator; o original fica no metadata."""
     metadata = parse_metadata_value(row["metadata"]) or {}

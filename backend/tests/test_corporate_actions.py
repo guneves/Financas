@@ -196,6 +196,36 @@ class TestBonus:
         assert client.delete(f"/api/investments/{bonus_id}", headers=auth).status_code == 409
         assert client.patch(f"/api/investments/{bonus_id}", headers=auth, json={"quantity": 50}).status_code == 409
 
+    def test_the_bonus_follows_a_correction_of_the_purchase_it_came_from(self, client, auth):
+        """Corrigir ou excluir a compra deixava as cotas gratis da posicao antiga."""
+        first = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        second = buy(client, auth, quantity=100, price=12.0, date="2026-01-11")
+        create_action(client, auth, first["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1, bonus_unit_cost=2)
+        # Uma operacao depois da data ex impede desfazer o evento: corrigir e o caminho.
+        buy(client, auth, quantity=5, price=10.0, date="2026-03-10")
+        assert client.patch(f"/api/investments/{first['id']}", headers=auth, json={"quantity": 200}).status_code == 200
+        assert position(client, auth)["quantity"] == pytest.approx(335)
+        assert client.delete(f"/api/investments/{first['id']}", headers=auth).status_code == 200
+        held = position(client, auth)
+        assert held["quantity"] == pytest.approx(115)
+        assert held["total_invested"] == pytest.approx(1200 + 20 + 50)
+
+    def test_the_purchase_behind_the_whole_bonus_is_not_deleted(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        create_action(client, auth, purchase["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1)
+        response = client.delete(f"/api/investments/{purchase['id']}", headers=auth)
+        assert response.status_code == 409 and "bonificacao" in response.get_json()["error"]
+        assert position(client, auth)["quantity"] == pytest.approx(110)
+
+    def test_a_correction_that_leaves_the_sale_uncovered_changes_nothing(self, client, auth):
+        purchase = buy(client, auth, quantity=200, price=10.0, date="2026-01-10")
+        create_action(client, auth, purchase["asset_id"], action_type="BONUS", ratio_from=10, ratio_to=1)
+        assert post_movement(client, auth, quantity=110, price=9.0, date="2026-03-10", sale=True).status_code == 201
+        # 95 + 9,5 de bonificacao nao cobrem a venda de 110 (95 + 20 cobriam).
+        response = client.patch(f"/api/investments/{purchase['id']}", headers=auth, json={"quantity": 95})
+        assert response.status_code == 409
+        assert position(client, auth)["quantity"] == pytest.approx(110)
+
 
 class TestGuards:
     def test_nothing_can_be_entered_before_the_event(self, client, auth):
