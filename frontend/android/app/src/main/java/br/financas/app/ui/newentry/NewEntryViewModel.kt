@@ -93,6 +93,7 @@ class NewEntryViewModel(application: Application) : AndroidViewModel(application
             override fun schedule() = OutboxWorker.schedule(app)
         },
         userId = { graph.sessionUserId() },
+        formGone = { cleared },
     )
 
     /**

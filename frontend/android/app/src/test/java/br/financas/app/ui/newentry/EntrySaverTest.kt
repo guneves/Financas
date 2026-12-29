@@ -56,6 +56,7 @@ class EntrySaverTest {
         val posts = mutableListOf<Pair<String, JSONObject>>()
         val queue = FakeQueue()
         var ids = 0
+        var formGone: (Int) -> Boolean = { false }
 
         /** O que estava na fila no instante do POST (o item ja guardado antes do envio). */
         val storedDuringPost = mutableListOf<Set<String>>()
@@ -71,6 +72,7 @@ class EntrySaverTest {
             userId = { user },
             now = { 0L },
             newClientId = { ids += 1; "gerado-$ids-0000" },
+            formGone = { formGone(it) },
         )
     }
 
@@ -202,6 +204,21 @@ class EntrySaverTest {
         assertEquals(SaveResult.SessionExpired("Token expirado"), fake.saver().create("EXPENSE", payload))
         assertTrue(fake.queue.stored.isEmpty())
         assertEquals(0, fake.queue.schedules)
+    }
+
+    @Test
+    fun withTheFormGoneAnExpiredSessionOrAServerErrorKeepsTheItem() = runTest {
+        // O sheet fechou com o envio no ar: o que foi digitado so existe na fila.
+        for (error in listOf(ApiException.Unauthorized("Token expirado"), ApiException.Http(502, null))) {
+            val fake = Fake(answer = { _, _ -> throw error }).apply { formGone = { true } }
+            assertTrue(fake.saver().create("EXPENSE", payload) is SaveResult.Queued)
+            assertEquals(setOf("gerado-1-0000"), fake.queue.stored.keys)
+            assertEquals(1, fake.queue.schedules)
+        }
+        // Uma recusa de verdade continua recusa: reenviar daria no mesmo.
+        val refused = Fake(answer = { _, _ -> throw ApiException.Http(400, "Data invalida.") }).apply { formGone = { true } }
+        assertEquals(SaveResult.Refused(400, "Data invalida."), refused.saver().create("EXPENSE", payload))
+        assertTrue(refused.queue.stored.isEmpty())
     }
 
     @Test

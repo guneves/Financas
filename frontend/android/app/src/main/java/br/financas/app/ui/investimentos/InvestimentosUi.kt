@@ -216,6 +216,8 @@ fun investmentSaver(app: Application): EntrySaver {
             override fun schedule() = OutboxWorker.schedule(app)
         },
         userId = { graph.sessionUserId() },
+        // Um 401 volta ao login, e a folha vai junto com a pagina (NativeActivity, toLogin).
+        formGone = { status -> status == 401 },
     )
 }
 

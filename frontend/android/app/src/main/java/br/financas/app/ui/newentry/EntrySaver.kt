@@ -55,6 +55,9 @@ interface EntryQueue {
  * 7. um 2xx que nao e o lancamento (OutboxRules.isCreationResponse) -> fica e agenda;
  * 8. o lancamento -> sai da fila.
  *
+ * Com o formulario ja fora da tela ([formGone]), 401, 5xx, 408 e 429 nao tiram o item: ninguem mais
+ * tem o que foi digitado, e o envio da fila trata essas respostas do mesmo jeito (espera).
+ *
  * O item corrigido em Pendentes com o POST ainda no ar nunca sai aqui: o envio dele, que o Corrigir
  * ja pediu, compara o que o servidor gravou com a correcao (OutboxRules.deliveredDiffers).
  *
@@ -67,6 +70,7 @@ class EntrySaver(
     private val userId: () -> String?,
     private val now: () -> Long = System::currentTimeMillis,
     private val newClientId: () -> String = OutboxRules::newClientId,
+    private val formGone: (status: Int) -> Boolean = { false },
 ) {
 
     suspend fun create(kind: String, payload: Map<String, Any?>): SaveResult =
@@ -96,12 +100,15 @@ class EntrySaver(
         } catch (error: ApiException.BadResponse) {
             return keep(item)
         } catch (error: ApiException.Unauthorized) {
+            if (formGone(401)) return keep(item)
             leave(clientId)
             return SaveResult.SessionExpired(error.serverMessage)
         } catch (error: ApiException.Http) {
             // Um 3xx nunca e a API (o cliente nao segue redirecionamento): portal de Wi-Fi ou
             // proxy, o pedido nao chegou ao servidor.
             if (error.status in 300..399) return keep(item)
+            val waits = OutboxRules.outcomeOf(false, error.status) == OutboxRules.Outcome.RETRY
+            if (waits && formGone(error.status)) return keep(item)
             leave(clientId)
             return SaveResult.Refused(error.status, error.serverMessage)
         }
