@@ -7,6 +7,7 @@ import br.financas.app.data.CardInvoiceDto
 import br.financas.app.data.DebitCardDto
 import br.financas.app.data.DebitPurchaseDto
 import br.financas.app.data.InvoiceCardDto
+import br.financas.app.data.NextInvoiceDto
 import br.financas.app.data.PurchaseInstallmentDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,9 +58,12 @@ class CardRulesTest {
         closing: String? = "2026-11-03",
         due: String? = "2026-11-10",
         nearest: Boolean = false,
+        payment: String? = null,
+        autopay: Boolean? = null,
     ) = CardInvoiceDto(
         invoiceMonth = 11, invoiceYear = 2026, key = "2026-11", closingDate = closing, dueDate = due,
         closed = closed, pastDue = pastDue, nearest = nearest, total = money(total),
+        paymentTotal = payment?.let { money(it) }, autopay = autopay,
     )
 
     @Test
@@ -79,6 +83,47 @@ class CardRulesTest {
         // O app nao paga fatura (dono, 2026-12-03): a fechada sem debito automatico se paga no banco.
         assertEquals("Pague pelo app do banco — o Open Finance registra o pagamento.", CardRules.invoiceHint(invoice(closed = true), null))
         assertEquals(CardRules.PAY_AT_BANK, CardRules.invoiceHint(invoice(closed = true, pastDue = true), null))
+    }
+
+    /** Um estorno na fatura anterior sobrou para esta: nada de prometer debito nem pedir para pagar. */
+    @Test
+    fun aCoveredInvoiceAsksForNothing() {
+        for (payment in listOf("0", "-20")) {
+            assertEquals("Coberta pelo crédito do estorno", CardRules.invoiceHint(invoice(closed = true, payment = payment, autopay = true), "conta"))
+            assertEquals("Coberta pelo crédito do estorno", CardRules.invoiceHint(invoice(closed = true, payment = payment), null))
+            assertMoney("0", CardRules.toPay(money("100"), money(payment)))
+        }
+        assertEquals("O crédito do estorno abate a próxima fatura", CardRules.invoiceHint(invoice(total = "-5", payment = "-5"), null))
+    }
+
+    /** Com parte coberta, o destaque e o que falta; o mesmo valor no cabecalho e nas linhas do Inicio. */
+    @Test
+    fun theHighlightedAmountIsWhatIsLeftToPay() {
+        assertMoney("60", CardRules.toPay(money("100"), money("60")))
+        assertMoney("100", CardRules.toPay(money("100"), null))
+        assertMoney("100", CardRules.toPay(money("100"), money("100")))
+        assertMoney("-5", CardRules.toPay(money("-5"), money("-30")))
+        val card = InvoiceCardDto(cardId = "c", cardName = "Nubank", invoices = listOf(invoice(nearest = true, payment = "60")))
+        assertEquals(
+            "Próxima fatura: Nubank 11/2026 · R$ 60,00 · R$ 100,00 em aberto nos cartões",
+            CardRules.headerDescription(listOf(card), money("100")),
+        )
+        fun next(total: String, payment: String?) =
+            NextInvoiceDto(cardId = "c", invoiceMonth = 11, invoiceYear = 2026, total = money(total), paymentTotal = payment?.let { money(it) })
+        val rows = listOf(next("100", "60"), next("40", "-10"), next("7.5", "7.5"), next("-5", "-5"))
+        assertMoney("62.5", CardRules.nextInvoicesToPay(rows, money("142.5")))
+        assertMoney("142.5", CardRules.nextInvoicesToPay(listOf(next("142.5", null)), money("142.5")))
+    }
+
+    /** O campo `autopay` manda; sem ele (copia velha em disco), o debito do cartao. */
+    @Test
+    fun theDebitIsPromisedOnlyWhenItWillHappen() {
+        assertEquals(CardRules.PAY_AT_BANK, CardRules.invoiceHint(invoice(closed = true, autopay = false), "conta"))
+        assertEquals("Débito automático em 10/11/2026", CardRules.invoiceHint(invoice(closed = true, autopay = true), "conta"))
+        assertEquals("Débito automático sem saldo", CardRules.invoiceHint(invoice(closed = true, pastDue = true, autopay = true), "conta"))
+        assertEquals("Débito automático sem saldo", CardRules.invoiceHint(invoice(closed = true, pastDue = true), "conta"))
+        assertEquals(CardRules.PAY_AT_BANK, CardRules.invoiceHint(invoice(closed = true, pastDue = true, autopay = false), "conta"))
+        assertEquals("Fecha em 03/11/2026", CardRules.invoiceHint(invoice(autopay = true), "conta"))
     }
 
     @Test

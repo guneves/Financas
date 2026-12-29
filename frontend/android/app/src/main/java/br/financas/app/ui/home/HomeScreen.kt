@@ -69,6 +69,7 @@ import br.financas.app.data.HomeDto
 import br.financas.app.data.NextInvoiceDto
 import br.financas.app.data.NextInvoiceItemDto
 import br.financas.app.data.storedTimeLabel
+import br.financas.app.rules.CardRules
 import br.financas.app.rules.HomeRules
 import br.financas.app.rules.HomeSummary
 import br.financas.app.ui.components.AlertMessage
@@ -548,7 +549,7 @@ private fun NextInvoiceTile(
 ) {
     val palette = LocalPalette.current
     val months = HomeLogic.nextInvoiceMonths(home.nextInvoices)
-    val payable = home.nextInvoices.any { it.payable }
+    val payable = home.nextInvoices.any { it.payable && !CardRules.covered(it.total, it.paymentTotal) }
     val allClosed = HomeLogic.allInvoicesClosed(home.nextInvoices)
     Panel {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -564,7 +565,7 @@ private fun NextInvoiceTile(
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Text(HomeRules.nextInvoiceLabel(months), color = palette["zinc-600"], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    FitText(text = PrivacyText.money(home.nextInvoicesTotal, hidden), maxSize = 24.sp, minSize = 16.sp, color = palette.text)
+                    FitText(text = PrivacyText.money(CardRules.nextInvoicesToPay(home.nextInvoices, home.nextInvoicesTotal), hidden), maxSize = 24.sp, minSize = 16.sp, color = palette.text)
                 }
                 val closing = home.nextClosingDate
                 if (allClosed) {
@@ -605,19 +606,29 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text(
-                    invoice.cardName ?: stringResource(R.string.home_card_fallback),
-                    color = palette.text,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                val toPay = CardRules.toPay(invoice.total, invoice.paymentTotal)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        invoice.cardName ?: stringResource(R.string.home_card_fallback),
+                        color = palette.text,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (toPay < invoice.total) {
+                        Text(
+                            if (CardRules.covered(invoice.total, invoice.paymentTotal)) CardRules.COVERED
+                            else stringResource(R.string.cartoes_invoice_before_credit, PrivacyText.money(invoice.total, hidden)),
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
                 if (closedBadge) {
                     Box(Modifier.padding(end = 8.dp)) { Badge(stringResource(R.string.home_invoice_closed), BadgeTone.WARNING) }
                 }
-                Text(PrivacyText.money(invoice.total, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(PrivacyText.money(toPay, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Icon(
                     if (open) AppIcons.ChevronDown else AppIcons.ChevronRight,
                     contentDescription = null,

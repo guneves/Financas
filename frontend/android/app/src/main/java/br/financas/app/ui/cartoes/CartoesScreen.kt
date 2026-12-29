@@ -389,7 +389,9 @@ private fun InvoiceBlock(card: InvoiceCardDto, invoice: CardInvoiceDto, viewMode
                         StatusBadge(invoice, future)
                         if (invoice.nearest) Badge(stringResource(R.string.cartoes_badge_nearest))
                     }
-                    Text(PrivacyText.money(invoice.total, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
+                    val toPay = CardRules.toPay(invoice.total, invoice.paymentTotal)
+                    Text(PrivacyText.money(toPay, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
+                    if (toPay < invoice.total) Text(stringResource(R.string.cartoes_invoice_before_credit, PrivacyText.money(invoice.total, viewModel.hidden)), color = palette.muted, fontSize = 12.sp)
                     if (hint != null) Text(hint, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

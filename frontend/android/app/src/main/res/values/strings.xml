@@ -398,6 +398,7 @@
     <string name="cartoes_badge_past_due">Em atraso</string>
     <string name="cartoes_badge_closed">Fechada</string>
     <string name="cartoes_badge_open">Aberta</string>
+    <string name="cartoes_invoice_before_credit">Fatura de %1$s, menos o crédito do estorno</string>
     <string name="cartoes_badge_nearest">Próxima</string>
     <string name="cartoes_refund_prefix">Estorno · </string>
     <string name="cartoes_installment">parcela %1$d/%2$d</string>
