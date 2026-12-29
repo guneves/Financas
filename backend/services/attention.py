@@ -22,7 +22,7 @@ from decimal import Decimal
 from money import rounded_money
 from services.card_invoices import invoice_id, next_invoices, open_invoices, overdue_invoices
 from services.home import account_list, is_portfolio, prepare_reads
-from services.invoices import local_today
+from services.invoices import autopay_will_debit, local_today
 from services.monthly_plan import build_budget_view
 from services.recurring import recurring_pending_count, recurring_rows
 
@@ -88,26 +88,16 @@ def payable_item(invoices):
 
 def autopay_shortfalls(conn, current_user_id, invoices, accounts, today):
     """Debito automatico que a conta nao cobre: as faturas que vencem de hoje
-    ate hoje + 5 dias, somadas por conta e comparadas ao saldo em reais. Uma
-    fatura cujo pagamento foi desfeito (cc_invoice_manual, 037) fica de fora: o
-    debito nao a paga mais (`apply_due_autopay()`)."""
+    ate hoje + 5 dias, somadas por conta e comparadas ao saldo em reais. So as
+    que o debito ainda vai pagar (`autopay_will_debit()`)."""
+    will_debit = autopay_will_debit(conn, current_user_id, today)
     autopay_by_card = {
         row["id"]: row["autopay_account_id"]
         for row in conn.execute(
-            """
-            SELECT id, autopay_account_id FROM credit_cards
-            WHERE user_id = ? AND archived_at IS NULL AND autopay_account_id IS NOT NULL
-            """,
+            "SELECT id, autopay_account_id FROM credit_cards WHERE user_id = ? AND autopay_account_id IS NOT NULL",
             (current_user_id,),
         ).fetchall()
     }
-    manual = {
-        (row["card_id"], int(row["invoice_year"]), int(row["invoice_month"]))
-        for row in conn.execute(
-            "SELECT card_id, invoice_year, invoice_month FROM cc_invoice_manual WHERE user_id = ?",
-            (current_user_id,),
-        ).fetchall()
-    } if autopay_by_card else set()
     today_text = today.strftime("%Y-%m-%d")
     limit_text = (today + timedelta(days=AUTOPAY_WINDOW_DAYS)).strftime("%Y-%m-%d")
     by_account = {}
@@ -116,7 +106,7 @@ def autopay_shortfalls(conn, current_user_id, invoices, accounts, today):
         due = invoice["due_date"]
         if not account_id or due < today_text or due > limit_text:
             continue
-        if (invoice["card_id"], invoice["invoice_year"], invoice["invoice_month"]) in manual:
+        if not will_debit(invoice["card_id"], invoice["invoice_month"], invoice["invoice_year"]):
             continue
         # O que o debito tira da conta (payment_total): o credito de uma fatura
         # anterior abate, e uma fatura em credito nao paga a de outro cartao.
