@@ -202,6 +202,7 @@ def create_corporate_action(conn, current_user_id, payload, client_id=None):
                 (round(safe_float(quote["price"]) / factor, UNIT_PRICE_PLACES), quote["id"], current_user_id),
             )
             adjusted["quotes"].append(quote["id"])
+        ensure_later_sales_fit(conn, current_user_id, asset_id, ex_date)
     else:
         quantity = round(held * fields["ratio_to"] / fields["ratio_from"], QUANTITY_PLACES)
         if quantity <= 0:
@@ -296,6 +297,21 @@ def resync_bonuses(conn, current_user_id, asset_id, changed_date):
                 action["bonus_transaction_id"], current_user_id,
             ),
         )
+
+
+def ensure_later_sales_fit(conn, current_user_id, asset_id, ex_date):
+    """As operacoes a partir da data ex ja estao na base nova: num grupamento, uma
+    venda de depois dele podia passar das cotas que sobram, e o ativo sumia da
+    carteira com o custo dele."""
+    balance = 0.0
+    for row in asset_rows(conn, current_user_id, asset_id):
+        balance += safe_float(row["quantity"])
+        if balance < -0.000001:
+            sold_on = row["transaction_date"][:10]
+            raise ValidationError(
+                f"A venda de {sold_on} passa das cotas que sobram depois do evento. "
+                "Confira a proporcao e a data ex, ou corrija essa venda antes."
+            )
 
 
 def rescale_transaction(conn, current_user_id, row, factor, action_id, quantity):

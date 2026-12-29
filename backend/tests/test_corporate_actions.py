@@ -228,6 +228,17 @@ class TestBonus:
 
 
 class TestGuards:
+    def test_a_reverse_split_that_the_later_sales_do_not_fit_is_refused(self, client, auth):
+        """100 cotas viram 10, e a venda de 50 depois da data ex sumia com o ativo e o custo dele."""
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        assert post_movement(client, auth, quantity=50, price=12.0, date="2026-03-10", sale=True).status_code == 201
+        response = create_action(
+            client, auth, purchase["asset_id"], action_type="REVERSE_SPLIT", ratio_from=10, ratio_to=1,
+        )
+        assert response.status_code == 400 and "2026-03-10" in response.get_json()["error"]
+        assert position(client, auth)["quantity"] == pytest.approx(50)
+        assert client.get("/api/corporate-actions", headers=auth).get_json() == []
+
     def test_nothing_can_be_entered_before_the_event(self, client, auth):
         purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
         create_action(client, auth, purchase["asset_id"])
