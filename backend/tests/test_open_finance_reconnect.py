@@ -10,9 +10,11 @@ as mesmas operacoes da corretora, com outras ids. O que estes testes protegem:
 """
 
 import importlib
+from datetime import date
 
 import pytest
 
+from finance_world import freeze
 from identity_check import assert_identity
 from open_finance_world import World, bank_tx, card_tx, fake_pluggy, open_finance_module  # noqa: F401
 from test_open_finance_auto import auto_on
@@ -164,3 +166,72 @@ def test_the_broker_and_the_portfolio_are_not_doubled(world, user):
     operations = rows_of("open_finance_investment_operations", user["id"])
     assert sorted(row["state"] for row in operations) == ["DISMISSED", "HELD", "RECORDED", "RECORDED"]
     assert_identity(user["id"])
+
+
+def test_the_same_purchase_before_the_new_window_is_another_one(world, user, monkeypatch, invoices_module):
+    """A conexao nova so lista a partir da janela dela: o cafe de 01/10 nao esta
+    nela, e o de 03/10 (mesmo valor e texto) e outro cafe, nao o de 01/10."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-01", "CAFE"), bank_tx(-7, "2026-10-02", "PAO")])
+    auto_on(world)
+    itau.sync()
+    itau.disconnect()
+    freeze(monkeypatch, date(2026, 11, 2))
+    itau.connect([bank_tx(-10, "2026-10-03", "CAFE"), bank_tx(-3, "2026-10-05", "SUCO")])
+    assert sorted((row["amount"], row["date"]) for row in world.transactions()) == [
+        (3.0, "2026-10-05"), (7.0, "2026-10-02"), (10.0, "2026-10-01"), (10.0, "2026-10-03")]
+    assert_identity(user["id"])
+
+
+def test_a_movement_the_bank_moved_a_day_is_still_the_same(world, user):
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-20", "CAFE"), bank_tx(-7, "2026-10-02", "PAO", tx_id="pao")])
+    auto_on(world)
+    itau.sync()
+    itau.disconnect()
+    itau.connect([bank_tx(-10, "2026-10-21", "CAFE"), bank_tx(-7, "2026-10-02", "PAO")])
+    assert sorted(row["amount"] for row in world.transactions()) == [7.0, 10.0]
+
+
+@pytest.mark.parametrize("where", ["bank", "card"])
+def test_two_equal_purchases_on_the_same_day_stay_two(world, user, where):
+    itau = Itau(world)
+
+    def coffee():
+        return bank_tx(-10, "2026-10-20", "CAFE") if where == "bank" else card_tx(10, "2026-10-20", "CAFE", docs_sign=True)
+
+    two = [coffee(), coffee()]
+    itau.connect(**{where: two})
+    auto_on(world)
+    itau.sync()
+    before = itau.snapshot()
+    assert len(before[0]) + len(before[1]) == 2
+    itau.disconnect()
+    # Uma terceira igual, feita depois da ultima leitura da conexao antiga.
+    itau.connect(**{where: [*renewed(two), coffee()]})
+    after = itau.snapshot()
+    assert len(after[0]) + len(after[1]) == 3
+    assert set(before[0] + before[1]) <= set(after[0] + after[1])
+
+
+@pytest.mark.parametrize("how", ["same_pull", "later", "reconnected"])
+def test_an_entry_the_owner_deleted_does_not_come_back_with_another_id(world, user, how):
+    itau = Itau(world)
+    kept, gone = bank_tx(-1, "2026-10-21", "PAO"), bank_tx(-45.9, "2026-10-20", "PADARIA")
+    itau.connect([kept, gone])
+    auto_on(world)
+    itau.sync()
+    [entry] = [row for row in world.transactions() if row["amount"] == 45.9]
+    world.call("delete", f"/api/transactions/{entry['id']}")
+    itau.sync()
+    if how == "reconnected":
+        itau.disconnect()
+        itau.connect(renewed([kept, gone]))
+    else:
+        world.fake.drop_tx(itau.bank_pluggy, gone["id"])
+        if how == "later":
+            itau.sync()
+        world.fake.add_tx(itau.bank_pluggy, *renewed([gone]))
+        itau.sync()
+    assert [row["amount"] for row in world.transactions()] == [1.0]
+    assert world.pending() == []

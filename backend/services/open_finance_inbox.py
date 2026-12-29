@@ -469,6 +469,16 @@ def _retired_twin(conn, current_user_id, row, account):
     found = [entry for entry in found if entry["date"] == row["date"] or same_text(entry)]
     if not found:
         return None
+    # Another day is the same movement only if this connection could have listed the
+    # old day too: before its first window, the old row is another purchase (the same
+    # coffee two days earlier), and the new one was swallowed.
+    first_day = _first_listed_day(conn, current_user_id, account)
+    found = [
+        entry for entry in found
+        if entry["date"] == row["date"] or str(entry["posted_on"] or entry["date"]) >= first_day
+    ]
+    if not found:
+        return None
     best = min(found, key=lambda entry: (not same_text(entry), inbox._date_gap(entry["date"], row["date"])))
     if same_text(best):
         return best
@@ -482,6 +492,23 @@ def _retired_twin(conn, current_user_id, row, account):
         (current_user_id, account["id"], row["id"], row["direction"], cents, best["date"]),
     ).fetchall()
     return None if any(plain_text(entry["description"] or "") == text for entry in rivals) else best
+
+
+def _first_listed_day(conn, current_user_id, account):
+    """The first day this account's connection asked for: the owner's window counted
+    from when it was connected, or an older day it already brought."""
+    from services import open_finance_settings  # it imports this module (open_finance_auto)
+
+    first = conn.execute(
+        """
+        SELECT MIN(COALESCE(posted_on, date)) AS first FROM open_finance_transactions
+        WHERE user_id = ? AND of_account_id = ? AND role <> 'COVERED'
+        """,
+        (current_user_id, account["id"]),
+    ).fetchone()["first"]
+    days = open_finance_settings.first_sync_days(conn, current_user_id)
+    window = inbox._shift(str(account["created_at"])[:10], -days)
+    return min(window, first or window)
 
 
 def take_over_retired(conn, current_user_id, old, row, account):
