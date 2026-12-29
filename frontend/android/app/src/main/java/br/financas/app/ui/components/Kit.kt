@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -217,8 +218,9 @@ fun Panel(
 
 /**
  * O FitValue da web: um valor grande que encolhe para caber na linha, em vez de ser cortado.
- * Comeca em [maxSize] e desce ate [minSize]; abaixo disso, corta ([overflow] = Clip) ou poe
- * reticencias ([overflow] = Ellipsis: um titulo nunca quebra no meio da palavra).
+ * Comeca em [maxSize] e desce ate [minSize]; abaixo disso, corta ([overflow] = Clip; um valor em
+ * reais desce ate [minSize] em dp, sem a escala da fonte do sistema: a 200%, "R$ 123.456,78" saia
+ * como "R$ 123.456,7") ou poe reticencias ([overflow] = Ellipsis: um titulo nunca quebra no meio da palavra).
  */
 @Composable
 fun FitText(
@@ -233,6 +235,7 @@ fun FitText(
 ) {
     var size by remember(text, maxSize) { mutableStateOf(maxSize) }
     val ellipsis = overflow == TextOverflow.Ellipsis
+    val floor = if (ellipsis) minSize.value else minOf(minSize.value, with(LocalDensity.current) { minSize.value.dp.toSp().value })
     Text(
         text = text,
         color = color,
@@ -246,8 +249,8 @@ fun FitText(
         modifier = modifier,
         onTextLayout = { layout ->
             val overflowed = if (ellipsis) layout.hasVisualOverflow else layout.didOverflowWidth
-            if (overflowed && size.value > minSize.value) {
-                size = (size.value - 2f).coerceAtLeast(minSize.value).sp
+            if (overflowed && size.value > floor) {
+                size = (size.value - 2f).coerceAtLeast(floor).sp
             }
         },
     )

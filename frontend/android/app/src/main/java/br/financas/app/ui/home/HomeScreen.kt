@@ -427,13 +427,13 @@ private fun AccountChip(account: HomeAccount, hidden: Boolean) {
             if (balance == null) {
                 Text(stringResource(R.string.home_no_rate), color = palette["brand-soft"], fontSize = 14.sp, fontWeight = FontWeight.Medium)
             } else {
-                Text(
+                FitText(
                     text = if (hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(balance),
+                    maxSize = 14.sp,
+                    minSize = 10.sp,
                     // A cor do negativo some no modo privado: senao o sinal vaza.
                     color = if (!hidden && balance.signum() < 0) palette["rose-200"] else palette.brandInk,
-                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
                 )
             }
         }
