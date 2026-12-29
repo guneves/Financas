@@ -14,6 +14,7 @@ import { accountsApi, categoriesApi, recurringApi } from '../lib/dataApi'
 import { formatCurrency, formatDateBR, formatSignedCurrency, getLocalDateString } from '../lib/format'
 import { usePrivateFormatter } from '../lib/privacy'
 import { invalidateServerData, useQuery, useReportQueryError } from '../lib/queries'
+import { moneyInputValue, parseMoneyInput } from '../lib/monthlyPlan'
 import { blockedRecurringMessage } from '../lib/transactions'
 import { frequencyLabel, recurringAccountOptions, recurringEditPatch } from '../lib/recurring'
 import {
@@ -116,12 +117,17 @@ export default function Recorrentes() {
 
   const handleCreate = async (event) => {
     event.preventDefault()
+    const amount = parseMoneyInput(form.amount)
+    if (!(amount > 0)) {
+      setError('Informe um valor válido.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
       await recurringApi.create({
         description: form.description,
-        amount: Number(form.amount),
+        amount,
         type: form.type,
         category_id: form.category_id,
         account_id: form.account_id || null,
@@ -176,6 +182,10 @@ export default function Recorrentes() {
 
   const handleSaveEdit = async (item) => {
     const patch = recurringEditPatch(item, editDraft)
+    if (Number.isNaN(patch.amount)) {
+      setError('Informe um valor válido.')
+      return
+    }
     if (!Object.keys(patch).length) {
       setEditingId('')
       return
@@ -275,9 +285,7 @@ export default function Recorrentes() {
               </Field>
               <Field label="Valor">
                 <input
-                  type="number" inputMode="decimal"
-                  step="0.01"
-                  min="0"
+                  type="text" inputMode="decimal" autoComplete="off"
                   placeholder="0,00"
                   value={form.amount}
                   onChange={(event) => setForm({ ...form, amount: event.target.value })}
@@ -414,9 +422,7 @@ export default function Recorrentes() {
                   {editingId === item.id ? (
                     <>
                       <input
-                        type="number" inputMode="decimal"
-                        step="0.01"
-                        min="0"
+                        type="text" inputMode="decimal" autoComplete="off"
                         value={editDraft.amount}
                         onChange={(event) => setEditDraft({ ...editDraft, amount: event.target.value })}
                         aria-label="Valor"
@@ -464,7 +470,7 @@ export default function Recorrentes() {
                             icon: Pencil,
                             onSelect: () => {
                               setEditingId(item.id)
-                              setEditDraft({ amount: String(item.amount ?? ''), account_id: item.account_id || '' })
+                              setEditDraft({ amount: moneyInputValue(item.amount), account_id: item.account_id || '' })
                             },
                           },
                           {
