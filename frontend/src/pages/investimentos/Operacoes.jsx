@@ -21,7 +21,7 @@ import {
 } from '../../components/ui'
 import { investmentsApi } from '../../lib/dataApi'
 import { parseTreasuryUnits } from '../../lib/treasury'
-import { formatCurrency, formatSignedCurrency } from '../../lib/format'
+import { formatCurrency, formatQuantity, formatSignedCurrency } from '../../lib/format'
 import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
 import { MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import {
@@ -48,8 +48,6 @@ import AportesChart from './AportesChart'
 import { countText, pluralWord } from '../../lib/plural'
 
 const EDIT_FORM_ID = 'investment-movement-edit'
-
-const formatUnits = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
 
 // Leitura de uma linha do historico, usada pela tabela e pelos cartoes.
 // `money` escreve o valor do resgate no rotulo e `quantity`, as cotas (os dois
@@ -121,7 +119,7 @@ function describeMovement(mov, { money, quantity }) {
 export default function Operacoes() {
   // Todo valor em reais e as cotas somem no modo privado; percentuais ficam.
   const money = usePrivateFormatter(formatCurrency)
-  const quantity = usePrivateFormatter(formatUnits, MASKED_TEXT)
+  const quantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
   const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const hidden = useValuesHidden()
   const {

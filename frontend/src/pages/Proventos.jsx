@@ -29,7 +29,7 @@ import {
   SummaryPanel,
 } from '../components/ui'
 import { toast } from '../lib/toast'
-import { formatCurrency, formatDateBR, formatPercent, formatUnitCurrency, getLocalDateString, monthLabel, shortMonthLabel } from '../lib/format'
+import { formatCurrency, formatDateBR, formatPercent, formatQuantity, formatUnitCurrency, getLocalDateString, monthLabel, shortMonthLabel } from '../lib/format'
 import { confirmAction } from '../lib/confirm'
 import { parseMoneyInput } from '../lib/monthlyPlan'
 import { MASKED_TEXT, usePrivateAxisFormatter, usePrivateFormatter, useValuesHidden } from '../lib/privacy'
@@ -577,7 +577,7 @@ export default function Proventos() {
                   {item.status === 'PAID' ? '' : <span className="font-medium text-sky-700"> · agendado</span>}
                 </p>
                 <p className="text-xs text-zinc-600 tabular">
-                  {isFixedIncomeEvent(item) ? '' : `${unitMoney(item.amount_per_unit)}/cota · ${(hidden ? MASKED_TEXT : Number(item.eligible_quantity || 0).toLocaleString('pt-BR', { maximumFractionDigits: 6 }))} cotas · `}
+                  {isFixedIncomeEvent(item) ? '' : `${unitMoney(item.amount_per_unit)}/cota · ${(hidden ? MASKED_TEXT : formatQuantity(item.eligible_quantity))} cotas · `}
                   Bruto {money(item.gross_amount)} · Imposto {money(item.tax_amount)} · YOC {formatPercent(item.yield_on_cost_percent, 4)}
                 </p>
                 <div className="flex justify-end">
@@ -631,7 +631,7 @@ export default function Proventos() {
                       </p>
                     </td>
                     <td className="num text-zinc-700">{unitMoney(item.amount_per_unit)}</td>
-                    <td className="num text-zinc-700">{(hidden ? MASKED_TEXT : Number(item.eligible_quantity || 0).toLocaleString('pt-BR', { maximumFractionDigits: 6 }))}</td>
+                    <td className="num text-zinc-700">{(hidden ? MASKED_TEXT : formatQuantity(item.eligible_quantity))}</td>
                     <td className="num text-zinc-700">{money(item.gross_amount)}</td>
                     <td className="num">
                       <p className="text-zinc-700">{money(item.tax_amount)}</p>

@@ -63,7 +63,7 @@ export function formatUnitCurrency(value) {
   }).format(Number(value || 0)))
 }
 
-// Quantidade de cotas: "1.022", "62,7", "0,333333" — separadores do pt-BR. Um
+// Quantidade de cotas: "1.022", "62,7", "0,33333333" (8 casas: 1 satoshi) — separadores do pt-BR. Um
 // numero cru sairia "1022" e, numa fracao (bonificacao, desdobramento), "62.7",
 // que no Brasil se le como 627.
 export function formatQuantity(value) {

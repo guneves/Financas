@@ -1,6 +1,7 @@
 // node --test src/lib   (npm test em frontend/)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import { formatQuantity, localDateOfTimestamp, maskEmail } from './format.js'
 
 test('maskEmail mostra so algumas letras do e-mail', () => {
@@ -20,6 +21,8 @@ test('formatQuantity usa os separadores do pt-BR', () => {
   assert.equal(formatQuantity(62.7), '62,7')
   assert.equal(formatQuantity(1 / 3), '0,33333333')
   assert.equal(formatQuantity(0.00012345), '0,00012345')
+  assert.equal(formatQuantity(0.00001234), '0,00001234')
+  assert.equal(formatQuantity(0.00000001), '0,00000001')
   assert.equal(formatQuantity(-5), '−5')
   assert.equal(formatQuantity(null), '0')
 })
@@ -36,5 +39,14 @@ test('localDateOfTimestamp le um instante UTC no dia local', () => {
   } finally {
     if (previous === undefined) delete process.env.TZ
     else process.env.TZ = previous
+  }
+})
+
+// Com 6 casas, 0,00001234 BTC saia "0,000012" e 1 satoshi, "0".
+test('as telas escrevem a quantidade com formatQuantity, sem formato proprio', () => {
+  for (const page of ['investimentos/Operacoes', 'lancamentos/ExtratoInvestimentos', 'Proventos']) {
+    const source = readFileSync(new URL(`../pages/${page}.jsx`, import.meta.url), 'utf8')
+    assert.match(source, /formatQuantity\b/, page)
+    assert.doesNotMatch(source, /maximumFractionDigits: 6/, page)
   }
 })
