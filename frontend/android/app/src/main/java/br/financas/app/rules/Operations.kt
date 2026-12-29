@@ -6,8 +6,8 @@
 // venda) e o corpo de CorporateActionsPanel.jsx — tudo inline na web, sem teste de la. Aqui
 // OperationsTest.kt. Diferenca deliberada: dinheiro em BigDecimal (a web soma em float e arredonda
 // o preco medio com toFixed(6); aqui 6 casas HALF_UP, igual fora do ruido de float).
-// Outra: o valor da renda fixa e os outros custos leem "1.500" como 1500 (parseMoneyInput,
-// parseReais); na web os outros custos sao type="number".
+// O valor da renda fixa e os outros custos leem "1.500" como 1500 (parseReais), como o parseMoneyInput
+// da web.
 // Puro: nada de Android nem de Compose, roda nos testes de JVM.
 package br.financas.app.rules
 

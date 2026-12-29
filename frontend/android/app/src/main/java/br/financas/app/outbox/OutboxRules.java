@@ -189,8 +189,7 @@ public final class OutboxRules {
      * Um item corrigido na fila guarda o mesmo client_id. Se a primeira tentativa tinha
      * chegado, o servidor devolve o lancamento antigo e ignora a correcao: compara o que
      * voltou com o que o item pede. {@code data} e um JSONObject (lancamento) ou JSONArray
-     * (parcelas da compra no cartao). A categoria e a descricao tambem contam (textDiffers); no
-     * par da web, ainda nao.
+     * (parcelas da compra no cartao). A categoria e a descricao tambem contam (textDiffers).
      */
     public static boolean deliveredDiffers(JSONObject item, Object data) {
         if (data == null) return false;
