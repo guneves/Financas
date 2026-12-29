@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildInvestmentStatement,
+  entryDetail,
   groupEntriesByDay,
   movementEntry,
   proceedEntry,
@@ -72,4 +73,12 @@ test('no mesmo dia, operacoes antes de proventos', () => {
   const sameDay = { ...paid, id: 'p3', payment_date: '2026-03-01' }
   const ids = buildInvestmentStatement([buy], [sameDay], { today: '2026-10-16' }).map((e) => e.id)
   assert.deepEqual(ids, ['mov:m1', 'prov:p3'])
+})
+
+test('o detalhe da linha usa os formatadores da tela: no modo privado a quantidade some', () => {
+  const plain = { quantity: String, unitMoney: (value) => `u${value}`, money: (value) => `m${value}` }
+  assert.equal(entryDetail(movementEntry(buy), plain), '10 un. · u20')
+  assert.equal(entryDetail(proceedEntry(paid, '2026-07-01'), plain), '10 cotas · u1/cota · IR m1.75')
+  const hidden = { quantity: () => '••', unitMoney: () => '••', money: () => '••' }
+  assert.equal(entryDetail(proceedEntry(paid, '2026-07-01'), hidden), '•• cotas · ••/cota · IR ••')
 })

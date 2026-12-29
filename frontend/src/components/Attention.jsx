@@ -2,15 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Bell, ChevronRight, CreditCard, Repeat, Smartphone, Target, Wallet } from 'lucide-react'
 import { useAttentionItems } from '../lib/attention'
-import { attentionLink, attentionText, bellBadge, bellLabel } from '../lib/attentionRules'
+import { attentionLink, attentionPath, attentionText, bellBadge, bellLabel } from '../lib/attentionRules'
 import { formatCurrency } from '../lib/format'
 import { useLayer } from '../lib/layers'
 import { usePrivateFormatter } from '../lib/privacy'
 import { cx } from './ui'
-
-// "Ver no Extrato" fala dos lancamentos das contas: sem `ver`, o Extrato abre na
-// ultima visao escolhida, que pode ser a dos investimentos.
-const attentionPath = (link) => (link.to === '/lancamentos/extrato' ? `${link.to}?ver=contas` : link.to)
 
 // Os avisos de "Precisa de atencao" (GET /api/attention) desenhados: os
 // cartoes do Inicio e a lista do sino do cabecalho usam o mesmo texto. O

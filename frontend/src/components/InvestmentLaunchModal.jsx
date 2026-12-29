@@ -12,7 +12,7 @@ import TickerAutocomplete from './TickerAutocomplete'
 import AssetPicker from './AssetPicker'
 import FixedIncomeFields from './FixedIncomeFields'
 import { parseTreasuryUnits } from '../lib/treasury'
-import { launchFormFromPrefill, opKeyMetadata } from '../lib/investmentPrefill'
+import { launchFormFromPrefill, normalizeAssetName, opKeyMetadata, requestedSaleAsset } from '../lib/investmentPrefill'
 import CashLinkField, { cashLinkMetadata, emptyCashLink } from './CashLinkField'
 import { SaleExemptionNotice } from './ExemptionMeter'
 import {
@@ -120,10 +120,6 @@ function parseAmount(value) {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function normalizeAssetName(value) {
-  return String(value || '').trim().toUpperCase()
-}
-
 export default function InvestmentLaunchModal({
   open,
   onClose,
@@ -143,13 +139,7 @@ export default function InvestmentLaunchModal({
   const [error, setError] = useState('')
 
   // O ativo pedido por quem abriu na venda (linha de Posição ou `prefill`).
-  const findRequestedSaleAsset = () => {
-    const launch = launchFormFromPrefill(prefill)
-    if (!launch) return assets.find((asset) => String(asset.id) === String(initialAssetId))
-    return launch.mode === 'SELL'
-      ? assets.find((asset) => normalizeAssetName(asset.ticker || asset.name) === normalizeAssetName(launch.ticker))
-      : null
-  }
+  const findRequestedSaleAsset = () => requestedSaleAsset(assets, { prefill, initialAssetId })
 
   // So ao abrir: a carteira que chega com o formulario aberto (busca do "+
   // Novo", cotacao em segundo plano) nao pode apagar o que ja foi digitado.

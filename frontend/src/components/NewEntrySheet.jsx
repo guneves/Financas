@@ -16,6 +16,7 @@ import { AlertMessage, Button, cx, EmptyState, Field, SegmentedControl, Sheet } 
 import { formatCurrency } from '../lib/format'
 import { usePrivateFormatter } from '../lib/privacy'
 import { moneyInputValue, parseMoneyInput } from '../lib/monthlyPlan'
+import { queuedCardId } from '../lib/outboxRules'
 import { matchedInboxNotice } from '../lib/inboxRules'
 import { toast } from '../lib/toast'
 import { useQuery } from '../lib/queries'
@@ -224,11 +225,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
       return
     }
 
-    // Uma compra no debito da fila reabre como Despesa: continua do cartao dela
-    // (card_id, 049) enquanto for uma despesa na mesma conta.
     const accountId = transForm.account_id || defaultAccountId || undefined
-    const pending = editingItem?.payload
-    const cardId = transForm.type === 'EXPENSE' && pending?.card_id && pending.account_id === accountId ? pending.card_id : undefined
 
     setSaving(true)
     setError('')
@@ -243,7 +240,7 @@ export default function NewEntrySheet({ open, initialType = 'EXPENSE', editingIt
         description: transForm.description,
         type: transForm.type,
         account_id: accountId,
-        card_id: cardId,
+        card_id: queuedCardId(editingItem, { type: transForm.type, accountId }),
       }, `${transForm.type === 'INCOME' ? 'Receita' : 'Despesa'} de ${money(amount)}`)
     } catch (submitError) {
       setError(submitError.message || 'Não foi possível criar o lançamento.')

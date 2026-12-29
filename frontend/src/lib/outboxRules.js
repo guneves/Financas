@@ -90,6 +90,13 @@ export function editedItem(current, { kind, payload }) {
   return next
 }
 
+// Uma compra no debito da fila reabre como Despesa: continua do cartao dela
+// (card_id, 049) enquanto for uma despesa na mesma conta. So da web.
+export function queuedCardId(item, { type, accountId }) {
+  const pending = item?.payload
+  return type === 'EXPENSE' && pending?.card_id && pending.account_id === accountId ? pending.card_id : undefined
+}
+
 // Uma criacao que falhou vai para a fila quando o pedido nunca chegou ao app:
 // sem rede (`network`, ApiNetworkError) ou recusado pelo proxy de autenticacao
 // (`proxyAuth`, ApiProxyAuthError: o login do Google venceu). Qualquer outra
