@@ -8,6 +8,9 @@
 - user_id em tudo.
 """
 
+import importlib
+import threading
+
 import pytest
 
 from open_finance_world import FakePluggy, World, bank_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
@@ -146,6 +149,66 @@ class TestMapping:
         mine = world.account("Itaú")
         world.map(first["id"], account_id=mine)
         world.map(second["id"], expected=400, account_id=mine)
+
+    def test_nor_with_two_requests_at_the_same_time(self, world, app_module, monkeypatch):
+        """Os dois liam "livre" antes de qualquer um gravar, e o mesmo dinheiro
+        entrava duas vezes (bug hunt 2026-12-29). A barreira junta os dois entre
+        a leitura e a gravacao; com a escrita ja aberta, ela desiste."""
+        pluggy_item = world.fake.add_item()
+        world.fake.add_account(pluggy_item, number="1")
+        world.fake.add_account(pluggy_item, number="2")
+        entries = world.connect(pluggy_item)["items"][0]["accounts"]
+        mine = world.account("Itaú")
+        mapping = importlib.import_module("services.open_finance_mapping")
+        barrier = threading.Barrier(2, timeout=1.5)
+        original = mapping.utc_timestamp
+
+        def meet():
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+            return original()
+
+        monkeypatch.setattr(mapping, "utc_timestamp", meet)
+        statuses = []
+
+        def put(entry_id):
+            statuses.append(app_module.app.test_client().put(
+                f"/api/open-finance/accounts/{entry_id}", json={"account_id": mine}, headers=world.auth,
+            ).status_code)
+
+        threads = [threading.Thread(target=put, args=(entry["id"],)) for entry in entries]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert sorted(statuses) == [200, 400]
+        assert [entry["account_id"] for entry in world.overview()["items"][0]["accounts"]].count(mine) == 1
+
+    def test_not_used_never_stays_on_an_account_with_a_destination(self, world, app_module, monkeypatch):
+        """"Nao usar" e o destino ao mesmo tempo: a conta ficava com os dois."""
+        pluggy_item = world.fake.add_item()
+        world.fake.add_account(pluggy_item, number="1")
+        [entry] = world.connect(pluggy_item)["items"][0]["accounts"]
+        mine = world.account("Itaú")
+        mapping = importlib.import_module("services.open_finance_mapping")
+        original = mapping.utc_timestamp
+        path = f"/api/open-finance/accounts/{entry['id']}"
+        other = threading.Thread(target=lambda: app_module.app.test_client().put(
+            path, json={"account_id": mine}, headers=world.auth))
+
+        def meanwhile():
+            if not other.ident:
+                other.start()
+                other.join(timeout=1)
+            return original()
+
+        monkeypatch.setattr(mapping, "utc_timestamp", meanwhile)
+        world.call("put", path, json={"ignore": True})
+        other.join()
+        [entry] = world.overview()["items"][0]["accounts"]
+        assert entry["account_id"] == mine and not entry["ignored"]
 
     def test_suggestions_by_bank_and_last_digits_are_never_saved_alone(self, world):
         itau = world.account("Conta corrente", institution="Itaú")
