@@ -1,7 +1,7 @@
 // node --test src/lib   (npm test em frontend/)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { forecastHint, forecastText, goalBadge, shortMonthYear } from './goals.js'
+import { forecastHint, forecastText, formFromGoal, goalBadge, payloadFromForm, shortMonthYear } from './goals.js'
 
 test('shortMonthYear: mes curto sem ponto e o ano inteiro', () => {
   assert.equal(shortMonthYear('2028-10'), 'out/2028')
@@ -33,4 +33,21 @@ test('goalBadge: alcancada vence o prazo; sem data, nenhum selo', () => {
   assert.deepEqual(goalBadge({ reached: false, on_track: false }), { label: 'Fora do prazo', tone: 'warning' })
   assert.deepEqual(goalBadge({ reached: false, on_track: true }), { label: 'No prazo', tone: 'neutral' })
   assert.equal(goalBadge({ reached: false, on_track: null }), null)
+})
+
+test('o formulario da meta: "100.000" e cem mil, e editar sem mexer grava o mesmo valor', () => {
+  const form = { name: 'Reserva', kind: 'PORTFOLIO', asset_class: 'STOCKS', target_amount: '100.000', monthly_contribution: '1.500,50', annual_return_percent: '8.5', target_date: '' }
+  const payload = payloadFromForm(form)
+  assert.equal(payload.target_amount, 100000)
+  assert.equal(payload.monthly_contribution, 1500.5)
+  assert.equal(payload.annual_return_percent, 8.5)
+  assert.equal(payload.asset_class, null)
+  assert.equal(payloadFromForm({ ...form, monthly_contribution: '' }).monthly_contribution, 0)
+  assert.throws(() => payloadFromForm({ ...form, target_amount: 'abc' }), /valor válido/)
+  assert.throws(() => payloadFromForm({ ...form, target_amount: '0' }), /valor válido/)
+  assert.throws(() => payloadFromForm({ ...form, monthly_contribution: '1.2.3' }), /aporte/)
+
+  const goal = { name: 'Casa', kind: 'PORTFOLIO', asset_class: null, target_amount: 250000.75, monthly_contribution: 1234.5, annual_return_percent: null, target_date: null }
+  assert.equal(formFromGoal(goal).target_amount, '250000,75')
+  assert.deepEqual(payloadFromForm(formFromGoal(goal)), goal)
 })
