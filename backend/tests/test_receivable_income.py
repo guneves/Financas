@@ -331,3 +331,15 @@ def test_the_item_undone_before_the_income_is_paid_by_it_again(client, auth, use
     for undo in (undo_item, undo_pix):
         assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
     assert march_income(user) == 200
+
+
+def test_an_income_the_owner_split_after_linking_comes_back_as_it_was(client, auth, user, account):
+    """Excluir e desfazer nao troca a divisao que o dono ajustou pela da ligacao."""
+    pix, _item = settled_expense(client, auth, account)
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 150, "share_person": "Tio",
+    })
+    before = row_of(pix)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix) == before
