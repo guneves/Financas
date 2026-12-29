@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Check, CreditCard, Download, Landmark, Paperclip, Pencil, Plus, Receipt, Search, SlidersHorizontal, Trash2, TrendingUp, Undo2, X } from 'lucide-react'
 import { ccExpensesApi, investmentsApi, transactionsApi } from '../../lib/dataApi'
 import { useDataVersion, useNewEntry } from '../../lib/newEntry'
@@ -37,6 +37,7 @@ import ExportSheet from '../../components/ExportSheet'
 import { dropStatementRow, keepPreviousData, queryErrorMessage, updateStatementRow, useInfiniteQuery, useQuery } from '../../lib/queries'
 import { mergeTransactionPages, nextPageCursor, STATEMENT_PAGE_LIMIT, statementQuery } from '../../lib/transactionPages'
 import useDebouncedValue from '../../lib/useDebouncedValue'
+import { newClientId } from '../../lib/outboxRules'
 import ExtratoInvestimentos from './ExtratoInvestimentos'
 import { cardAmountSign, isCardRow, mergeStatement, oldestDate, statementKey } from '../../lib/review'
 import WaitingItems from './WaitingItems'
@@ -323,26 +324,42 @@ function ExtratoContas({ viewSwitch }) {
   const [searchParams, setSearchParams] = useSearchParams()
   // Os campos leem daqui, e a URL segue 250 ms depois da ultima tecla: o roteador
   // a troca numa transicao, e um campo ligado direto nela perdia letras.
-  const [filters, setFilters] = useState(() => filtersFromParams(searchParams))
+  const location = useLocation()
+  const [filters, setFiltersState] = useState(() => filtersFromParams(searchParams))
+  const latest = useRef(filters)
+  const setFilters = (next) => {
+    latest.current = next
+    setFiltersState(next)
+  }
   const debouncedFilters = useDebouncedValue(filters, 250)
   const urlKey = useRef(filtersKey(filters))
   const ownWrites = useRef([])
   useEffect(() => {
+    // Uma mudanca mais nova ja vem (voltar logo depois de avancar): gravar esta
+    // poria o filtro de uma entrada do historico na outra.
+    if (debouncedFilters !== latest.current) return
     const key = filtersKey(debouncedFilters)
     if (key === urlKey.current) return
     urlKey.current = key
-    ownWrites.current.push(key)
-    setSearchParams((previous) => paramsFromFilters(debouncedFilters, previous), { replace: true })
+    const id = newClientId()
+    ownWrites.current.push(id)
+    setSearchParams((previous) => paramsFromFilters(debouncedFilters, previous), { replace: true, state: { filterWrite: id } })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedFilters])
-  // A URL mudou por fora (um link para o Extrato com ele aberto): vale a dela.
+  // A URL mudou por fora (um link para o Extrato com ele aberto, voltar): vale a
+  // dela. A gravada aqui leva o id no `state` e nao conta: chega atrasada, e o
+  // campo ja pode ter mais letras.
   useEffect(() => {
+    const own = ownWrites.current.indexOf(location.state?.filterWrite)
+    if (own >= 0) {
+      ownWrites.current.splice(0, own + 1)
+      return
+    }
     const fromUrl = filtersFromParams(searchParams)
     const key = filtersKey(fromUrl)
-    const own = ownWrites.current.indexOf(key)
-    if (own >= 0) ownWrites.current.splice(0, own + 1)
-    else if (key !== urlKey.current) {
+    if (key !== urlKey.current) {
       urlKey.current = key
+      ownWrites.current = []
       setFilters(fromUrl)
     }
   }, [searchParams])
@@ -351,7 +368,7 @@ function ExtratoContas({ viewSwitch }) {
   // Chegando com filtros da URL, o painel ja abre mostrando-os.
   const [showFilters, setShowFilters] = useState(() => hiddenFilterCount > 0)
 
-  const updateFilter = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }))
+  const updateFilter = (key, value) => setFilters({ ...latest.current, [key]: value })
 
   // Extrato filtrado: uma query por combinacao de filtros, 250 ms depois da
   // ultima tecla. A chave comeca com 'lancamentos', entao gravar algo tambem a
