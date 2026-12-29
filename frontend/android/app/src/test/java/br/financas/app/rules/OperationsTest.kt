@@ -209,6 +209,15 @@ class OperationsTest {
         assertEquals(money("31"), Operations.buyPayload(form, money("31"), existing = true)["current_price"])
     }
 
+    /** Um custo ilegivel ("1,5,0") era gravado como zero, sem aviso. */
+    @Test
+    fun unreadableCostsAreRefused() {
+        val buy = LaunchForm(tickerOrName = "PETR4", date = "2026-10-22", quantity = "3", price = "10", otherCosts = "1,5,0", cashLink = PortfolioAccount.CashLink(false, "", false))
+        val asset = Operations.SaleAsset("STOCKS", "PETR4", money("10"), money("10"), money("12"))
+        assertEquals("Informe custos válidos.", assertThrows(Operations.FormError::class.java) { Operations.buyPayload(buy, null, existing = false) }.message)
+        assertEquals("Informe custos válidos.", assertThrows(Operations.FormError::class.java) { Operations.sellPayload(buy.copy(mode = "SELL"), asset) }.message)
+    }
+
     // node: 'um segundo CDB de mesmo nome nao leva a cotacao do primeiro'
     @Test
     fun aSecondTitleOfTheSameNameDoesNotTakeTheFirstOnesValue() {

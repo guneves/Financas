@@ -491,7 +491,7 @@ object Operations {
         if (ticker.isEmpty()) throw FormError("Informe o ativo do lançamento.")
         val price = launchPrice(form)
         val quantity = launchQuantity(form)
-        val costs = parseReais(form.otherCosts) ?: BigDecimal.ZERO
+        val costs = parseReais(form.otherCosts) ?: throw FormError("Informe custos válidos.")
         if (price.signum() <= 0) throw FormError("Informe um preço válido.")
         if (!form.isFixedIncome && quantity.signum() <= 0) throw FormError("Informe uma quantidade válida.")
         val finalQuantity = if (form.isFixedIncome) BigDecimal.ONE else quantity
@@ -537,7 +537,7 @@ object Operations {
         val metadata = linkedMapOf<String, Any?>(
             "sale_date" to form.date,
             "sale_price" to price,
-            "other_costs" to (parseReais(form.otherCosts) ?: BigDecimal.ZERO),
+            "other_costs" to (parseReais(form.otherCosts) ?: throw FormError("Informe custos válidos.")),
         )
         metadata.putAll(PortfolioAccount.cashLinkMetadata(form.cashLink))
         metadata.putAll(InvestmentPrefill.opKeyMetadata(form.opKey))
