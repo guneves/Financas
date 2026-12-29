@@ -467,7 +467,8 @@ function ExtratoContas({ viewSwitch }) {
     try {
       const payload = changedFields(editingRow.current, transactionEditPayload(editingRow.current, editForm, amount, { sharing }))
       if (Object.keys(payload).length) updateStatementRow(await transactionsApi.update(transaction.id, payload))
-      setEditingId('')
+      // So a edicao desta linha fecha: com a resposta lenta, outra pode ter sido aberta.
+      setEditingId((current) => (current === transaction.id ? '' : current))
     } catch (error) {
       setDataError(error.message || 'Não foi possível atualizar o lançamento.')
     } finally {
