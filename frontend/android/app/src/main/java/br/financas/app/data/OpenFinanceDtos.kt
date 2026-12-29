@@ -83,6 +83,8 @@ data class OpenFinanceCheckDto(
     val from: String? = null,
     @SerialName("bank_only") val bankOnly: List<OpenFinanceCheckRowDto> = emptyList(),
     @SerialName("app_only") val appOnly: List<OpenFinanceCheckRowDto> = emptyList(),
+    /** So no app, e o dono disse que aconteceram ("Aconteceu"). */
+    val confirmed: List<OpenFinanceCheckRowDto> = emptyList(),
     @SerialName("bank_only_count") val bankOnlyCount: Int = 0,
     @SerialName("app_only_count") val appOnlyCount: Int = 0,
     @SerialName("awaiting_count") val awaitingCount: Int = 0,
@@ -108,6 +110,9 @@ data class OpenFinanceExplanationDto(
 
 @Serializable
 data class OpenFinanceCheckRowDto(
+    val id: String? = null,
+    /** transactions ou cc_expenses, nas linhas do app: o que o "Aconteceu" manda. */
+    val table: String? = null,
     val date: String = "",
     val amount: Money? = null,
     val description: String? = null,

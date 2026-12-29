@@ -21,6 +21,7 @@ import br.financas.app.data.InboxSettingsDto
 import br.financas.app.data.InboxWrite
 import br.financas.app.data.Load
 import br.financas.app.data.MeDto
+import br.financas.app.data.OpenFinanceCheckRowDto
 import br.financas.app.data.OpenFinanceDto
 import br.financas.app.data.OpenFinanceItemDto
 import br.financas.app.data.OpenFinanceSettingsDto
@@ -125,6 +126,8 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
 
     /** O item da Pluggy que esta em "Atualizar" (o botao dele gira). */
     var syncingItemId by mutableStateOf<String?>(null)
+        private set
+    var confirmingRowId by mutableStateOf<String?>(null)
         private set
 
     var hidden by mutableStateOf(ShellPrefs.valuesHidden(application) ?: false)
@@ -661,6 +664,17 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
                     body.result?.counts, body.result?.removed, body.result?.autoRecorded, body.result?.investments,
                 ),
             )
+        }
+    }
+
+    /** Conferencia: "Aconteceu" e, em "Você disse que aconteceu", "Desfazer" ([undo]). */
+    fun confirmOpenFinanceRow(row: OpenFinanceCheckRowDto, undo: Boolean) {
+        if (busy) return
+        confirmingRowId = row.id
+        write(R.string.ajustes_open_finance_confirm_failed, { repo.confirmOpenFinanceRow(row, undo) }, onFail = { confirmingRowId = null }) { body ->
+            confirmingRowId = null
+            openFinance.saved(body)
+            notice(app.getString(if (undo) R.string.ajustes_open_finance_confirm_undone else R.string.ajustes_open_finance_confirmed))
         }
     }
 

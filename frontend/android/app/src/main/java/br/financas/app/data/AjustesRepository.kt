@@ -43,7 +43,7 @@ class AjustesRepository(
 
     suspend fun archiveCategory(id: String): InboxWrite<Unit> = unit(send("DELETE", "$CATEGORIES_PATH/${enc(id)}", null))
 
-    // ---- Open Finance (043): so ler e "Atualizar"; conectar e mapear ficam na web ----
+    // ---- Open Finance (043): ler, "Atualizar" e a conferencia; conectar e mapear ficam na web ----
 
     fun openFinance(): Flow<Load<OpenFinanceDto>> = reader.read(OPEN_FINANCE_PATH, OpenFinanceDto.serializer())
 
@@ -66,7 +66,14 @@ class AjustesRepository(
 
     /** Pede dados novos ao banco (se a Pluggy deixa) e puxa para o Aprovar; a resposta e a lista nova. */
     suspend fun syncOpenFinance(itemId: String): InboxWrite<OpenFinanceDto> =
-        when (val result = send("POST", "$OPEN_FINANCE_PATH/items/${enc(itemId)}/sync", emptyMap())) {
+        openFinanceList(send("POST", "$OPEN_FINANCE_PATH/items/${enc(itemId)}/sync", emptyMap()))
+
+    /** Conferencia, "Aconteceu": o banco nao tem este lancamento e o dono diz que e assim mesmo; [undo] desfaz. */
+    suspend fun confirmOpenFinanceRow(row: OpenFinanceCheckRowDto, undo: Boolean): InboxWrite<OpenFinanceDto> =
+        openFinanceList(send("POST", "$OPEN_FINANCE_PATH/check/confirm", mapOf("table" to row.table, "id" to row.id, "undo" to undo)))
+
+    private fun openFinanceList(result: InboxWrite<String>): InboxWrite<OpenFinanceDto> =
+        when (result) {
             is InboxWrite.Done -> try {
                 InboxWrite.Done(ApiJson.decodeFromString(OpenFinanceDto.serializer(), result.value))
             } catch (_: Exception) {

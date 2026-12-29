@@ -877,6 +877,12 @@
     <string name="ajustes_open_finance_check_match">Movimentos conferem</string>
     <string name="ajustes_open_finance_check_bank">Só no banco</string>
     <string name="ajustes_open_finance_check_app">Só no app</string>
+    <string name="ajustes_open_finance_check_confirmed">Você disse que aconteceu</string>
+    <string name="ajustes_open_finance_confirm">Aconteceu</string>
+    <string name="ajustes_open_finance_confirm_undo">Desfazer</string>
+    <string name="ajustes_open_finance_confirmed">Certo: fica como feito.</string>
+    <string name="ajustes_open_finance_confirm_undone">Voltou para a conferência.</string>
+    <string name="ajustes_open_finance_confirm_failed">Não foi possível falar com o Open Finance.</string>
     <string name="ajustes_open_finance_check_balance">Confirmado pelo saldo (o banco já descontou; a Pluggy ainda não listou)</string>
     <string name="ajustes_open_finance_auto">Busca automática</string>
     <string name="ajustes_open_finance_auto_hint">O app só lê o que a Pluggy já trouxe do banco (ela atualiza sozinha, de 6 a 24 h); nunca menos de 6 h. \"Atualizar\" lê na hora.</string>
