@@ -17,9 +17,11 @@ function day(value) {
   return String(value || '').slice(0, 10)
 }
 
-function movementDate(movement) {
+// A data da operacao. Sem data no metadata, a gravada (transaction_date): o
+// created_at e UTC, e depois das 21h ele ja e o dia seguinte.
+export function movementDateValue(movement) {
   const meta = movement.metadata || {}
-  return day(meta.redemption_date || meta.sale_date || meta.purchase_date || movement.created_at)
+  return meta.redemption_date || meta.sale_date || meta.purchase_date || movement.transaction_date || movement.created_at
 }
 
 function unitPrice(movement) {
@@ -55,7 +57,7 @@ export function movementEntry(movement) {
     movementId: movement.id,
     // Bonificacao so sai desfazendo o evento (o servidor recusa, 409).
     deletable: !isBonus,
-    date: movementDate(movement),
+    date: day(movementDateValue(movement)),
     title: movement.ticker_or_name || '',
     kind,
     quantity: isFixed ? null : quantity,
