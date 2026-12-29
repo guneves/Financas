@@ -171,6 +171,44 @@ class TestSplit:
         ).status_code == 400
 
 
+def record_dividend(client, auth, asset_id, **fields):
+    response = client.post("/api/investment-proceeds", headers=auth, json={
+        "asset_id": asset_id, "proceeds_type": "DIVIDEND", "record_date": "2026-01-20",
+        "payment_date": "2026-01-30", "amount_per_unit": 0.5, **fields,
+    })
+    assert response.status_code == 201, response.get_data(as_text=True)
+
+
+def dividend(client, auth):
+    [item] = client.get("/api/investment-proceeds", headers=auth).get_json()
+    return tuple(item[key] for key in (
+        "eligible_quantity", "amount_per_unit", "gross_amount", "cost_basis_at_record_date", "yield_on_cost_percent",
+    ))
+
+
+class TestProceedsBeforeTheEvent:
+    @pytest.mark.parametrize("fields, quantity, unit", [
+        ({"action_type": "SPLIT", "ratio_from": 1, "ratio_to": 2}, 200, 0.25),
+        ({"action_type": "REVERSE_SPLIT", "ratio_from": 10, "ratio_to": 1}, 10, 5.0),
+    ])
+    def test_the_yield_on_cost_does_not_change_with_the_event(self, client, auth, fields, quantity, unit):
+        """Num 1:2 as cotas do provento ficavam na base antiga: o custo caia pela metade e o YOC dobrava."""
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        record_dividend(client, auth, purchase["asset_id"])
+        before = dividend(client, auth)
+        assert before == (100, 0.5, 50, 1000, 5)
+        action = create_action(client, auth, purchase["asset_id"], **fields).get_json()
+        assert dividend(client, auth) == (quantity, unit, 50, 1000, 5)
+        assert client.delete(f"/api/corporate-actions/{action['id']}", headers=auth).status_code == 200
+        assert dividend(client, auth) == before
+
+    def test_a_proceed_from_the_event_on_is_left_alone(self, client, auth):
+        purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
+        record_dividend(client, auth, purchase["asset_id"], record_date="2026-02-01", payment_date="2026-02-20", eligible_quantity=200)
+        create_action(client, auth, purchase["asset_id"])
+        assert dividend(client, auth) == (200, 0.5, 100, 1000, 10)
+
+
 class TestBonus:
     def test_bonus_adds_shares_at_the_attributed_cost_without_cash(self, client, auth):
         # A compra vai ao extrato; a bonificacao nao tem caixa nenhum.
