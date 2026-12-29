@@ -39,7 +39,7 @@ from services.fx import BASE_CURRENCY, FxUnavailable, normalize_currency, rate_o
 from services.prices import ticker_key
 from services.settlement import SETTLEMENT_DATE_KEY, settlement_amount, settlement_date
 from source_types import INVESTMENT_CASH_SOURCE_TYPE
-from validators import MAX_YEAR, MIN_YEAR, ValidationError, safe_float
+from validators import MAX_YEAR, MIN_YEAR, ValidationError, ensure_valid_text, safe_float
 
 
 # O texto em transactions.category do caixa de uma operacao (039): um rotulo,
@@ -76,7 +76,13 @@ def serialize_investment(row):
 
 
 def investment_metadata_dict(value):
-    return parse_metadata_value(value)
+    """O metadata de um pedido: objeto, ou o texto JSON de um. No texto, a metade de
+    um emoji so aparece depois de lido, e o corpo do pedido ja passou."""
+    try:
+        metadata = parse_metadata_value(value)
+    except RecursionError:
+        raise ValidationError("Metadata deve ser um objeto valido.")
+    return ensure_valid_text(metadata) if isinstance(value, str) else metadata
 
 
 def investment_transaction_date(metadata, created_at=None):
