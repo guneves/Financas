@@ -4,6 +4,7 @@
 package br.financas.app.ui.newentry
 
 import br.financas.app.data.ApiException
+import br.financas.app.outbox.OutboxRules
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,7 +37,8 @@ class EntrySaverTest {
             stored[item.getString("client_id")] = item
         }
 
-        override fun remove(clientId: String) {
+        override fun remove(clientId: String, keep: (JSONObject) -> Boolean) {
+            if (stored[clientId]?.let(keep) == true) return
             stored.remove(clientId)
             removed.add(clientId)
         }
@@ -244,6 +246,30 @@ class EntrySaverTest {
         })
         assertTrue(fake.saver().create("EXPENSE", payload) is SaveResult.Saved)
         assertTrue(fake.queue.stored.isEmpty())
+    }
+
+    @Test
+    fun aCorrectionMadeDuringThePostStaysQueued() = runTest {
+        // Fechou o sheet com o envio no ar e corrigiu em Pendentes (NewEntryViewModel.updatePending):
+        // a resposta e a do valor antigo, e a correcao segue na fila para o envio dela.
+        val answers = listOf<() -> String>(
+            { "{\"id\":\"t1\"}" },
+            { throw ApiException.Http(400, "Categoria esta arquivada.") },
+            { throw ApiException.Unauthorized("Token expirado") },
+        )
+        for (answer in answers) {
+            lateinit var fake: Fake
+            fake = Fake(answer = { _, body ->
+                val sent = JSONObject(body)
+                val id = sent.getString("client_id")
+                fake.queue.put(OutboxRules.editedItem(fake.queue.stored.getValue(id), "EXPENSE", JSONObject(body).put("amount", 50)))
+                answer()
+            })
+            fake.saver().create("EXPENSE", payload)
+            val kept = fake.queue.stored.getValue("gerado-1-0000")
+            assertEquals(50, kept.getJSONObject("payload").getInt("amount"))
+            assertEquals("pending", kept.getString("status"))
+        }
     }
 
     @Test

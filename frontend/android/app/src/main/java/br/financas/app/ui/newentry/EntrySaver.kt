@@ -33,8 +33,11 @@ interface EntryQueue {
     /** Grava (ou regrava) o item inteiro, pelo client_id. */
     fun put(item: JSONObject)
 
-    /** Tira o item; nada acontece se ele ja saiu (o envio em segundo plano pode ter tirado). */
-    fun remove(clientId: String)
+    /**
+     * Tira o item, a nao ser que [keep] o segure (o item como esta na fila agora, de uma vez so);
+     * nada acontece se ele ja saiu (o envio em segundo plano pode ter tirado).
+     */
+    fun remove(clientId: String, keep: (JSONObject) -> Boolean)
 
     /** Agenda o envio em segundo plano (OutboxWorker), que manda quando houver rede. */
     fun schedule()
@@ -51,6 +54,9 @@ interface EntryQueue {
  * 6. qualquer outra resposta de erro do servidor (4xx, 5xx, 401) -> sai da fila e aparece;
  * 7. um 2xx que nao e o lancamento (OutboxRules.isCreationResponse) -> fica e agenda;
  * 8. o lancamento -> sai da fila.
+ *
+ * O item corrigido em Pendentes com o POST ainda no ar nunca sai aqui: o envio dele, que o Corrigir
+ * ja pediu, compara o que o servidor gravou com a correcao (OutboxRules.deliveredDiffers).
  *
  * [post] devolve o corpo de um 2xx ou lanca ApiException (o ApiClient.send).
  */
@@ -90,20 +96,22 @@ class EntrySaver(
         } catch (error: ApiException.BadResponse) {
             return keep(item)
         } catch (error: ApiException.Unauthorized) {
-            queue.remove(clientId)
+            leave(clientId)
             return SaveResult.SessionExpired(error.serverMessage)
         } catch (error: ApiException.Http) {
             // Um 3xx nunca e a API (o cliente nao segue redirecionamento): portal de Wi-Fi ou
             // proxy, o pedido nao chegou ao servidor.
             if (error.status in 300..399) return keep(item)
-            queue.remove(clientId)
+            leave(clientId)
             return SaveResult.Refused(error.status, error.serverMessage)
         }
         val data = parse(text)
         if (!OutboxRules.isCreationResponse(kind, data)) return keep(item)
-        queue.remove(clientId)
+        leave(clientId)
         return SaveResult.Saved(data)
     }
+
+    private fun leave(clientId: String) = queue.remove(clientId) { it.optBoolean("edited") }
 
     private fun keep(item: JSONObject): SaveResult {
         queue.schedule()
