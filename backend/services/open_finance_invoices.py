@@ -446,7 +446,7 @@ def _near_autopay(app_cents, bank_cents):
 
 def _kept_payment(conn, current_user_id, row, account):
     """O pagamento de fatura do app, sem transacao, que esta saida do banco explica:
-    no mesmo dia (qualquer valor), de mesmo valor ate CARD_SIDE_DAYS, ou o debito
+    no mesmo dia (qualquer valor; o que sumiu do banco, so o mesmo), de mesmo valor ate CARD_SIDE_DAYS, ou o debito
     automatico do app ate CARD_SIDE_DAYS com valor perto (AUTOPAY_NEAR_PERCENT: o banco
     debita no dia util seguinte, e a fatura do app nem sempre fecha no centavo da do
     banco). Outro valor, longe, em outro dia, e outro pagamento."""
@@ -456,7 +456,12 @@ def _kept_payment(conn, current_user_id, row, account):
     found = [
         payment for payment in conn.execute(
             f"""
-            SELECT t.id, t.date, t.amount, t.source_type FROM transactions t
+            SELECT t.id, t.date, t.amount, t.source_type, EXISTS (
+                SELECT 1 FROM open_finance_transactions o
+                WHERE o.user_id = t.user_id AND o.target_table = 'transactions' AND o.target_id = t.id
+                  AND o.role <> 'REMOVED' AND o.conflict = 'vanished'
+            ) AS gone
+            FROM transactions t
             WHERE t.user_id = ? AND t.account_id = ? AND t.source_type IN ({', '.join('?' for _ in kinds)})
               AND NOT EXISTS (
                   SELECT 1 FROM open_finance_transactions o
@@ -466,7 +471,7 @@ def _kept_payment(conn, current_user_id, row, account):
             """,
             (current_user_id, account["account_id"], *kinds),
         ).fetchall()
-        if payment["date"] == row["date"] or (
+        if (payment["date"] == row["date"] and not payment["gone"]) or (
             abs(_ordinal(payment["date"]) - day) <= CARD_SIDE_DAYS
             and (
                 to_cents(payment["amount"]) == cents

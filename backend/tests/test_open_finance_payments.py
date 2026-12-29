@@ -321,6 +321,20 @@ class TestPaymentGoneFromTheBank:
         self._bank_moves_on(bank, 2)
         assert bank.payments() == {} and self._warned(bank) == []
 
+    def test_another_payment_of_that_day_does_not_take_its_entry(self, world, user):
+        """O de R$ 500, do outro cartao, ficava com o lancamento de R$ 100 que sumiu."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],
+                    first=[bought(100, "2026-09-20"), received(100, "2026-10-10")], second=[bought(500, "2026-09-20")])
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.second, received(500, "2026-10-10"))
+        world.fake.add_tx(bank.bank, bill(500, "2026-10-10", tx_id="outro"))
+        self._bank_moves_on(bank, 2)
+        paid = [(row["amount"], row["source_id"].split(":")[0]) for row in world.transactions(bank.account)
+                if row["source_type"] == "CC_INVOICE_PAYMENT"]
+        assert sorted(paid) == [(100, bank.cards["1111"]), (500, bank.cards["2222"])]
+        assert_identity(user["id"])
+
     def test_back_after_an_equal_one_took_its_entry_both_count(self, world, user):
         """O banco lista os dois: sao dois pagamentos, e o que voltou nao e engolido."""
         bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],
