@@ -376,3 +376,19 @@ class TestPortabilityCancelled:
         world.sync(item_id)
         assert self._amounts(world, mine) == amounts
 
+    def test_the_salary_the_owner_approved_is_shown_when_it_leaves(self, world, monkeypatch, invoices_module):
+        """Aprovado a mao, o salario fica (e do dono), mas a Conferencia o aponta: o
+        repasse saia da conta sem nada no app dizer."""
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        world.call("patch", "/api/open-finance/settings", json={"auto_record": False})
+        world.fake.add_tx(pluggy_account, salary(status="POSTED", tx_id="sal-c"), bank_tx(-5, "2026-11-30", "CAFE"))
+        world.sync(item_id)
+        [item] = [item for item in world.pending() if item["amount"] == 1680]
+        world.approve(item)
+        world.fake.add_tx(pluggy_account, portability(tx_id="port-c"))
+        world.sync(item_id)
+        world.sync(item_id)
+        [account] = world.overview()["items"][0]["accounts"]
+        assert [row["reason"] for row in account["check"]["conflicts"]] == ["vanished"]
+        assert self._amounts(world, mine) == [("INCOME", 1680.0)]
+

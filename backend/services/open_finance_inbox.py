@@ -1626,9 +1626,13 @@ def portability_pass_through(conn, current_user_id, row):
         return False
     if partner["role"] in LIVE_ROLES:
         vanish_rows(conn, current_user_id, [partner], {row["pluggy_transaction_id"]})
-        if _by_id(conn, current_user_id, partner["id"])["role"] == "REMOVED":
+        left = row_to_dict(_by_id(conn, current_user_id, partner["id"]))
+        if left["role"] == "REMOVED":
             _update_row(conn, current_user_id, partner["id"], role="COVERED", item_id=None,
                         target_table=None, target_id=None)
+        elif left["target_id"] and left["conflict"] is None:
+            # O lancamento que o dono aprovou no Aprovar: fica, apontado como o mexido.
+            _flag(conn, current_user_id, left, "vanished")
     _update_row(conn, current_user_id, row["id"], role="COVERED", item_id=None)
     return True
 
