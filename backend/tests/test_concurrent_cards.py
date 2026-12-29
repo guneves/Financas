@@ -112,3 +112,21 @@ def test_editing_a_purchase_deleted_meanwhile_is_a_404(world, races, clock):
     path = f"/api/cc-expenses/purchases/{line['id']}"
     edited, deleted = races.interleave(("patch", path, {"description": "Outra"}), ("delete", path))
     assert (edited.status_code, deleted.status_code) == (404, 200)
+
+
+def test_the_autopay_does_not_repay_the_invoice_undone_meanwhile(world, races, clock):
+    bank = world.account("Banco", initial=1000)
+    card = world.card(autopay_account_id=bank["id"])
+    world.purchase(card, 100, "2026-08-20")
+    clock.set("2026-09-05")
+    payment = world.pay(card, 9, 2026, bank)["transaction"]
+    clock.set("2026-09-10")  # o dia do vencimento: toda leitura confere o debito automatico
+    # A leitura ja viu que nenhum pagamento foi desfeito; o dono desfaz este; so entao
+    # ela procura as faturas em aberto. Era pago de novo na hora, sozinho.
+    read, undone = races.interleave(
+        ("get", "/api/accounts"), ("delete", f"/api/cc-expenses/payments/{payment['id']}"),
+        at="SELECT DISTINCT invoice_month",
+    )
+    assert (read.status_code, undone.status_code) == (200, 200)
+    assert world.get("/api/transactions") == []
+    assert [row["status"] for row in world.get("/api/cc-expenses")] == ["OPEN"]
