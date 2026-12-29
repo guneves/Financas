@@ -294,3 +294,40 @@ def test_an_income_the_owner_split_by_hand_is_left_alone(client, auth, account):
     })
     client.patch(f"/api/transactions/{pix}", headers=auth, json={"amount": 400})
     assert row_of(pix)["share_others_amount"] == 50
+
+
+def test_an_income_deleted_and_undone_after_the_item_was_unmarked_is_whole(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    settle(client, auth, settled=False, transaction_ids=[item])
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    saved = row_of(pix)
+    assert (saved["share_mode"], saved["share_others_amount"], saved["share_person"]) == (None, None, None)
+    assert march_income(user) == 300
+
+
+def test_an_income_back_from_the_trash_keeps_what_it_still_pays(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    client.patch(f"/api/transactions/{item}", headers=auth, json={"amount": 80})
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix)["share_others_amount"] == 80
+
+
+def test_an_income_split_by_hand_comes_back_from_the_trash_split(client, auth, account):
+    pix = income(client, auth, account, 300, "2026-03-02")
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 50, "share_person": "Tio",
+    })
+    undo = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix)["share_others_amount"] == 50
+
+
+def test_the_item_undone_before_the_income_is_paid_by_it_again(client, auth, user, account):
+    pix, item = settled_expense(client, auth, account)
+    undo_item = client.delete(f"/api/transactions/{item}", headers=auth).get_json()["undo_id"]
+    undo_pix = client.delete(f"/api/transactions/{pix}", headers=auth).get_json()["undo_id"]
+    for undo in (undo_item, undo_pix):
+        assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert march_income(user) == 200
