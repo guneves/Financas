@@ -96,4 +96,22 @@ class InvestmentPrefillTest {
         assertEquals("antes de um evento corporativo do ativo", InvestmentPrefill.heldReasonLabel("corporate_action: x"))
         assertEquals("Venda maior.", InvestmentPrefill.heldReasonLabel("refused: Venda maior."))
     }
+
+    /**
+     * Tres casas decimais com ponto seriam lidas como milhar nos campos em reais (parseMoneyInput):
+     * o que o app preenche volta com o mesmo valor. So daqui: na web os campos sao type="number".
+     */
+    @Test
+    fun threeDecimalsFilledByTheAppComeBackTheSame() {
+        fun form(assetClass: String, average: String, costs: String) = InvestmentPrefill.launchForm(
+            Prefill("operation", assetClass, false, "ATIVO", BigDecimal.ONE, BigDecimal(average), null,
+                metadata("""{"purchase_date":"2026-10-20","other_costs":$costs}""")),
+            today,
+        )!!
+        val stock = Operations.buyPayload(form("STOCKS", "10.123", "1.234"), null, existing = false)
+        assertEquals(BigDecimal("1.234"), (stock["metadata"] as Map<*, *>)["other_costs"])
+        assertEquals(BigDecimal("10.123"), stock["current_price"])
+        assertEquals(0, BigDecimal("124.690").compareTo(Operations.launchTotal(form("FIXED_INCOME", "124.690", "1.234"))))
+        assertEquals(0, BigDecimal("123.456").compareTo(Operations.launchTotal(form("FIXED_INCOME", "123.456", "0"))))
+    }
 }

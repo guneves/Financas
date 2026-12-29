@@ -41,6 +41,10 @@ object InvestmentPrefill {
     private fun numberText(value: Double?): String = if (value == null) "" else Js.numberToString(value)
     private fun numberText(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
 
+    // Um valor em reais: com tres casas, o ponto seria lido como milhar ("1.234" e 1234 em
+    // parseMoneyInput), entao vai com virgula. Na web os campos sao type="number", sempre com ponto.
+    private fun reaisText(value: BigDecimal): String = numberText(value).let { if (value.stripTrailingZeros().scale() > 2) it.replace('.', ',') else it }
+
     /** O formulario de "Registrar operação" ja preenchido, ou null (so `operation` abre o formulario). */
     fun launchForm(prefill: Prefill?, today: String): Operations.LaunchForm? {
         if (prefill == null || prefill.kind != "operation") return null
@@ -77,8 +81,8 @@ object InvestmentPrefill {
             tickerOrName = prefill.tickerOrName.orEmpty(),
             date = metadata.text("purchase_date") ?: metadata.text("sale_date") ?: today,
             quantity = if (fixedIncome) "1" else numberText(quantity.abs()),
-            price = if (price.signum() > 0) numberText(price) else "",
-            otherCosts = if (otherCosts.signum() > 0) numberText(otherCosts) else "",
+            price = if (price.signum() > 0) reaisText(price) else "",
+            otherCosts = if (otherCosts.signum() > 0) reaisText(otherCosts) else "",
             treasuryUnits = numberText(metadata.number("treasury_units")),
             fixedIncome = fixedForm,
             cashLink = PortfolioAccount.CashLink(enabled = accountId.isNotEmpty(), accountId = accountId, missing = false),

@@ -306,4 +306,26 @@ class OperationsTest {
         assertEquals("", Operations.bonusCostError("BONUS", "12,50"))
         assertEquals("", Operations.bonusCostError("SPLIT", "abc"))
     }
+
+    @Test
+    fun otherCostsAreInReais() {
+        val buy = LaunchForm(tickerOrName = "PETR4", quantity = "100", price = "10", otherCosts = "1.500", cashLink = PortfolioAccount.CashLink(true, "c1", false))
+        assertEquals(0, money("2500").compareTo(Operations.launchTotal(buy)))
+        assertEquals(money("1500"), (Operations.buyPayload(buy, null, existing = false)["metadata"] as Map<*, *>)["other_costs"])
+        val sale = Operations.sellPayload(buy.copy(mode = "SELL"), Operations.SaleAsset("STOCKS", "PETR4", money("100"), money("10"), money("12")))
+        assertEquals(money("1500"), (sale["metadata"] as Map<*, *>)["other_costs"])
+        val edit = Operations.editForm(movement("10"), "PETR4", FixedIncome.Metadata())
+        assertEquals(money("1500"), (Operations.editPayload(edit.copy(otherCosts = "1.500"), null)["metadata"] as Map<*, *>)["other_costs"])
+        assertThrows(Operations.FormError::class.java) { Operations.editPayload(edit.copy(otherCosts = "abc"), null) }
+    }
+
+    /** O custo que o app preenche ao abrir a edicao, salvo sem mexer, continua o mesmo. */
+    @Test
+    fun costsFilledByTheAppComeBackTheSame() {
+        prices.forEach { cost ->
+            val edit = Operations.editForm(movement("10", metadata = """{"purchase_date":"2026-10-01","other_costs":$cost}"""), "PETR4", FixedIncome.Metadata())
+            val saved = (Operations.editPayload(edit, null)["metadata"] as Map<*, *>)["other_costs"] as BigDecimal
+            assertEquals(cost, 0, money(cost).compareTo(saved))
+        }
+    }
 }
