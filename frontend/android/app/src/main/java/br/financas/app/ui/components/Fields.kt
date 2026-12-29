@@ -293,7 +293,9 @@ fun DateField(
         DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {
-                TextButton(onClick = {
+                // Digitando (o lapis do calendario) uma data pela metade ou que nao existe nao ha escolha:
+                // o botao espera, em vez de fechar e deixar a data de antes no campo.
+                TextButton(enabled = state.selectedDateMillis != null, onClick = {
                     state.selectedDateMillis?.let { millis ->
                         onChange(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toString())
                     }
