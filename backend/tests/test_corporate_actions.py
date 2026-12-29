@@ -15,6 +15,7 @@ O que estes testes fixam:
 """
 
 import importlib
+import random
 from datetime import timedelta
 
 import pytest
@@ -116,6 +117,51 @@ class TestSplit:
         assert response.status_code == 201, response.get_data(as_text=True)
         assert position(client, auth)["quantity"] == pytest.approx(10)
         assert position(client, auth)["average_price"] == pytest.approx(10.0)
+
+    def test_three_buys_grouped_three_to_one_are_whole_shares(self, client, auth):
+        # 10 / 3 com 6 casas, tres vezes, dava 9,999999: a venda das 10 era recusada.
+        for day in ("05", "06", "07"):
+            purchase = buy(client, auth, quantity=10, price=3.0, date=f"2026-01-{day}")
+        create_action(client, auth, purchase["asset_id"], action_type="REVERSE_SPLIT", ratio_from=3, ratio_to=1)
+        assert position(client, auth)["quantity"] == 10
+        sale = post_movement(client, auth, quantity=10, price=9.0, date="2026-03-01", sale=True)
+        assert sale.status_code == 201, sale.get_data(as_text=True)
+
+    def test_a_position_sold_out_before_the_event_does_not_block_new_buys(self, client, auth):
+        # As compras somavam 0,999999 e a venda 1: "venda sem lastro" em toda operacao nova.
+        for day in ("05", "06", "07"):
+            purchase = buy(client, auth, quantity=1, price=3.0, date=f"2026-01-{day}")
+        post_movement(client, auth, quantity=3, price=3.0, date="2026-01-08", sale=True)
+        buy(client, auth, quantity=30, price=3.0, date="2026-01-09")
+        create_action(client, auth, purchase["asset_id"], action_type="REVERSE_SPLIT", ratio_from=3, ratio_to=1)
+        buy(client, auth, quantity=5, price=9.0, date="2026-03-01")
+        assert position(client, auth)["quantity"] == 15
+
+    @pytest.mark.parametrize("seed", range(8))
+    def test_any_history_keeps_its_total_and_comes_back_exactly(self, client, auth, seed):
+        rnd = random.Random(seed)
+        held = 0
+        for day in range(1, 13):
+            sale = held > 0 and rnd.random() < 0.4
+            quantity = rnd.randint(1, held) if sale else rnd.randint(1, 50)
+            response = post_movement(
+                client, auth, quantity=quantity, price=round(rnd.uniform(2, 60), 2), date=f"2026-01-{day:02d}", sale=sale,
+            )
+            assert response.status_code == 201, response.get_data(as_text=True)
+            held += -quantity if sale else quantity
+        held += buy(client, auth, quantity=7, price=9.0, date="2026-01-20")["quantity"]
+        before = movements(client, auth)
+        group, ratio = rnd.random() < 0.6, rnd.choice((3, 6, 7, 12, 15, 30))
+        action = create_action(
+            client, auth, before[0]["asset_id"], action_type="REVERSE_SPLIT" if group else "SPLIT",
+            ratio_from=ratio if group else 1, ratio_to=1 if group else ratio,
+        ).get_json()
+        assert position(client, auth)["quantity"] == pytest.approx(held / ratio if group else held * ratio, abs=6e-7)
+        later = buy(client, auth, quantity=5, price=9.0, date="2026-03-01")
+        assert client.delete(f"/api/investments/{later['id']}", headers=auth).status_code == 200
+        assert client.delete(f"/api/corporate-actions/{action['id']}", headers=auth).status_code == 200
+        fields = ("id", "quantity", "average_price", "metadata", "realized_profit")
+        assert [[row[key] for key in fields] for row in movements(client, auth)] == [[row[key] for key in fields] for row in before]
 
     def test_the_ratio_must_match_the_type(self, client, auth):
         purchase = buy(client, auth, quantity=100, price=10.0, date="2026-01-10")
