@@ -492,10 +492,10 @@ def _retired_twin(conn, current_user_id, row, account):
     found = [
         row_to_dict(entry) for entry in conn.execute(
             f"""
-            SELECT o.* FROM open_finance_transactions o
-            JOIN open_finance_accounts a ON a.id = o.of_account_id AND a.user_id = o.user_id
+            SELECT o.* FROM open_finance_accounts a
             JOIN open_finance_items i ON i.id = a.of_item_id AND i.user_id = a.user_id
-            WHERE o.user_id = ? AND i.archived_at IS NOT NULL AND a.type = ? AND a.{column} = ? AND a.id <> ?
+            CROSS JOIN open_finance_transactions o ON o.of_account_id = a.id AND o.user_id = a.user_id
+            WHERE a.user_id = ? AND i.archived_at IS NOT NULL AND a.type = ? AND a.{column} = ? AND a.id <> ?
               AND o.role NOT IN ('REMOVED', 'UNMAPPED') AND o.direction = ? AND o.date BETWEEN ? AND ?
               AND (o.amount_cents = ? OR (o.conflict = 'changed' AND o.conflict_amount_cents = ?))
               AND COALESCE(o.installment_number, 1) = ? AND COALESCE(o.total_installments, 1) = ?
@@ -508,6 +508,8 @@ def _retired_twin(conn, current_user_id, row, account):
             ),
         ).fetchall()
     ]
+    # CROSS JOIN: das contas desligadas para as transacoes delas, pelo indice de conta e
+    # dia. Na outra ordem, cada linha nova lia o historico inteiro (20 mil: 12 ms).
 
     def same_text(entry):
         return plain_text(entry["description"] or "") == wanted

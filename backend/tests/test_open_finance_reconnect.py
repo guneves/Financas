@@ -344,3 +344,21 @@ def test_the_window_of_a_connection_made_at_night_counts_from_the_local_day(worl
         monkeypatch.undo()
         time.tzset()
     assert sorted(row["amount"] for row in world.transactions()) == [7.0, 10.0]
+
+
+def test_the_search_among_old_connections_reads_only_their_days(world, user):
+    """Ela lia todas as transacoes do dono a cada linha nova: com 20 mil, a primeira
+    leitura de um banco levava 18 s segurando o banco de dados."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-20", "CAFE", tx_id="cafe")])
+    inbox = importlib.import_module("services.open_finance_inbox")
+    with importlib.import_module("db").get_db() as conn:
+        row = dict(conn.execute("SELECT * FROM open_finance_transactions WHERE user_id = ?", (user["id"],)).fetchone())
+        account = inbox.fetch_account(conn, user["id"], row["of_account_id"])
+        asked = []
+        conn.set_trace_callback(asked.append)
+        assert inbox._retired_twin(conn, user["id"], row, account) is None
+        conn.set_trace_callback(None)
+        [query] = asked
+        plan = [step["detail"] for step in conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()]
+    assert any("idx_open_finance_transactions_account" in step and "date>" in step for step in plan), plan
