@@ -373,6 +373,7 @@ def categories(current_user_id):
 
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)  # a categoria pai nao e arquivada nem movida no meio
         try:
             name = require_string(payload, "name", "Nome da categoria")
             kind = require_choice(payload, "kind", "Tipo da categoria", ALLOWED_CATEGORY_KINDS)
@@ -406,6 +407,7 @@ def categories(current_user_id):
 @token_required
 def category_detail(current_user_id, category_id):
     with get_db() as conn:
+        begin_write(conn)
         category = fetch_category(conn, current_user_id, category_id)
         if not category:
             return jsonify({"error": "Categoria nao encontrada."}), 404
