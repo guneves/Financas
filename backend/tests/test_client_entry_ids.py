@@ -367,6 +367,30 @@ def test_client_id_of_an_expense_is_refused_as_a_transfer_and_the_other_way(clie
     assert len(client.get("/api/transactions", headers=auth).get_json()) == 2
 
 
+def test_a_pending_purchase_corrected_to_the_account_is_not_recorded_twice(client, auth):
+    """A resposta se perdeu, o dono trocou o pendente de Cartao para Conta (o mesmo
+    client_id): a compra que ja esta na fatura nao entra de novo como despesa."""
+    card = create_card(client, auth)
+    savings = create_account(client, auth, "Reserva")
+    client_id = new_client_id()
+    assert client.post(
+        "/api/cc-expenses/purchases", json=purchase_payload(card, client_id), headers=auth
+    ).status_code == 201
+    as_expense = client.post("/api/transactions", json=entry_payload("EXPENSE", client_id), headers=auth)
+    as_transfer = client.post("/api/transfers", headers=auth, json={
+        "amount": 10, "date": "2026-03-05", "transfer_account_id": savings["id"], "client_id": client_id,
+        "account_id": next(
+            item["id"] for item in client.get("/api/accounts", headers=auth).get_json() if item["name"] != "Reserva"
+        ),
+    })
+    as_refund = client.post("/api/cc-expenses/refunds", headers=auth, json={
+        "card_id": card["id"], "amount": 10, "purchase_date": "2026-03-05", "description": "Estorno", "client_id": client_id,
+    })
+    assert [as_expense.status_code, as_transfer.status_code, as_refund.status_code] == [409, 409, 409]
+    assert client.get("/api/transactions", headers=auth).get_json() == []
+    assert len(client.get("/api/cc-expenses", headers=auth).get_json()) == 3
+
+
 # --- duas entregas ao mesmo tempo -----------------------------------------------
 
 def blind_first_lookup(monkeypatch, module_name, function_name):

@@ -28,6 +28,7 @@ from services.accounts import (
     serialize_account,
     transfer_amount_for,
 )
+from services.card_payload import fetch_purchase_by_client_id
 from services.fx import BASE_CURRENCY, SUPPORTED_CURRENCIES, normalize_currency, with_balance_in_brl
 from services import entries, global_account, manual_entries
 from services.inbox_decisions import absorb_created
@@ -279,6 +280,8 @@ def create_transfer(current_user_id):
                 if existing["type"] != "TRANSFER":
                     return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
                 return jsonify(serialize_transaction(existing)), 200
+            if fetch_purchase_by_client_id(conn, current_user_id, client_id):
+                return validation_error(CLIENT_ID_OTHER_KIND_MESSAGE, 409)
             amount = parse_money(payload, "amount", "Valor")
             date_value = require_date(payload, "date", "Data")
             description = optional_string(payload, "description")
