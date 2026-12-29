@@ -55,6 +55,18 @@ def test_a_past_sale_keeps_its_result(client, auth, sale_price):
         assert asset["current_value"] == 1200
 
 
+def test_fixed_income_is_refused_instead_of_a_success_that_changes_nothing(client, auth):
+    response = client.post("/api/investments", headers=auth, json={
+        "asset_class": "FIXED_INCOME", "ticker_or_name": "CDB X", "quantity": 1, "average_price": 1000,
+        "current_price": 1100, "metadata": {"purchase_date": "2026-01-10"},
+    })
+    asset_id = response.get_json()[0]["asset_id"]
+    response = client.patch(f"/api/investments/price-by-asset/{asset_id}", headers=auth,
+                            json={"asset_class": "FIXED_INCOME", "current_price": 2000})
+    assert response.status_code == 400
+    assert "taxa do titulo" in response.get_json()["error"]
+
+
 def test_another_users_asset_is_not_found(client, auth, other_user):
     asset_id = trade(client, auth, 10, 100.0, "2026-01-10")["asset_id"]
     assert set_price(client, other_user["headers"], asset_id, 1.0).status_code == 404

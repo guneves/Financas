@@ -966,6 +966,11 @@ def update_price_by_asset(current_user_id, asset_id):
             return jsonify({"updated": 0, "error": "Ativo nao encontrado."}), 404
         if asset["asset_class"] != asset_class:
             return validation_error("Classe do ativo nao confere com o ativo informado.", 409)
+        if asset_class == "FIXED_INCOME":
+            # O nome junta compras de valores diferentes, e a cotacao de cada uma
+            # vence a do ativo: respondia sucesso sem mudar nada. As telas nao
+            # oferecem a cotacao manual aqui.
+            return validation_error("O valor da renda fixa vem da taxa do titulo: edite a operacao para muda-lo.")
 
         for transaction_id in manual_quote_targets(conn, current_user_id, asset_id, asset_class):
             record_price_quote(
