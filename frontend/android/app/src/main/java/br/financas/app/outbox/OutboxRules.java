@@ -189,7 +189,8 @@ public final class OutboxRules {
      * Um item corrigido na fila guarda o mesmo client_id. Se a primeira tentativa tinha
      * chegado, o servidor devolve o lancamento antigo e ignora a correcao: compara o que
      * voltou com o que o item pede. {@code data} e um JSONObject (lancamento) ou JSONArray
-     * (parcelas da compra no cartao).
+     * (parcelas da compra no cartao). A categoria e a descricao tambem contam (textDiffers); no
+     * par da web, ainda nao.
      */
     public static boolean deliveredDiffers(JSONObject item, Object data) {
         if (data == null) return false;
@@ -211,11 +212,13 @@ public final class OutboxRules {
             return total != cents(payload.opt("total_amount"))
                 || rows.length() != toInt(payload.opt("installments"))
                 || !same(first.opt("purchase_date"), payload.opt("purchase_date"))
-                || !same(first.opt("card_id"), payload.opt("card_id"));
+                || !same(first.opt("card_id"), payload.opt("card_id"))
+                || textDiffers(first, payload);
         }
         if (!(data instanceof JSONObject)) return false;
         JSONObject row = (JSONObject) data;
-        if (cents(row.opt("amount")) != cents(payload.opt("amount")) || !same(row.opt("date"), payload.opt("date"))) {
+        if (cents(row.opt("amount")) != cents(payload.opt("amount")) || !same(row.opt("date"), payload.opt("date"))
+            || textDiffers(row, payload)) {
             return true;
         }
         if ("TRANSFER".equals(kind)) {
@@ -224,6 +227,21 @@ public final class OutboxRules {
         }
         String accountId = payload.optString("account_id", "");
         return !same(row.opt("type"), kind) || (!accountId.isEmpty() && !same(row.opt("account_id"), accountId));
+    }
+
+    // A categoria (pelo id) e a descricao que o item pede e o servidor nao gravou. Vazias no item, ou
+    // fora da resposta: quem escolheu foi o servidor ("Conta A -> Conta B"), nao e diferenca.
+    private static boolean textDiffers(JSONObject row, JSONObject payload) {
+        String category = text(payload.opt("category_id"));
+        if (!category.isEmpty() && row.has("category_id") && !category.equals(text(row.opt("category_id")))) return true;
+        String description = text(payload.opt("description"));
+        return !description.isEmpty() && row.has("description") && !description.equals(text(row.opt("description")));
+    }
+
+    // O texto sem os espacos das pontas, como o servidor grava (o strip() do Python).
+    private static String text(Object value) {
+        if (value == null || value == JSONObject.NULL) return "";
+        return String.valueOf(value).replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$", "");
     }
 
     /**

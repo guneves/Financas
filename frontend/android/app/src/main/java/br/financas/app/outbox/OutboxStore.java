@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * A fila de envio no aparelho (mobile-docs/steps-to-production.md, "Where the outbox lives").
@@ -89,6 +90,12 @@ public final class OutboxStore extends SQLiteOpenHelper {
         if (!isUnchanged(clientId, expected)) return false;
         remove(clientId);
         return true;
+    }
+
+    /** Tira o item, a nao ser que {@code keep} segure o que esta guardado agora. */
+    public synchronized void removeUnless(String clientId, Predicate<JSONObject> keep) {
+        JSONObject current = find(clientId);
+        if (current == null || !keep.test(current)) remove(clientId);
     }
 
     /** Grava {@code next} so se o item ainda e a versao {@code expected}; descartado, nao volta. */

@@ -34,6 +34,7 @@ public final class Session {
 
     private static final String DEVICE_KEY = "device_key";
     private static final String LAST_USER = "last_user_id";
+    private static final String OWNERS = "owners";
 
     public final String baseUrl;
     public final String token;
@@ -54,7 +55,10 @@ public final class Session {
     }
 
     public static synchronized void save(Context context, String baseUrl, String token, String userId) throws Exception {
-        prefs(context).edit()
+        SharedPreferences prefs = prefs(context);
+        String owners = OwnerLog.record(prefs.getString(OWNERS, ""), owner(context), userId, System.currentTimeMillis());
+        prefs.edit()
+            .putString(OWNERS, owners)
             .putString("base_url", baseUrl)
             .putString("user_id", userId)
             .putString("token", encrypt(token))
@@ -78,6 +82,11 @@ public final class Session {
         SharedPreferences prefs = prefs(context);
         String user = prefs.getString("user_id", "");
         return user.isEmpty() ? prefs.getString(LAST_USER, "") : user;
+    }
+
+    /** O mesmo para o que chegou ao aparelho em {@code when} (epoch em ms), mesmo lido so agora. */
+    public static synchronized String ownerAt(Context context, long when) {
+        return OwnerLog.ownerAt(prefs(context).getString(OWNERS, ""), owner(context), when);
     }
 
     /** Guarda a chave de acesso remoto (cifrada); vazia apaga. */

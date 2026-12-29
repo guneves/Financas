@@ -20,7 +20,8 @@ import br.financas.app.outbox.Session;
  * parser leu (NotifyParsers.toDetection), nunca o texto da notificacao. Sobrevive ao app fechado
  * e a falta de rede; DetectionSender esvazia. A chave e o dedupKey da notificacao, a mesma do
  * servidor: guardar ou mandar duas vezes nao duplica nada. Cada uma e do usuario que estava no
- * app quando chegou (Session.owner): o login de outra conta nao recebe as compras de quem saiu.
+ * app quando ela chegou a bandeja (Session.ownerAt), mesmo relida depois: o login de outra conta nao
+ * recebe as compras de quem saiu.
  */
 public final class DetectionQueue extends SQLiteOpenHelper {
 
@@ -71,7 +72,7 @@ public final class DetectionQueue extends SQLiteOpenHelper {
         values.put("detection_key", detection.optString("key"));
         values.put("posted_at", detection.optLong("posted_ms"));
         values.put("payload", detection.toString());
-        values.put("user_id", Session.owner(context));
+        values.put("user_id", Session.ownerAt(context, detection.optLong("posted_ms")));
         SQLiteDatabase db = getWritableDatabase();
         long id = db.insertWithOnConflict("detections", null, values, SQLiteDatabase.CONFLICT_IGNORE);
         if (id == -1) return false;
