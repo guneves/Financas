@@ -107,8 +107,10 @@ def open_invoices(conn, current_user_id, card):
 
 
 def _card_side_claims(conn, current_user_id):
-    """Os creditos de pagamento nas contas dos cartoes, ainda sem par."""
-    return [row_to_dict(row) for row in conn.execute(
+    """Os creditos de pagamento nas contas dos cartoes, ainda sem par: o que um
+    pagamento ja gravado explica (num pull de antes) sai, senao o pagamento de
+    outro cartao, de mesmo valor e dias depois, baixava a fatura errada."""
+    claims = [row_to_dict(row) for row in conn.execute(
         """
         SELECT t.id, t.date, t.amount_cents, a.card_id FROM open_finance_transactions t
         JOIN open_finance_accounts a ON a.id = t.of_account_id AND a.user_id = t.user_id
@@ -117,17 +119,46 @@ def _card_side_claims(conn, current_user_id):
         """,
         (current_user_id,),
     ).fetchall()]
+    settled = []
+    for row in conn.execute(
+        """
+        SELECT o.date, o.amount_cents, t.source_id FROM open_finance_transactions o
+        LEFT JOIN transactions t ON t.id = o.target_id AND t.user_id = o.user_id
+        WHERE o.user_id = ? AND o.role = 'INVOICE_PAYMENT' AND o.direction = 'OUT' AND o.target_id IS NOT NULL
+          AND COALESCE(o.conflict, '') <> 'vanished'
+        ORDER BY o.date, o.id
+        """,
+        (current_user_id,),
+    ).fetchall():
+        invoice = invoices.parse_payment_source_id(row["source_id"])
+        settled.append((row, {invoice[0]} if invoice else None))
+    # Primeiro os que dizem o cartao; o solto leva o que sobrar.
+    for row, card_ids in sorted(settled, key=lambda entry: entry[1] is None):
+        _take_claim(claims, row, card_ids)
+    return claims
+
+
+def _take_claim(claims, row, card_ids=None):
+    """Tira de `claims` (e devolve) o credito desta saida: o mesmo valor, o de dia
+    mais perto, ate CARD_SIDE_DAYS. Com `card_ids`, so o de um desses cartoes."""
+    day = _ordinal(row["date"])
+    found = [
+        claim for claim in claims
+        if claim["amount_cents"] == row["amount_cents"] and abs(_ordinal(claim["date"]) - day) <= CARD_SIDE_DAYS
+        and (card_ids is None or claim["card_id"] in card_ids)
+    ]
+    if not found:
+        return None
+    best = min(found, key=lambda claim: abs(_ordinal(claim["date"]) - day))
+    claims.remove(best)
+    return best
 
 
 def _known_cards(row, account, cards, claims):
     """Os cartoes que esta saida pode pagar com certeza (nao so pelo valor)."""
-    day = _ordinal(row["date"])
-    for claim in claims:
-        if claim["amount_cents"] == row["amount_cents"] and abs(_ordinal(claim["date"]) - day) <= CARD_SIDE_DAYS:
-            claims.remove(claim)
-            found = [card for card in cards if card["id"] == claim["card_id"]]
-            if found:
-                return found
+    claim = _take_claim(claims, row, {card["id"] for card in cards})
+    if claim:
+        return [card for card in cards if card["id"] == claim["card_id"]]
     same_item = [card for card in cards if card["of_item_id"] == account["of_item_id"]]
     if same_item:
         return same_item
