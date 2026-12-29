@@ -193,6 +193,7 @@ def update_credit_card(current_user_id, card_id):
         return validation_error("Informe ao menos um campo para atualizar.")
 
     with get_db() as conn:
+        begin_write(conn)  # nenhuma compra entra entre conferir e tirar o credito
         card = conn.execute(
             "SELECT * FROM credit_cards WHERE id = ? AND user_id = ?",
             (card_id, current_user_id),
@@ -266,6 +267,7 @@ def delete_credit_card(current_user_id, card_id):
     pagamentos presos no Extrato. Sem nada, apaga de verdade.
     """
     with get_db() as conn:
+        begin_write(conn)  # uma compra que entrasse agora sairia pelo CASCADE
         card = conn.execute(
             "SELECT * FROM credit_cards WHERE id = ? AND user_id = ?",
             (card_id, current_user_id),
@@ -402,6 +404,7 @@ def cc_expenses(current_user_id):
     purchase_groups = {}
     try:
         with get_db() as conn:
+            begin_write(conn)
             for item in items:
                 if not isinstance(item, dict):
                     raise ValidationError("Cada fatura deve ser um objeto valido.")

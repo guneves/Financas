@@ -80,6 +80,33 @@ def test_a_new_line_never_lands_in_the_invoice_paid_meanwhile(world, races, clos
     assert paid_amounts(world) == [100]
 
 
+def test_deleting_the_card_does_not_take_a_purchase_made_meanwhile(world, races, clock):
+    card = world.card()
+    deleted, created = races.interleave(("delete", f"/api/credit-cards/{card['id']}"), new_purchase(card))
+    assert (deleted.status_code, created.status_code) == (409, 201)
+    # Era 200: o cartao "sem historico" era apagado e a compra ia junto (CASCADE).
+    assert sum(row["amount"] for row in world.get("/api/cc-expenses")) == 60
+
+
+@pytest.mark.parametrize("change", ["excluir", "tirar o credito"])
+def test_a_purchase_is_refused_when_the_card_stops_taking_it_meanwhile(world, races, closed, change):
+    card, _line, pay = closed
+    world.call(pay[0], pay[1], json=pay[2])
+    path = f"/api/credit-cards/{card['id']}"
+    debit = {"credit_enabled": False, "debit_account_id": pay[2]["account_id"]}
+    stop = ("delete", path) if change == "excluir" else ("patch", path, debit)
+    created, stopped = races.interleave(new_purchase(card), stop)
+    assert (created.status_code, stopped.status_code) == (400, 200)
+    assert [row["status"] for row in world.get("/api/cc-expenses")] == ["PAID"]
+
+
+def test_credit_is_not_turned_off_under_a_purchase_made_meanwhile(world, races, clock):
+    bank, card = world.account("Banco"), world.card()
+    change = ("patch", f"/api/credit-cards/{card['id']}", {"credit_enabled": False, "debit_account_id": bank["id"]})
+    changed, created = races.interleave(change, new_purchase(card))
+    assert (changed.status_code, created.status_code) == (409, 201)
+
+
 def test_editing_a_purchase_deleted_meanwhile_is_a_404(world, races, clock):
     [line] = world.purchase(world.card(), 100, "2026-08-20")
     path = f"/api/cc-expenses/purchases/{line['id']}"
