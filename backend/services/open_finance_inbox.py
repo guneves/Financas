@@ -515,10 +515,12 @@ def take_over_retired(conn, current_user_id, old, row, account):
     """The new connection's row takes the place of `old` (hand_over). True when it
     is done; False when the old row only let go of its entry and `row` is placed as
     usual: an invoice payment finds the app's one again, and a broker statement line
-    is written under the new id."""
+    is written under the new id. The payment the owner undid stays undone."""
     broker = account["type"] == "BANK" and is_brokerage(conn, current_user_id, account["account_id"])
-    if old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT" or (
-        broker and not old.get("item_id")
+    undone = row["movement"] == "INVOICE_PAYMENT" and _undone_payment(conn, current_user_id, old)
+    if not undone and (
+        old["role"] in ("COVERED", "INVOICE_PAYMENT") or row["movement"] == "INVOICE_PAYMENT"
+        or (broker and not old.get("item_id"))
     ):
         if _broker_line(old):
             broker_statement.remove_line(conn, current_user_id, old)
@@ -534,6 +536,13 @@ def take_over_retired(conn, current_user_id, old, row, account):
     if int(old["amount_cents"]) != int(row["amount_cents"]):
         follow_after_succession(conn, current_user_id, fetch_row(conn, current_user_id, row["dedup_key"]), row)
     return True
+
+
+def _undone_payment(conn, current_user_id, row):
+    """The owner undid the invoice payment of this row: its entry no longer exists."""
+    return row["role"] == "INVOICE_PAYMENT" and bool(row["target_id"]) and not conn.execute(
+        "SELECT 1 FROM transactions WHERE id = ? AND user_id = ?", (row["target_id"], current_user_id),
+    ).fetchone()
 
 
 def is_spending_or_income(row):

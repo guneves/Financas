@@ -193,6 +193,22 @@ def test_a_movement_the_bank_moved_a_day_is_still_the_same(world, user):
     assert sorted(row["amount"] for row in world.transactions()) == [7.0, 10.0]
 
 
+def test_an_invoice_payment_the_owner_undid_stays_undone(world, user):
+    itau = Itau(world)
+    bank = [bank_tx(-300, "2026-10-10", "PAGAMENTO FATURA", category_id=PAYMENT), bank_tx(-1, "2026-10-11", "PAO")]
+    itau.connect(bank)
+    auto_on(world)
+    itau.sync()
+    [payment] = [row for row in world.transactions() if row["amount"] == 300]
+    world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+    itau.sync()
+    assert [row["amount"] for row in world.transactions()] == [1.0]
+    itau.disconnect()
+    itau.connect(renewed(bank))
+    assert [row["amount"] for row in world.transactions()] == [1.0]
+    assert_identity(user["id"])
+
+
 @pytest.mark.parametrize("where", ["bank", "card"])
 def test_two_equal_purchases_on_the_same_day_stay_two(world, user, where):
     itau = Itau(world)
