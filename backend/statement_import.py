@@ -394,13 +394,23 @@ def ofx_tag(block, tag):
     return match.group(1).strip() if match else ""
 
 
+# Um lancamento do OFX acaba no </STMTTRN>, no comeco do proximo ou no fim da
+# lista: no SGML ha arquivo que nao fecha a tag. Procurar so o </STMTTRN> lia
+# esses como vazios e, sem nenhum no arquivo, ia ate o fim dele a cada
+# lancamento (180 KB seguravam o servidor por 18 s). O que nao tem fim nenhum e
+# um arquivo cortado, e o valor pode estar pela metade: fica de fora.
+OFX_TRANSACTION = re.compile(
+    r"<STMTTRN>(.*?)(?=</?STMTTRN>|</BANKTRANLIST>|</OFX>)", re.IGNORECASE | re.DOTALL,
+)
+
+
 def parse_ofx(content, *, invert_sign=False):
     """Le os <STMTTRN> de um OFX/OFC. FITID vira a chave de deduplicacao."""
     text = content or ""
     if "<STMTTRN>" not in text.upper():
         raise ImportError_("Arquivo OFX sem lancamentos (<STMTTRN>).")
 
-    blocks = re.findall(r"<STMTTRN>(.*?)</STMTTRN>", text, re.IGNORECASE | re.DOTALL)
+    blocks = OFX_TRANSACTION.findall(text)
     bank_account = ofx_tag(text, "ACCTID")
     rows = []
     for index, block in enumerate(blocks[:MAX_IMPORT_ROWS]):

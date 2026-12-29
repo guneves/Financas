@@ -15,6 +15,8 @@ O que estes testes fixam:
 - nada de outro usuario aparece nas regras, nem na deduplicacao.
 """
 
+import time
+
 import pytest
 
 import statement_import
@@ -550,3 +552,29 @@ def test_an_odd_reading_option_is_a_400(client, auth, options):
     response = preview(client, auth, CSV_PT, **options)
     assert response.status_code == 400, response.get_data(as_text=True)
     assert response.get_json()["error"]
+
+
+OPEN_OFX = OFX.replace("</STMTTRN>", "")
+
+
+def test_an_ofx_that_does_not_close_its_transactions_is_read_whole(client, auth):
+    """Sem </STMTTRN> a previa vinha vazia: cada lancamento acaba onde o proximo comeca."""
+    assert preview(client, auth, OPEN_OFX).get_json()["rows"] == preview(client, auth, OFX).get_json()["rows"]
+
+
+def test_one_unclosed_ofx_transaction_does_not_swallow_the_next(client, auth):
+    body = preview(client, auth, OFX.replace("</STMTTRN>", "", 1)).get_json()
+    assert [row["fitid"] for row in body["rows"]] == ["ABC1", "ABC2"]
+
+
+def test_an_ofx_cut_in_the_middle_does_not_import_half_an_amount(client, auth):
+    cut = OFX[:OFX.index("<TRNAMT>4000.00") + len("<TRNAMT>40")]
+    assert [row["fitid"] for row in preview(client, auth, cut).get_json()["rows"]] == ["ABC1"]
+
+
+def test_an_ofx_full_of_open_tags_does_not_hold_the_server(client, auth):
+    """20 mil <STMTTRN> sem fechar (180 KB) levavam 18 s, com o servidor inteiro
+    parado: cada um procurava o fim ate o fim do arquivo."""
+    started = time.monotonic()
+    assert preview(client, auth, "<STMTTRN>" * 20_000).status_code == 200
+    assert time.monotonic() - started < 3
