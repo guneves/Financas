@@ -85,3 +85,13 @@ def test_the_plan_saved_twice_at_once_is_one_plan(world, races):
     )
     assert (first.status_code, second.status_code) == (200, 200)  # era 500
     assert world.get("/api/monthly-plan?month=2026-08")["plan"]["income_amount"] == 5000
+
+
+def test_two_tabs_editing_different_fields_of_a_goal_keep_both(world, races):
+    goal = world.call("post", "/api/goals", json={
+        "name": "Reserva", "kind": "PORTFOLIO", "target_amount": 1000,
+    }).get_json()
+    path = f"/api/goals/{goal['id']}"
+    races.interleave(("patch", path, {"name": "Viagem"}), ("patch", path, {"target_amount": 2000}))
+    [kept] = world.get("/api/goals")
+    assert (kept["name"], kept["target_amount"]) == ("Viagem", 2000)  # era 1000
