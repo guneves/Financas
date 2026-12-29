@@ -293,3 +293,71 @@ class TestPortabilityNewId:
         world.fake.add_tx(pluggy_account, bank_tx(-1680, "2026-11-30", "ALUGUEL", category_id="05010000"))
         world.sync(item_id)
         assert [(row["type"], row["amount"]) for row in world.transactions(mine)] == [("EXPENSE", 1680.0)]
+
+
+class TestPortabilityCancelled:
+    """O banco cancela a portabilidade: o repasse some e o salario fica na conta.
+    O credito anulado (COVERED) ficava sem registro nenhum (bug hunt 2026-12-29)."""
+
+    def _pair(self, world, monkeypatch, invoices_module, touched=False):
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        world.fake.add_tx(pluggy_account, salary(status="POSTED", tx_id="sal-c"),
+                          bank_tx(-5, "2026-11-30", "CAFE", tx_id="cafe"))
+        if touched:
+            world.sync(item_id)
+            [row] = [row for row in world.transactions(mine) if row["type"] == "INCOME"]
+            with importlib.import_module("db").get_db() as conn:
+                conn.execute("UPDATE transactions SET description = 'Meu salario' WHERE id = ?", (row["id"],))
+        world.fake.add_tx(pluggy_account, portability(tx_id="port-c"))
+        world.sync(item_id)
+        return item_id, pluggy_account, mine
+
+    def _amounts(self, world, mine):
+        return sorted((row["type"], row["amount"]) for row in world.transactions(mine))
+
+    def test_the_salary_comes_back(self, world, monkeypatch, invoices_module):
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+        world.fake.drop_tx(pluggy_account, "port-c")
+        world.sync(item_id)
+        # Um pull so sem ele nao prova nada: a pendente pode liquidar com outra id.
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+        world.sync(item_id)
+        world.sync(item_id)
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0), ("INCOME", 1680.0)]
+        assert world.pending() == []
+
+    @pytest.mark.parametrize("tx_id", ["port-c", "port-novo"])
+    def test_and_leaves_again_if_the_transfer_returns(self, world, monkeypatch, invoices_module, tx_id):
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        world.fake.drop_tx(pluggy_account, "port-c")
+        world.sync(item_id)
+        world.sync(item_id)
+        world.fake.add_tx(pluggy_account, portability(tx_id=tx_id))
+        world.sync(item_id)
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+
+    def test_an_empty_pull_brings_nothing_back(self, world, monkeypatch, invoices_module):
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        for tx_id in ("port-c", "sal-c", "cafe"):
+            world.fake.drop_tx(pluggy_account, tx_id)
+        world.sync(item_id)
+        world.sync(item_id)
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+
+    def test_the_entry_the_owner_changed_is_no_longer_flagged(self, world, user, monkeypatch, invoices_module):
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module, touched=True)
+
+        def flag():
+            with importlib.import_module("db").get_db() as conn:
+                return conn.execute(
+                    "SELECT conflict FROM open_finance_transactions WHERE user_id = ? AND pluggy_transaction_id = 'sal-c'",
+                    (user["id"],),
+                ).fetchone()["conflict"]
+
+        assert flag() == "vanished"
+        world.fake.drop_tx(pluggy_account, "port-c")
+        world.sync(item_id)
+        world.sync(item_id)
+        assert flag() is None
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0), ("INCOME", 1680.0)]

@@ -264,6 +264,18 @@ def _conflict_is_over(conn, current_user_id, row, tx):
     ).fetchone() is None
 
 
+def _of_item(conn, current_user_id, row):
+    """A conexao de uma transacao."""
+    return conn.execute(
+        """
+        SELECT i.* FROM open_finance_items i
+        JOIN open_finance_accounts a ON a.of_item_id = i.id AND a.user_id = i.user_id
+        WHERE a.id = ? AND a.user_id = ?
+        """,
+        (row["of_account_id"], current_user_id),
+    ).fetchone()
+
+
 def _item_pending(conn, current_user_id, row):
     if not row.get("item_id"):
         return True
@@ -1468,6 +1480,43 @@ def portability_pass_through(conn, current_user_id, row):
     return True
 
 
+def release_portability(conn, current_user_id, row, seen_ids):
+    """Um lado da portabilidade sumiu do banco de vez (o repasse cancelado, o
+    dinheiro que ficou na conta): o outro lado, que o banco ainda lista, volta a
+    ser um movimento. Sem isto o salario ficava COVERED, sem registro nenhum.
+    So no segundo pull seguido sem ele: a pendente que liquida com outra id pode
+    faltar num pull, e a sucessora toma o lugar dela (hand_over). Se ele voltar,
+    os dois se anulam de novo (portability_pass_through)."""
+    item = _of_item(conn, current_user_id, row)
+    if not item or not item["last_sync_at"] or str(row["last_seen_at"] or "") >= item["last_sync_at"]:
+        return
+    day = date.fromisoformat(str(row["date"])[:10])
+    others = [
+        row_to_dict(entry) for entry in conn.execute(
+            """
+            SELECT * FROM open_finance_transactions
+            WHERE user_id = ? AND of_account_id = ? AND direction <> ? AND amount_cents = ? AND date BETWEEN ? AND ?
+              AND role <> 'REMOVED' AND (role = 'COVERED' OR conflict = 'vanished')
+            ORDER BY date, created_at, id
+            """,
+            (current_user_id, row["of_account_id"], row["direction"], int(row["amount_cents"]),
+             (day - timedelta(days=PORTABILITY_DAYS)).isoformat(), (day + timedelta(days=PORTABILITY_DAYS)).isoformat()),
+        ).fetchall()
+    ]
+    others = [entry for entry in others if entry["pluggy_transaction_id"] in seen_ids and _portability_side(entry)]
+    if not others:
+        return
+    other = min(others, key=lambda entry: inbox._date_gap(entry["date"], row["date"]))
+    _update_row(conn, current_user_id, row["id"], role="REMOVED")
+    if other["role"] != "COVERED":
+        # O dono tinha mexido no lancamento: ele ficou, so apontado.
+        _update_row(conn, current_user_id, other["id"], conflict=None, conflict_amount_cents=None, conflict_at=None)
+        return
+    _update_row(conn, current_user_id, other["id"], role="UNMAPPED")
+    other["role"] = "UNMAPPED"
+    place(conn, current_user_id, other, fetch_account(conn, current_user_id, other["of_account_id"]))
+
+
 def is_auto_invest_row(row):
     return inbox.is_auto_invest(row["description"]) or str(row["pluggy_category_id"] or "").startswith(
         AUTO_INVEST_CATEGORY_PREFIX
@@ -1568,10 +1617,10 @@ def missing_rows(conn, current_user_id, account, seen_ids, date_from, date_to):
     """As transacoes vivas desta conta na janela do pull que a Pluggy nao
     devolveu (sem gravar nada): SOURCE e UNMAPPED, MATCHED e PAIRED (que antes
     ficavam vivas para sempre, a raiz do defeito A) e a linha do caixa da
-    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` as
-    deixa): o pagamento de fatura, que liquida com outra id e virava um segundo
-    pagamento, e as duas pontas COVERED de uma portabilidade. Fora: o resto do
-    COVERED."""
+    corretora. So para a sucessao (SUCCESSION_ONLY_ROLES, `vanish_rows()` nunca
+    as tira): o pagamento de fatura, que liquida com outra id e virava um segundo
+    pagamento, e as duas pontas COVERED de uma portabilidade (a que some de vez
+    devolve a outra, release_portability). Fora: o resto do COVERED."""
     rows = conn.execute(
         """
         SELECT * FROM open_finance_transactions
@@ -1616,9 +1665,13 @@ def vanish_rows(conn, current_user_id, rows, seen_ids):
     count = 0
     for row in rows:
         fresh = _by_id(conn, current_user_id, row["id"])
-        if fresh is None or fresh["role"] in ("REMOVED", *SUCCESSION_ONLY_ROLES):
+        if fresh is None or fresh["role"] == "REMOVED":
             continue
         row = row_to_dict(fresh)
+        if row["role"] == "COVERED" and seen_ids:
+            release_portability(conn, current_user_id, row, seen_ids)
+        if row["role"] in SUCCESSION_ONLY_ROLES:
+            continue
         if _broker_line(row):
             if seen_ids:
                 broker_statement.remove_line(conn, current_user_id, row)
