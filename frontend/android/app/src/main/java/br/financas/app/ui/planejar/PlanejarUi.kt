@@ -105,6 +105,9 @@ class ScreenLoad<T> {
     private var asked: Any? = null
     private var shown: Any? = null
 
+    // Quando o valor na tela chegou do servidor: uma copia mais velha nunca volta por cima dele.
+    private var shownAt = 0L
+
     /**
      * A leitura acabou sem nada para mostrar (sem conexao e sem copia, ou o servidor recusou): a
      * tela mostra o [LoadFailedState] com "Tentar de novo" no lugar do aviso.
@@ -117,6 +120,18 @@ class ScreenLoad<T> {
     /** "Tentar de novo": volta ao esqueleto ate a nova resposta (nada de aviso velho no meio). */
     fun retrying() {
         loaded = false
+        offline = false
+        error = ""
+    }
+
+    /**
+     * O que uma escrita devolveu (o servidor ja gravou): entra na tela, e nem uma leitura pedida
+     * antes nem a copia guardada, que e de antes, o desfazem.
+     */
+    fun saved(next: T, now: Long = System.currentTimeMillis()) {
+        answered = ++readings
+        show(next, asked, now)
+        loaded = true
         offline = false
         error = ""
     }
@@ -148,12 +163,12 @@ class ScreenLoad<T> {
             if (reading < answered || query != asked) return@collect
             when (load) {
                 is Load.Cached -> if (accept(load.value)) {
-                    show(load.value, query)
+                    if (value == null || query != shown || load.storedAt >= shownAt) show(load.value, query, load.storedAt)
                     loaded = true
-                    offlineText = texts.offline(load.storedAt)
+                    offlineText = texts.offline(shownAt)
                 }
                 is Load.Fresh -> {
-                    if (accept(load.value)) show(load.value, query)
+                    if (accept(load.value)) show(load.value, query, load.storedAt)
                     answered = reading
                     loaded = true
                     offline = false
@@ -176,9 +191,10 @@ class ScreenLoad<T> {
         }
     }
 
-    private fun show(next: T, query: Any?) {
+    private fun show(next: T, query: Any?, at: Long) {
         value = next
         shown = query
+        shownAt = at
     }
 }
 
