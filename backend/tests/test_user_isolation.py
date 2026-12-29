@@ -4,6 +4,9 @@ Every table carries `user_id`. These tests create two users, have the first one
 write, and assert the second one can neither read nor destroy any of it.
 """
 
+import importlib
+import re
+
 import pytest
 
 
@@ -213,3 +216,67 @@ class TestAuthenticationIsRequired:
 
     def test_health_stays_public(self, client):
         assert client.get("/api/health").status_code == 200
+
+
+def rows_of(user_id):
+    """{tabela: linhas} de tudo que e do usuario (toda tabela com user_id)."""
+    with importlib.import_module("db").get_db() as conn:
+        tables = [row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        return {
+            table: [dict(row) for row in conn.execute(f"SELECT * FROM {table} WHERE user_id = ? ORDER BY rowid", (user_id,))]
+            for table in tables
+            if any(column["name"] == "user_id" for column in conn.execute(f"PRAGMA table_info({table})"))
+        }
+
+
+class TestEveryRouteWithAnId:
+    """Percorre o mapa de rotas: uma rota nova que esqueca o user_id cai aqui sozinha."""
+
+    # Corpos que a rota aceita: sem um campo valido, ela pararia no 400 antes de procurar a linha.
+    BODY = {
+        "name": "Invadida", "amount": 1, "planned_percent": 1, "quantity": 1, "sector": "X", "version": 1,
+        "asset_class": "STOCKS", "current_price": 1, "category": "Outros", "share_mode": "OTHERS", "share_person": "X",
+    }
+    # Por codigo de negociacao, nao por id: apaga so o que e de quem pediu.
+    BY_TICKER = {"/api/investments/by-ticker/<path:ticker>", "/api/market/tickers/<ticker>"}
+
+    @pytest.fixture()
+    def everything(self, client, owner_data, user):
+        """Mais uma linha de cada cadastro com rota por id."""
+        def post(path, **body):
+            response = client.post(path, headers=user["headers"], json=body)
+            assert response.status_code in (200, 201), response.get_data(as_text=True)
+            return response.get_json()
+
+        month = "2026-03"
+        client.put("/api/monthly-plan", headers=user["headers"], json={
+            "month": month, "income_amount": 1000, "invest_percent": 10, "spend_percent": 50,
+        })
+        category = post("/api/categories", name="Do dono", kind="BOTH")["id"]
+        post("/api/budgets", month=month, category_id=category, planned_percent=10)
+        post("/api/goals", name="Reserva", kind="NET_WORTH", target_amount=1000)
+        post("/api/import-rules", pattern="mercado", applies_to="BOTH", category_id=category)
+        post("/api/recurring", type="EXPENSE", amount=5, frequency="MONTHLY", start_date="2026-03-01", category_id=category)
+        trashed = post("/api/transactions", type="EXPENSE", amount=5, date="2026-03-01", category_id=category)
+        client.delete(f"/api/transactions/{trashed['id']}", headers=user["headers"])
+        return rows_of(user["id"])
+
+    def test_a_strangers_id_never_reads_nor_changes_anything(self, client, app_module, everything, user, other_user):
+        ids = [row["id"] for rows in everything.values() for row in rows[:1] if row.get("id")]
+        assert {"accounts", "budgets", "cc_expenses", "deleted_items", "recurring_transactions"} <= {
+            table for table, rows in everything.items() if rows
+        }
+        opened = []
+        for rule in app_module.app.url_map.iter_rules():
+            if not rule.rule.startswith("/api/") or not rule.arguments or rule.rule in self.BY_TICKER:
+                continue
+            for method in sorted(rule.methods - {"HEAD", "OPTIONS"}):
+                for stolen in ids:
+                    path = re.sub(r"<[^>]+>", stolen, rule.rule)
+                    body = {} if method == "GET" else {"json": self.BODY}
+                    status = client.open(path, method=method, headers=other_user["headers"], **body).status_code
+                    # 503: Open Finance sem credenciais recusa antes de procurar.
+                    if status < 400 or status == 500:
+                        opened.append((method, rule.rule, status))
+        assert opened == []
+        assert rows_of(user["id"]) == everything

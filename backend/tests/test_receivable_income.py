@@ -358,3 +358,25 @@ def test_a_paying_income_that_was_an_expense_is_not_another_receivable(client, a
     # De volta a receita, ela paga o item outra vez.
     client.patch(f"/api/transactions/{pix}", headers=auth, json={"type": "INCOME"})
     assert (row_of(pix)["share_others_amount"], march_income(user)) == (100, 200)
+
+
+@pytest.mark.parametrize("on_card", [False, True])
+def test_undoing_a_paid_item_keeps_the_split_the_owner_adjusted(client, auth, user, account, on_card):
+    """Excluir um item ja pago e desfazer devolve a receita com a divisao ajustada a mao."""
+    pix = income(client, auth, account, 300, "2026-03-02")
+    if on_card:
+        item = purchase_for(client, auth, "Tio")
+        settle(client, auth, cc_expense_ids=[item], income_id=pix)
+        path = f"/api/cc-expenses/purchases/{item}"
+    else:
+        item = expense_for(client, auth, account, "Tio", 100, "2026-03-01")
+        settle(client, auth, transaction_ids=[item], income_id=pix)
+        path = f"/api/transactions/{item}"
+    client.patch(f"/api/transactions/{pix}", headers=auth, json={
+        "share_mode": "SPLIT", "share_others_amount": 250, "share_person": "Tio",
+    })
+    before = row_of(pix)
+    undo = client.delete(path, headers=auth).get_json()["undo_id"]
+    assert row_of(pix) != before
+    assert client.post(f"/api/deleted/{undo}/restore", headers=auth).status_code == 200
+    assert row_of(pix) == before
