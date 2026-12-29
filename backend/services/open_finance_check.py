@@ -147,15 +147,21 @@ def _bank_reason(conn, current_user_id, row):
 
 def _conflicts(conn, current_user_id, of_account):
     """Gravados sozinhos que o banco mudou ou apagou depois que o dono editou:
-    o app nao mexeu, o dono decide."""
+    o app nao mexeu, o dono decide. O apagado do banco cujo lancamento o dono (ou a
+    prova do saldo) ja tirou do app nao tem mais o que decidir."""
     rows = conn.execute(
         """
         SELECT date, direction, amount_cents, conflict_amount_cents, description, conflict
         FROM open_finance_transactions
         WHERE user_id = ? AND of_account_id = ? AND conflict IS NOT NULL
+          AND (
+              conflict <> 'vanished'
+              OR (target_table = 'transactions' AND target_id IN (SELECT id FROM transactions WHERE user_id = ?))
+              OR (target_table = 'cc_expenses' AND target_id IN (SELECT id FROM cc_expenses WHERE user_id = ?))
+          )
         ORDER BY date, id
         """,
-        (current_user_id, of_account["id"]),
+        (current_user_id, of_account["id"], current_user_id, current_user_id),
     ).fetchall()
     sign = {"OUT": -1, "IN": 1}
     return [
