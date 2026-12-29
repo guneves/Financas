@@ -10,6 +10,7 @@ as mesmas operacoes da corretora, com outras ids. O que estes testes protegem:
 """
 
 import importlib
+import time
 from datetime import date
 
 import pytest
@@ -320,3 +321,26 @@ def test_an_id_the_bank_takes_back_is_the_same_movement(world, user, pending):
     assert_identity(user["id"])
 
 
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="so o Unix troca o fuso do processo")
+def test_the_window_of_a_connection_made_at_night_counts_from_the_local_day(world, user, monkeypatch, invoices_module):
+    """Conectada as 22 h (ja amanha em UTC): o primeiro dia da janela ficava fora dela, e
+    o cafe que o banco passou para o dia seguinte entrava de novo."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-01", "CAFE"), bank_tx(-7, "2026-10-01", "PAO")])
+    auto_on(world)
+    itau.sync()
+    itau.disconnect()
+    freeze(monkeypatch, date(2026, 10, 31))
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    time.tzset()
+    try:
+        itau.connect([])
+        with importlib.import_module("db").get_db() as conn:
+            conn.execute("UPDATE open_finance_accounts SET created_at = '2026-11-01T01:00:00.000Z' WHERE of_item_id = ?",
+                         (itau.item_id,))
+        world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-02", "CAFE"))
+        itau.sync()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert sorted(row["amount"] for row in world.transactions()) == [7.0, 10.0]

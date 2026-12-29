@@ -56,6 +56,7 @@ from decimal import Decimal
 
 import money
 import statement_import
+from dates import parse_iso_datetime
 from db import new_id, row_to_dict, utc_timestamp
 from open_finance_categories import (
     cnae_categories,
@@ -550,7 +551,8 @@ def _first_listed_day(conn, current_user_id, account):
         (current_user_id, account["id"]),
     ).fetchone()["first"]
     days = inbox.first_sync_days(conn, current_user_id)
-    window = inbox._shift(str(account["created_at"])[:10], -days)
+    # O dia local de quando ela conectou (o banco de dados guarda a hora em UTC).
+    window = inbox._shift(parse_iso_datetime(account["created_at"]).astimezone().date().isoformat(), -days)
     return min(window, first or window)
 
 
