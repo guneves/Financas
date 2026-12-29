@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
 import br.financas.app.rules.ApkUpdateTexts
@@ -244,31 +245,38 @@ private fun PendingRowView(row: PendingRow, hidden: Boolean, onEdit: () -> Unit,
     // Operacao e provento (Investimentos) nao tem formulario no "+ Novo": so Descartar.
     val actions = listOfNotNull(MenuAction(fix, onEdit).takeIf { row.editable }, MenuAction(discard, onDiscard))
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AmountRow(
+            Modifier.weight(1f), gap = 0.dp, centered = false,
+            start = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            row.title,
+                            color = palette.text,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Badge(
+                            stringResource(if (row.refused) R.string.shell_pending_refused else R.string.shell_pending_badge),
+                            if (row.refused) BadgeTone.WARNING else BadgeTone.NEUTRAL,
+                        )
+                    }
+                    Text(PendingRows.detail(row) { formatDateBR(it) }, color = palette.muted, fontSize = 12.sp)
+                    row.lastError?.let { Text(it, color = palette["amber-800"], fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                }
+            },
+            amount = {
                 Text(
-                    row.title,
+                    PrivacyText.money(row.amount, hidden),
                     color = palette.text,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                 )
-                Badge(
-                    stringResource(if (row.refused) R.string.shell_pending_refused else R.string.shell_pending_badge),
-                    if (row.refused) BadgeTone.WARNING else BadgeTone.NEUTRAL,
-                )
-            }
-            Text(PendingRows.detail(row) { formatDateBR(it) }, color = palette.muted, fontSize = 12.sp)
-            row.lastError?.let { Text(it, color = palette["amber-800"], fontSize = 12.sp, fontWeight = FontWeight.Medium) }
-        }
-        Text(
-            PrivacyText.money(row.amount, hidden),
-            color = palette.text,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            },
         )
         OverflowMenu(actions, stringResource(R.string.shell_pending_actions))
     }

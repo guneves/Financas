@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
@@ -530,22 +531,29 @@ private fun PositionCard(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) 
     val metadata = Operations.fixedIncomeMetadata(asset.metadata)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                // Sem cortar: o nome do titulo quebra, nunca vira "PETR…".
-                Text(asset.name.orEmpty(), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                val first = if (fixed) {
-                    FixedIncome.describeFixedIncome(metadata).ifEmpty { PortfolioView.classLabel(asset.assetClass) }
-                } else {
-                    "${PrivacyText.quantity(formatQuantity(asset.quantity), hidden)} un."
-                }
-                val pm = if (hidden && fixed) HomeLogic.MASKED_CURRENCY else formatCurrency(asset.averagePrice)
-                // Quebra a linha: "CDB · 110% do CDI · PM" sem o valor era o que cabia.
-                Text("$first · PM $pm", color = palette.muted, fontSize = 12.sp)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(moneyOrMasked(asset.currentValue, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                ProfitText(asset.profitabilityPercent)
-            }
+            AmountRow(
+                gap = 12.dp, centered = false,
+                start = {
+                    Column {
+                        // Sem cortar: o nome do titulo quebra, nunca vira "PETR…".
+                        Text(asset.name.orEmpty(), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        val first = if (fixed) {
+                            FixedIncome.describeFixedIncome(metadata).ifEmpty { PortfolioView.classLabel(asset.assetClass) }
+                        } else {
+                            "${PrivacyText.quantity(formatQuantity(asset.quantity), hidden)} un."
+                        }
+                        val pm = if (hidden && fixed) HomeLogic.MASKED_CURRENCY else formatCurrency(asset.averagePrice)
+                        // Quebra a linha: "CDB · 110% do CDI · PM" sem o valor era o que cabia.
+                        Text("$first · PM $pm", color = palette.muted, fontSize = 12.sp)
+                    }
+                },
+                amount = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(moneyOrMasked(asset.currentValue, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        ProfitText(asset.profitabilityPercent)
+                    }
+                },
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.inv_position_proceeds, moneyOrMasked(asset.proceedsNet, hidden)), color = palette["zinc-600"], fontSize = 12.sp, modifier = Modifier.weight(1f))

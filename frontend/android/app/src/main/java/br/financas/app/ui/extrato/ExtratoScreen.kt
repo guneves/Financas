@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatSignedCurrency
 import br.financas.app.data.TransactionDto
@@ -458,44 +459,51 @@ private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onO
                 .heightIn(min = 56.dp)
                 .padding(start = 14.dp, end = if (actions.isNotEmpty()) 0.dp else 14.dp, top = 10.dp, bottom = 10.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Duas linhas antes das reticencias: "Supermercado Pão de Açúcar" inteiro.
-                    Text(
-                        ExtratoRules.title(row),
-                        color = palette.text,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    // Neutro: nem ganho, nem perda, nem aviso.
-                    if (row.twin) Badge(stringResource(R.string.twin_badge))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val second = buildString {
-                        append(if (row.type == ExtratoRules.TRANSFER) "${viewModel.accountName(row.accountId)} → ${viewModel.accountName(row.transferAccountId)}" else row.category.orEmpty())
-                        if (!editable) append(" · ").append(ExtratoRules.originLabel(row))
+            AmountRow(
+                Modifier.weight(1f),
+                start = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // Duas linhas antes das reticencias: "Supermercado Pão de Açúcar" inteiro.
+                            Text(
+                                ExtratoRules.title(row),
+                                color = palette.text,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            // Neutro: nem ganho, nem perda, nem aviso.
+                            if (row.twin) Badge(stringResource(R.string.twin_badge))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val second = buildString {
+                                append(if (row.type == ExtratoRules.TRANSFER) "${viewModel.accountName(row.accountId)} → ${viewModel.accountName(row.transferAccountId)}" else row.category.orEmpty())
+                                if (!editable) append(" · ").append(ExtratoRules.originLabel(row))
+                            }
+                            Text(second, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (row.attachmentCount > 0) {
+                                Icon(AppIcons.Paperclip, contentDescription = null, tint = palette.muted, modifier = Modifier.size(14.dp))
+                                if (row.attachmentCount > 1) Text(row.attachmentCount.toString(), color = palette.muted, fontSize = 12.sp)
+                            }
+                        }
+                        val share = Sharing.shareSummary(SharedRow(row.amount, row.shareMode, row.sharePerson, row.shareOthersAmount))
+                        if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
-                    Text(second, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (row.attachmentCount > 0) {
-                        Icon(AppIcons.Paperclip, contentDescription = null, tint = palette.muted, modifier = Modifier.size(14.dp))
-                        if (row.attachmentCount > 1) Text(row.attachmentCount.toString(), color = palette.muted, fontSize = 12.sp)
+                },
+                amount = {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // No modo privado o verde da entrada sai junto com o valor (o tipo fica no selo).
+                        val color = when {
+                            !card && row.type == ExtratoRules.TRANSFER -> palette.muted
+                            ExtratoRules.isGain(row) && !viewModel.hidden -> palette["emerald-700"]
+                            else -> palette.text
+                        }
+                        FitText(PrivacyText.signed(row.amount, viewModel.hidden, ExtratoRules.amountSign(row)), maxSize = 16.sp, minSize = 12.sp, color = color, fontWeight = FontWeight.Bold)
+                        ExtratoRules.typeBadge(row)?.let { Badge(it) }
                     }
-                }
-                val share = Sharing.shareSummary(SharedRow(row.amount, row.shareMode, row.sharePerson, row.shareOthersAmount))
-                if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // No modo privado o verde da entrada sai junto com o valor (o tipo fica no selo).
-                val color = when {
-                    !card && row.type == ExtratoRules.TRANSFER -> palette.muted
-                    ExtratoRules.isGain(row) && !viewModel.hidden -> palette["emerald-700"]
-                    else -> palette.text
-                }
-                Text(PrivacyText.signed(row.amount, viewModel.hidden, ExtratoRules.amountSign(row)), color = color, fontWeight = FontWeight.Bold, maxLines = 1)
-                ExtratoRules.typeBadge(row)?.let { Badge(it) }
-            }
+                },
+            )
             if (actions.isNotEmpty()) {
                 RowMenu(actions, actionsLabel, open = menuOpen, onOpen = { menuOpen = true }, onDismiss = { menuOpen = false })
             }
@@ -685,29 +693,37 @@ private fun EntryRow(entry: StatementEntry, viewModel: ExtratoViewModel) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.heightIn(min = 56.dp).padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(entry.title, color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Badge(entry.kind)
-                    if (entry.scheduled) Badge(stringResource(R.string.extrato_inv_scheduled_badge), BadgeTone.INFO)
-                }
-                val hidden = viewModel.hidden
-                val amounts = InvestmentStatement.detailText(entry) { PrivacyText.quantity(it, hidden) }
-                val detail = listOf(PrivacyText.maskAmounts(amounts, hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
-                    .filter { it.isNotEmpty() }
-                    .joinToString(" · ")
-                if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp)
-            }
-            val color: Color = when {
-                entry.scheduled || entry.amount.signum() == 0 -> palette.muted
-                entry.amount.signum() > 0 && !viewModel.hidden -> palette["emerald-700"]
-                else -> palette.text
-            }
-            Text(
-                if (entry.amount.signum() == 0) stringResource(R.string.extrato_inv_no_cost) else moneyOrSigned(entry.amount, viewModel.hidden),
-                color = color,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
+            AmountRow(
+                Modifier.weight(1f), gap = 10.dp,
+                start = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.title, color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Badge(entry.kind)
+                            if (entry.scheduled) Badge(stringResource(R.string.extrato_inv_scheduled_badge), BadgeTone.INFO)
+                        }
+                        val hidden = viewModel.hidden
+                        val amounts = InvestmentStatement.detailText(entry) { PrivacyText.quantity(it, hidden) }
+                        val detail = listOf(PrivacyText.maskAmounts(amounts, hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" · ")
+                        if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp)
+                    }
+                },
+                amount = {
+                    val color: Color = when {
+                        entry.scheduled || entry.amount.signum() == 0 -> palette.muted
+                        entry.amount.signum() > 0 && !viewModel.hidden -> palette["emerald-700"]
+                        else -> palette.text
+                    }
+                    FitText(
+                        if (entry.amount.signum() == 0) stringResource(R.string.extrato_inv_no_cost) else moneyOrSigned(entry.amount, viewModel.hidden),
+                        maxSize = 16.sp,
+                        minSize = 12.sp,
+                        color = color,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
             )
             if (entry.deletable) {
                 OverflowMenu(

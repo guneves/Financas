@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatSignedCurrency
@@ -509,28 +510,34 @@ private fun MonthSummary(summary: HomeSummary, hidden: Boolean, onOpenWeb: (Stri
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(row.label, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        val link = row.hintLink
-                        if (link != null) {
-                            Text(
-                                text = row.hint,
-                                color = palette["emerald-700"],
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { onOpenWeb(link) }.padding(vertical = 4.dp),
+                    AmountRow(
+                        gap = 12.dp,
+                        start = {
+                            Column {
+                                Text(row.label, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                val link = row.hintLink
+                                if (link != null) {
+                                    Text(
+                                        text = row.hint,
+                                        color = palette["emerald-700"],
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable { onOpenWeb(link) }.padding(vertical = 4.dp),
+                                    )
+                                } else {
+                                    Text(row.hint, color = palette.muted, fontSize = 12.sp)
+                                }
+                            }
+                        },
+                        amount = {
+                            FitText(
+                                text = row.value,
+                                maxSize = if (row.lead) 20.sp else 15.sp,
+                                minSize = 12.sp,
+                                color = row.color,
+                                fontWeight = if (row.lead) FontWeight.ExtraBold else FontWeight.Bold,
                             )
-                        } else {
-                            Text(row.hint, color = palette.muted, fontSize = 12.sp)
-                        }
-                    }
-                    Text(
-                        text = row.value,
-                        color = row.color,
-                        fontWeight = if (row.lead) FontWeight.ExtraBold else FontWeight.Bold,
-                        fontSize = if (row.lead) 20.sp else 15.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 12.dp),
+                        },
                     )
                 }
             }

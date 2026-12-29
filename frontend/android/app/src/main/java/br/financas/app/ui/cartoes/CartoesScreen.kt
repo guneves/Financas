@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
 import br.financas.app.data.CardInvoiceDto
@@ -329,25 +330,32 @@ private fun DebitRow(purchase: DebitPurchaseDto, card: DebitCardDto, viewModel: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
-        Column(
-            Modifier.weight(1f).clickable { viewModel.openDebitEdit(purchase, card.cardName) },
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, color = palette["zinc-900"], fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (purchase.attachmentCount > 0) Icon(AppIcons.Paperclip, contentDescription = null, tint = palette["zinc-400"], modifier = Modifier.size(14.dp))
-            }
-            Text(
-                "${purchase.category?.takeIf { it.isNotEmpty() } ?: "Outros"} · ${formatDateBR(purchase.date)}",
-                color = palette.muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-        Text(PrivacyText.money(purchase.amount, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
+        AmountRow(
+            Modifier.weight(1f),
+            start = {
+                Column(
+                    Modifier.fillMaxWidth().clickable { viewModel.openDebitEdit(purchase, card.cardName) },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(name, color = palette["zinc-900"], fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (purchase.attachmentCount > 0) Icon(AppIcons.Paperclip, contentDescription = null, tint = palette["zinc-400"], modifier = Modifier.size(14.dp))
+                    }
+                    Text(
+                        "${purchase.category?.takeIf { it.isNotEmpty() } ?: "Outros"} · ${formatDateBR(purchase.date)}",
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
+                    if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            },
+            amount = {
+                Text(PrivacyText.money(purchase.amount, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
+            },
+        )
         OverflowMenu(
             actions = listOf(
                 MenuAction(stringResource(R.string.cartoes_menu_edit)) { viewModel.openDebitEdit(purchase, card.cardName) },
@@ -451,30 +459,37 @@ private fun PurchaseRow(purchase: InvoicePurchaseDto, card: InvoiceCardDto, view
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
         // O toque na compra edita categoria e descricao (todas as parcelas).
-        Column(
-            Modifier.weight(1f).clickable { viewModel.openEdit(purchase, card.cardName) },
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(purchase.description.orEmpty(), color = palette["zinc-900"], fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (purchase.attachmentCount > 0) Icon(AppIcons.Paperclip, contentDescription = null, tint = palette["zinc-400"], modifier = Modifier.size(14.dp))
-            }
-            val line = buildString {
-                if (purchase.isRefund) append(stringResource(R.string.cartoes_refund_prefix))
-                append(purchase.category?.takeIf { it.isNotEmpty() } ?: "Outros").append(" · ").append(formatDateBR(purchase.purchaseDate))
-                if (purchase.installmentTotal > 1) append(" · ").append(stringResource(R.string.cartoes_installment, purchase.installmentCurrent, purchase.installmentTotal))
-            }
-            Text(line, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-        val hidden = viewModel.hidden
-        if (purchase.isRefund) {
-            // O verde do estorno some no modo privado, junto com o valor.
-            Text(PrivacyText.signed(purchase.amount, hidden), color = if (hidden) palette.text else palette["emerald-700"], fontWeight = FontWeight.SemiBold)
-        } else {
-            Text(PrivacyText.money(purchase.amount, hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
-        }
+        AmountRow(
+            Modifier.weight(1f),
+            start = {
+                Column(
+                    Modifier.fillMaxWidth().clickable { viewModel.openEdit(purchase, card.cardName) },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(purchase.description.orEmpty(), color = palette["zinc-900"], fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (purchase.attachmentCount > 0) Icon(AppIcons.Paperclip, contentDescription = null, tint = palette["zinc-400"], modifier = Modifier.size(14.dp))
+                    }
+                    val line = buildString {
+                        if (purchase.isRefund) append(stringResource(R.string.cartoes_refund_prefix))
+                        append(purchase.category?.takeIf { it.isNotEmpty() } ?: "Outros").append(" · ").append(formatDateBR(purchase.purchaseDate))
+                        if (purchase.installmentTotal > 1) append(" · ").append(stringResource(R.string.cartoes_installment, purchase.installmentCurrent, purchase.installmentTotal))
+                    }
+                    Text(line, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
+                    if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            },
+            amount = {
+                val hidden = viewModel.hidden
+                if (purchase.isRefund) {
+                    // O verde do estorno some no modo privado, junto com o valor.
+                    Text(PrivacyText.signed(purchase.amount, hidden), color = if (hidden) palette.text else palette["emerald-700"], fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text(PrivacyText.money(purchase.amount, hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
         OverflowMenu(actions = actions, label = stringResource(R.string.lanc_actions_of, purchase.description.orEmpty()))
     }
 }

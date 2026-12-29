@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.localDateOfTimestamp
@@ -200,11 +201,18 @@ private fun ChoiceRow(title: String, detail: String, amount: String?, selected: 
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, fontSize = 12.sp, color = palette.muted)
-            }
-            if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
+            AmountRow(
+                gap = 10.dp,
+                start = {
+                    Column {
+                        Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(detail, fontSize = 12.sp, color = palette.muted)
+                    }
+                },
+                amount = {
+                    if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
+                },
+            )
         }
     }
 }

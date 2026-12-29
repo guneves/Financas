@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
 import br.financas.app.data.RecurringDto
@@ -166,33 +167,42 @@ private fun RecurringRow(item: RecurringDto, viewModel: RecorrentesViewModel) {
     val editing = viewModel.edit?.takeIf { it.id == item.id }
     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        viewModel.title(item),
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (item.status == "FINISHED") palette.muted else palette.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Badge(
-                        when (item.status) {
-                            "PAUSED" -> stringResource(R.string.rec_status_paused)
-                            "FINISHED" -> stringResource(R.string.rec_status_finished)
-                            "ACTIVE" -> stringResource(R.string.rec_status_active)
-                            else -> item.status
-                        },
-                    )
-                    if (item.pendingCount > 0) Badge(countText(item.pendingCount, R.string.rec_pending_badge_one, R.string.rec_pending_badge_other), BadgeTone.WARNING)
-                }
-                Text(viewModel.detail(item), fontSize = 14.sp, color = palette["zinc-600"])
-            }
+            AmountRow(
+                Modifier.weight(1f),
+                start = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                viewModel.title(item),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (item.status == "FINISHED") palette.muted else palette.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Badge(
+                                when (item.status) {
+                                    "PAUSED" -> stringResource(R.string.rec_status_paused)
+                                    "FINISHED" -> stringResource(R.string.rec_status_finished)
+                                    "ACTIVE" -> stringResource(R.string.rec_status_active)
+                                    else -> item.status
+                                },
+                            )
+                            if (item.pendingCount > 0) Badge(countText(item.pendingCount, R.string.rec_pending_badge_one, R.string.rec_pending_badge_other), BadgeTone.WARNING)
+                        }
+                        Text(viewModel.detail(item), fontSize = 14.sp, color = palette["zinc-600"])
+                    }
+                },
+                amount = {
+                    if (editing == null) {
+                        Text(
+                            PrivacyText.signed(item.amount, viewModel.hidden, if (item.type == "INCOME") 1 else -1),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (item.type == "INCOME" && !viewModel.hidden) palette["emerald-700"] else palette.text,
+                        )
+                    }
+                },
+            )
             if (editing == null) {
-                Text(
-                    PrivacyText.signed(item.amount, viewModel.hidden, if (item.type == "INCOME") 1 else -1),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (item.type == "INCOME" && !viewModel.hidden) palette["emerald-700"] else palette.text,
-                )
                 OverflowMenu(
                     actions = listOf(
                         MenuAction(stringResource(R.string.rec_edit)) { viewModel.startEdit(item) },
@@ -330,21 +340,29 @@ private fun ForecastPanel(viewModel: RecorrentesViewModel) {
                         modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Text(formatDateBR(occurrence.date), fontSize = 13.sp, color = palette["zinc-600"])
-                        Text(
-                            occurrence.description?.takeIf { it.isNotEmpty() } ?: occurrence.category.orEmpty(),
-                            fontSize = 14.sp,
-                            color = palette.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (occurrence.pending) Badge(stringResource(R.string.rec_overdue), BadgeTone.WARNING)
-                        val income = occurrence.type == "INCOME"
-                        Text(
-                            PrivacyText.signed(occurrence.amount ?: BigDecimal.ZERO, viewModel.hidden, if (income) 1 else -1),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (income && !viewModel.hidden) palette["emerald-700"] else palette.text,
+                        AmountRow(
+                            Modifier.weight(1f),
+                            start = {
+                                Text(
+                                    occurrence.description?.takeIf { it.isNotEmpty() } ?: occurrence.category.orEmpty(),
+                                    fontSize = 14.sp,
+                                    color = palette.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            amount = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (occurrence.pending) Badge(stringResource(R.string.rec_overdue), BadgeTone.WARNING)
+                                    val income = occurrence.type == "INCOME"
+                                    Text(
+                                        PrivacyText.signed(occurrence.amount ?: BigDecimal.ZERO, viewModel.hidden, if (income) 1 else -1),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (income && !viewModel.hidden) palette["emerald-700"] else palette.text,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
