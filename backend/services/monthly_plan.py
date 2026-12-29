@@ -41,7 +41,7 @@ import calendar
 from decimal import Decimal
 
 from dates import month_key
-from db import get_db, new_id, utc_timestamp
+from db import begin_write, get_db, new_id, utc_timestamp
 from money import parse_money, percent_of, rounded_money
 from services.budgets import (
     HUNDRED,
@@ -437,6 +437,7 @@ def save_monthly_plan(current_user_id, payload):
     explicit = any(payload.get(key) not in (None, "") for key in ("invest_percent", "spend_percent"))
 
     with get_db() as conn:
+        begin_write(conn)  # dois planos novos do mesmo mes: o segundo troca o primeiro
         current = fetch_plan_for_month(conn, current_user_id, month)
         if not explicit and current is not None and current["spend_percent"] is None:
             invest_percent = legacy_percent(current["invest_amount"], income)
