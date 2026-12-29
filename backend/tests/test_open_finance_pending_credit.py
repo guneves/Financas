@@ -392,3 +392,17 @@ class TestPortabilityCancelled:
         assert [row["reason"] for row in account["check"]["conflicts"]] == ["vanished"]
         assert self._amounts(world, mine) == [("INCOME", 1680.0)]
 
+    def test_a_renewed_connection_records_neither_side(self, world, user, monkeypatch, invoices_module):
+        """Os dois lados esperavam o mapeamento: o repasse ja anulado virava uma despesa."""
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        rows = [{**raw, "id": f"{raw['id']}-novo"} for raw in world.fake.transactions[pluggy_account]]
+        world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+        pluggy_item = world.fake.add_item("Itaú")
+        renewed = world.fake.add_account(pluggy_item, "BANK", number="9")
+        world.fake.add_tx(renewed, *rows)
+        body = world.connect(pluggy_item)
+        [account] = next(item for item in body["items"] if item["id"] == body["item_id"])["accounts"]
+        world.map(account["id"], account_id=mine)
+        world.sync(body["item_id"])
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+        assert_identity(user["id"])

@@ -2562,4 +2562,11 @@ def place_unmapped(conn, current_user_id, account, rules=None):
         " ORDER BY date, created_at, id",
         (current_user_id, account["id"]),
     ).fetchall()
-    return [place(conn, current_user_id, row_to_dict(row), account, rules) for row in rows]
+    placed = []
+    for row in rows:
+        fresh = _by_id(conn, current_user_id, row["id"])
+        # A que ja entrou como a outra ponta (o repasse da portabilidade) fica como
+        # esta: pela leitura de antes, ela virava uma despesa sozinha.
+        if fresh and fresh["role"] == "UNMAPPED":
+            placed.append(place(conn, current_user_id, row_to_dict(fresh), account, rules))
+    return placed
