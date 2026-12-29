@@ -281,3 +281,42 @@ def test_an_expense_the_owner_called_a_transfer_stays_one(world, user, how):
     assert [(row["id"], row["type"]) for row in world.transactions() if row["amount"] == 50] == [(row["id"], "TRANSFER")]
     assert_identity(user["id"])
 
+
+def test_a_purchase_another_equal_one_took_over_is_not_lost(world, user):
+    """Num pull sem o primeiro cafe, o segundo (igual) passou por ele com outra id. O
+    banco lista os dois de novo: sao dois, e o primeiro era ignorado para sempre."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "PAO")])
+    auto_on(world)
+    first = bank_tx(-10, "2026-10-20", "CAFE", tx_id="primeiro")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    world.fake.drop_tx(itau.bank_pluggy, "primeiro")
+    world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-21", "CAFE", tx_id="segundo"))
+    itau.sync()
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    assert sorted(row["amount"] for row in world.transactions()) == [5.0, 10.0, 10.0]
+    assert_identity(user["id"])
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_an_id_the_bank_takes_back_is_the_same_movement(world, user, pending):
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "PAO")])
+    auto_on(world)
+    first = bank_tx(-10, "2026-10-20", "CAFE", tx_id="primeiro", status="PENDING" if pending else "POSTED")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    [row] = [row for row in world.transactions() if row["amount"] == 10]
+    world.fake.drop_tx(itau.bank_pluggy, "primeiro")
+    world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-20", "CAFE", tx_id="segundo"))
+    itau.sync()
+    if not pending:
+        world.fake.drop_tx(itau.bank_pluggy, "segundo")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    assert [row["id"] for row in world.transactions() if row["amount"] == 10] == [row["id"]]
+    assert_identity(user["id"])
+
+

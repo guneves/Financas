@@ -199,8 +199,10 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
     existing = row_to_dict(existing)
     _update_row(conn, current_user_id, existing["id"], last_seen_at=seen_at)
     if existing["role"] == "REMOVED" and existing.get("superseded_by"):
-        # Ja sucedida: a sucessora e o movimento; a velha nunca volta a ser outro.
-        return "known"
+        status = relisted(conn, current_user_id, existing, account, tx, seen_at, missing)
+        if status:
+            return status
+        existing["superseded_by"] = None
     if existing["conflict"] == "vanished" and _undone_payment(conn, current_user_id, existing):
         # O dono desfez o pagamento porque ele sumira do banco: listado de novo, vale.
         existing.update(role="REMOVED", target_table=None, target_id=None, conflict=None)
@@ -238,6 +240,35 @@ def ingest(conn, current_user_id, account, tx, rules=None, seen_at=None, missing
     if existing["role"] == "REMOVED" or (existing["role"] == "UNMAPPED" and mapped_target(account)):
         return place(conn, current_user_id, existing, account, rules)
     return "known"
+
+
+def relisted(conn, current_user_id, row, account, tx, seen_at, missing):
+    """Uma id ja sucedida que o banco lista de novo (bug hunt 2026-12-29):
+    - a sucessora sumiu neste pull: o banco desfez a troca, e o movimento volta
+      para esta id, com o lancamento dele;
+    - a sucessora continua e esta ainda e pendente: a mesma, contada uma vez;
+    - as duas lancadas: sao dois movimentos (num pull sem esta, outra compra igual
+      passou por ela). Devolve None, e quem chama a poe como um novo: engolida, a
+      compra nunca entrava no app."""
+    successor = row
+    while successor is not None and successor.get("superseded_by"):
+        found = _by_id(conn, current_user_id, successor["superseded_by"])
+        successor = row_to_dict(found) if found else None
+    if successor is not None and successor["role"] != "REMOVED":
+        gone = next((entry for entry in missing or [] if entry["id"] == successor["id"]), None)
+        if gone is not None:
+            missing.remove(gone)
+            conn.execute(
+                "DELETE FROM open_finance_transactions WHERE id = ? AND user_id = ?", (row["id"], current_user_id),
+            )
+            status = hand_over(conn, current_user_id, successor, tx, account, seen_at)
+            if int(successor["amount_cents"]) != int(tx["amount_cents"]):
+                follow_after_succession(conn, current_user_id, fetch_row(conn, current_user_id, tx["dedup_key"]), tx)
+            return status
+        if tx.get("pending"):
+            return "known"
+    _update_row(conn, current_user_id, row["id"], superseded_by=None)
+    return None
 
 
 def _by_id(conn, current_user_id, row_id):

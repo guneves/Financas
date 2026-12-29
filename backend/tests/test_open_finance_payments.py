@@ -311,6 +311,22 @@ class TestPaymentGoneFromTheBank:
         assert self._warned(bank) == []
         assert_identity(user["id"])
 
+    def test_back_after_an_equal_one_took_its_entry_both_count(self, world, user):
+        """O banco lista os dois: sao dois pagamentos, e o que voltou nao e engolido."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],
+                    first=[bought(100, "2026-09-20"), received(100, "2026-10-10")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.second, received(100, "2026-10-12"))
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-12", tx_id="outro"))
+        self._bank_moves_on(bank, 2)
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-10", tx_id="pago"))
+        self._bank_moves_on(bank, 2)
+        assert sorted(bank.payments()) == ["2026-10-10", "2026-10-12"]
+        for card in bank.cards.values():
+            assert rows_of("cc_expenses", "card_id = ?", (card,))[0]["status"] == "PAID"
+        assert_identity(user["id"])
+
     def test_the_balance_proof_never_deletes_it(self, world):
         """O banco confirma a diferenca (o saldo sem o pagamento): quem decide e o dono."""
         bank, payment = self._paid(world)
