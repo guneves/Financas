@@ -10,6 +10,8 @@ os avisos de fatura (`/api/attention`). Todas leem `open_invoices()`, entao
 - `past_due`: venceu ontem ou antes (no dia do vencimento ainda se paga em dia).
 - `payment_total`: o que falta pagar, com o credito das anteriores abatido.
 - `payable`: fechada e com payment_total >= 0 (em credito nao se paga).
+- `autopay`: o debito automatico ainda vai pagar esta fatura
+  (`autopay_will_debit()`); nao olha o valor: com payment_total <= 0 nada sai.
 - `next`: por cartao, a que vence primeiro de hoje em diante.
 - `nearest`: a vencida mais antiga que ainda cobra algo, senao a primeira `next`
   pelo vencimento — a que a tela Cartoes abre e paga do topo.
@@ -29,7 +31,13 @@ from decimal import Decimal
 from money import rounded_money
 from services.attachments import same_purchase_sql
 from services.debit_purchases import build_debit_purchases
-from services.invoices import invoice_closing_date, invoice_due_date, local_today, signed_amount
+from services.invoices import (
+    autopay_will_debit,
+    invoice_closing_date,
+    invoice_due_date,
+    local_today,
+    signed_amount,
+)
 
 
 def fold(text):
@@ -250,6 +258,7 @@ def build_cc_invoices(conn, current_user_id, today=None):
     cards = sorted(data["cards"], key=lambda card: fold(card["card_name"]))
     nearest = next((item for item in data["invoices"] if item["nearest"]), None)
     open_total = Decimal("0")
+    will_debit = autopay_will_debit(conn, current_user_id, today)
     result_cards = []
     for card in cards:
         card_total = sum((item["total"] for item in card["invoices"]), Decimal("0"))
@@ -273,6 +282,9 @@ def build_cc_invoices(conn, current_user_id, today=None):
                     # O selo "Em atraso": nunca numa coberta pelo credito de outra.
                     "past_due": item["past_due"] and (item["total"] < 0 or item["payment_total"] > 0),
                     "payable": item["payable"],
+                    # O debito automatico do cartao ainda paga ESTA fatura? Falso
+                    # tambem com o pagamento dela desfeito (037).
+                    "autopay": will_debit(card["card_id"], item["invoice_month"], item["invoice_year"]),
                     "next": item["next"],
                     "nearest": item["nearest"],
                     "future": item["future"],

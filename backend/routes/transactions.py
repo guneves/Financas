@@ -323,6 +323,14 @@ def update_transaction(current_user_id, item_id):
         # So uma despesa e paga por uma receita (053).
         if item["share_paid_by"] and final_type != "EXPENSE":
             updates["share_paid_by"] = None
+        # A receita que pagou itens de A receber e era outra coisa: a parte dos
+        # outros dela veio deles, e numa despesa viraria mais um item ja pago.
+        retyped = final_type != item["type"]
+        if (
+            retyped and item["type"] == "INCOME" and not has_share_fields(payload)
+            and linked_others_cents(conn, current_user_id, item_id)
+        ):
+            updates.update(parse_share({}, final_amount))
 
         assignments = ", ".join(f"{column} = ?" for column in updates)
         conn.execute(
@@ -330,8 +338,8 @@ def update_transaction(current_user_id, item_id):
             (*updates.values(), item_id, current_user_id),
         )
         relink_incomes(conn, current_user_id, [item])
-        # A receita que pagou itens de A receber e mudou de valor.
-        if "amount" in updates and not has_share_fields(payload) and linked_others_cents(conn, current_user_id, item_id):
+        # A receita que pagou itens de A receber e mudou de valor (ou voltou a ser receita).
+        if ("amount" in updates or retyped) and not has_share_fields(payload) and linked_others_cents(conn, current_user_id, item_id):
             link_income(conn, current_user_id, item_id)
         updated = conn.execute(
             "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
