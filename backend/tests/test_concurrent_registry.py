@@ -81,3 +81,59 @@ def test_categories_never_reach_a_third_level(world, races):
     moved = ("patch", f"/api/categories/{group['id']}", {"parent_id": top["id"]})
     late, done = races.interleave(child, moved)
     assert (late.status_code, done.status_code) == (400, 200)
+
+
+THROUGH = {"through": "2026-09-05"}
+
+
+@pytest.fixture()
+def club(world):
+    """Uma recorrencia do dia 5, de julho em diante, que ainda nao gerou nada."""
+    return world.call("post", "/api/recurring", json={
+        "type": "EXPENSE", "amount": 60, "start_date": "2026-07-05", "frequency": "MONTHLY",
+        "description": "Clube", "category": "Lazer", "account_id": world.account("Banco")["id"],
+    }).get_json()
+
+
+def launched(world):
+    return sorted(row["date"] for row in world.get("/api/transactions"))
+
+
+def test_moving_the_start_while_it_is_launched_does_not_launch_twice(world, races, club):
+    move = ("patch", f"/api/recurring/{club['id']}", {"start_date": "2026-07-04"})
+    races.interleave(move, ("post", "/api/recurring/run", THROUGH))
+    again = world.call("post", "/api/recurring/run", json=THROUGH).get_json()
+    # A edicao nao via que a recorrencia ja tinha gerado e voltava a proxima data para
+    # julho: os tres meses eram lancados de novo, no dia 4.
+    assert again["created"] == 0
+    assert launched(world) == ["2026-07-05", "2026-08-05", "2026-09-05"]
+
+
+def test_launching_respects_the_end_set_meanwhile(world, races, club):
+    end = ("patch", f"/api/recurring/{club['id']}", {"end_date": "2026-08-20"})
+    races.interleave(("post", "/api/recurring/run", THROUGH), end)
+    assert launched(world) == ["2026-07-05", "2026-08-05"]
+    [row] = world.get("/api/recurring")["items"]
+    assert row["status"] == "FINISHED"
+
+
+def test_editing_a_recurrence_deleted_meanwhile_is_a_404(world, races, club):
+    path = f"/api/recurring/{club['id']}"
+    edited, deleted = races.interleave(("patch", path, {"amount": 80}), ("delete", path))
+    assert (edited.status_code, deleted.status_code) == (404, 200)  # era 500
+
+
+@pytest.mark.parametrize("step", ["criar", "lancar"])
+def test_a_recurrence_follows_a_category_renamed_meanwhile(world, races, step):
+    group = category(world)
+    create = ("post", "/api/recurring", {
+        "type": "EXPENSE", "amount": 60, "start_date": "2026-09-05", "frequency": "MONTHLY", "description": "Clube",
+        "category_id": group["id"], "account_id": world.account("Banco")["id"],
+    })
+    first = create
+    if step == "lancar":
+        world.call(create[0], create[1], json=create[2])
+        first = ("post", "/api/recurring/run", THROUGH)
+    races.interleave(first, ("patch", f"/api/categories/{group['id']}", {"name": "Boteco"}))
+    rows = world.get("/api/recurring")["items"] + world.get("/api/transactions")
+    assert {row["category"] for row in rows} == {"Boteco"}
