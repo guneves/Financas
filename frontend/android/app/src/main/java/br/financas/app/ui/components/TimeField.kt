@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import br.financas.app.ui.theme.LocalPalette
 
@@ -56,7 +57,10 @@ fun TimeField(
             .heightIn(min = 56.dp)
             .semantics {
                 role = Role.Button
-                if (contentDescription != null) this.contentDescription = contentDescription
+                if (contentDescription != null) {
+                    this.contentDescription = contentDescription
+                    stateDescription = value.ifEmpty { "--:--" }
+                }
             },
     ) {
         Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
