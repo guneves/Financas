@@ -1,6 +1,44 @@
 // Os cartoes da tela Cartoes: as faturas em aberto (credito) e as compras no
 // debito (049) de cada cartao, juntas. Puro: testado em cardGroups.test.js.
+import { formatDateBR } from './format.js'
 import { isShared } from './sharing.js'
+
+export const INVOICE_COVERED = 'Coberta pelo crédito do estorno'
+
+// O que falta pagar de uma fatura, o valor em destaque nela: o total menos o
+// credito que veio das anteriores (`payment_total`, do servidor), nunca menos que
+// zero. Uma em credito mostra o credito. Sem payment_total (copia velha), o total.
+// Pares nativos destas quatro: CardRules.toPay, covered, nextInvoicesToPay e
+// invoiceHint (CardRulesTest.kt).
+export function invoiceToPay(total, paymentTotal) {
+  if (paymentTotal === undefined || paymentTotal === null || total <= 0 || paymentTotal >= total) return total
+  return Math.max(paymentTotal, 0)
+}
+
+// O credito de um estorno cobre a fatura inteira: nada a pagar nem a debitar.
+export function invoiceCovered(total, paymentTotal) {
+  return total >= 0 && paymentTotal !== undefined && paymentTotal !== null && paymentTotal <= 0
+}
+
+// O total das proximas faturas do Inicio: a soma do que cada linha mostra.
+export function nextInvoicesToPay(invoices) {
+  const cents = (value) => Math.round(Number(value || 0) * 100)
+  return (invoices || []).reduce((sum, item) => sum + cents(invoiceToPay(item.total, item.payment_total)), 0) / 100
+}
+
+// Uma linha sob a fatura (cardGroupOf de Cartoes.jsx). O app nao paga fatura
+// (dono, 2026-12-03): paga-se pelo app do banco e o Open Finance (ou o debito
+// automatico) a baixa aqui. `autopay`: o debito ainda vai pagar esta fatura.
+export function invoiceHint(invoice) {
+  if (invoice.total < 0) return 'O crédito do estorno abate a próxima fatura'
+  if (invoiceCovered(invoice.total, invoice.paymentTotal)) return INVOICE_COVERED
+  if (!invoice.closed) return invoice.closingDate ? `Fecha em ${formatDateBR(invoice.closingDate)}` : null
+  if (invoice.autopay && invoice.dueDate) {
+    // Venceu e nao saiu: faltou saldo na conta do debito.
+    return invoice.pastDue ? 'Débito automático sem saldo' : `Débito automático em ${formatDateBR(invoice.dueDate)}`
+  }
+  return 'Pague pelo app do banco — o Open Finance registra o pagamento.'
+}
 
 // Uma compra no debito de GET /api/cc-invoices (`debit_cards`): uma despesa da
 // conta do cartao, sem fatura.
