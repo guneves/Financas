@@ -5,6 +5,7 @@ portugues que vai para a tela; a rota a transforma em 400 com
 `validation_error(str(exc))`.
 """
 
+import json
 import math
 import re
 from datetime import datetime
@@ -205,8 +206,17 @@ def parse_json_body(allow_list=False):
     Um corpo que e lista, texto ou numero chegava ate `payload.get()` e virava
     500; agora cai na validacao do campo (400). `allow_list` deixa passar a
     lista das duas rotas que gravam varios itens de uma vez.
+
+    Metade de um emoji ("\\ud83d", um texto cortado no meio) e JSON valido mas nao
+    e UTF-8: o SQLite recusava o texto e a rota respondia 500. O
+    `ValidationError` daqui vira 400 no app.py, porque a maioria das rotas le o
+    corpo fora do `try`.
     """
-    body = request.get_json(silent=True)
+    try:
+        body = request.get_json(silent=True)
+        json.dumps(body, ensure_ascii=False).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError):
+        raise ValidationError("O texto enviado tem um caractere invalido. Apague-o e tente de novo.")
     if isinstance(body, dict) or (allow_list and isinstance(body, list)):
         return body
     return {}

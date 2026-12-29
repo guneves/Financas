@@ -9,6 +9,9 @@ Achados numa caca a bugs (2026-10-22) mandando payloads estranhos a cada rota:
 - uma data em 9999 era aceita; a fatura dela caia no ano 10000 e toda leitura
   de Cartoes passava a responder 500;
 - `credit_enabled` com lista ou objeto, e o ano da fatura enorme, eram 500.
+
+E em 2026-12-29: metade de um emoji (um surrogate solto, "\\ud83d") em qualquer
+texto tambem era 500.
 """
 
 import uuid
@@ -51,6 +54,36 @@ class TestJsonBody:
         }], headers=auth)
         assert response.status_code == 201, response.get_data(as_text=True)
         assert client.post("/api/cc-expenses", json=[], headers=auth).status_code == 400
+
+    @pytest.mark.parametrize("raw", [rb'"caf\u00e9 \ud83d"', b'"caf\xc3\xa9 \xed\xa0\xbd"'])
+    @pytest.mark.parametrize("path, body, listed", [
+        ("/api/accounts", b'{"name": %s, "type": "CHECKING"}', "/api/accounts"),
+        ("/api/transactions", b'{"amount": 10, "date": "2026-10-01", "type": "EXPENSE", "category": "Outros",'
+                              b' "description": %s}', "/api/transactions"),
+        ("/api/investments", b'[{"asset_class": "FIXED_INCOME", "ticker_or_name": %s, "quantity": 1,'
+                             b' "average_price": 1000, "metadata": {"purchase_date": "2026-02-05"}}]', "/api/investments"),
+    ])
+    def test_half_an_emoji_is_a_400_in_every_route(self, client, auth, path, body, listed, raw):
+        before = client.get(listed, headers=auth).get_json()
+        response = client.post(path, data=body % raw, content_type="application/json", headers=auth)
+        assert response.status_code == 400, response.get_data(as_text=True)
+        assert "caractere invalido" in response.get_json()["error"]
+        assert client.get(listed, headers=auth).get_json() == before
+
+    def test_half_an_emoji_in_the_login_is_a_400(self, client):
+        response = client.post(
+            "/api/auth/login", data=rb'{"email": "\ud83d@x.com", "password": "123456"}', content_type="application/json",
+        )
+        assert response.status_code == 400
+
+    def test_a_whole_emoji_is_kept(self, client, auth):
+        # O par de surrogates escapado e um caractere so.
+        response = client.post(
+            "/api/accounts", data=rb'{"name": "Viagem \ud83d\ude80", "type": "CHECKING"}',
+            content_type="application/json", headers=auth,
+        )
+        assert response.status_code == 201
+        assert response.get_json()["name"] == "Viagem \U0001f680"
 
 
 class TestMoney:
