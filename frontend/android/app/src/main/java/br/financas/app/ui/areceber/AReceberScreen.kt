@@ -202,7 +202,7 @@ private fun ChoiceRow(title: String, detail: String, amount: String?, selected: 
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, fontSize = 12.sp, color = palette.muted)
             }
             if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
         }

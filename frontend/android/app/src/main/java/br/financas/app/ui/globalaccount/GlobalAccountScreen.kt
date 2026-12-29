@@ -246,7 +246,7 @@ private fun StatementRow(row: GlobalAccount.Row, currency: String, viewModel: Gl
                 row.sourceAmount?.let { append(" · saiu ").append(PrivacyText.money(it, viewModel.hidden)) }
                 rate?.let { append(" · ").append(formatCurrency(it)).append(" por ").append(currency) }
             }
-            Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = palette.muted)
         }
         if (row.pending) {
             Text(stringResource(R.string.global_pending_value, currency), fontSize = 13.sp, color = palette.warning)

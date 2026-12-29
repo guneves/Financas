@@ -345,7 +345,7 @@ private fun DebitRow(purchase: DebitPurchaseDto, card: DebitCardDto, viewModel: 
                 overflow = TextOverflow.Ellipsis,
             )
             val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         Text(PrivacyText.money(purchase.amount, viewModel.hidden), color = palette.text, fontWeight = FontWeight.SemiBold)
         OverflowMenu(
@@ -466,7 +466,7 @@ private fun PurchaseRow(purchase: InvoicePurchaseDto, card: InvoiceCardDto, view
             }
             Text(line, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val share = Sharing.shareSummary(SharedRow(purchase.amount, purchase.shareMode, purchase.sharePerson, purchase.shareOthersAmount))
-            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         val hidden = viewModel.hidden
         if (purchase.isRefund) {

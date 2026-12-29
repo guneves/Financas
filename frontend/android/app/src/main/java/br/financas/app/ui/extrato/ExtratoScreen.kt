@@ -484,7 +484,7 @@ private fun TransactionRow(row: TransactionDto, viewModel: ExtratoViewModel, onO
                     }
                 }
                 val share = Sharing.shareSummary(SharedRow(row.amount, row.shareMode, row.sharePerson, row.shareOthersAmount))
-                if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (share.isNotEmpty()) Text(PrivacyText.maskAmounts(share, viewModel.hidden), color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // No modo privado o verde da entrada sai junto com o valor (o tipo fica no selo).
@@ -696,7 +696,7 @@ private fun EntryRow(entry: StatementEntry, viewModel: ExtratoViewModel) {
                 val detail = listOf(PrivacyText.maskAmounts(amounts, hidden), if (entry.inStatement) stringResource(R.string.extrato_inv_in_statement) else "")
                     .filter { it.isNotEmpty() }
                     .joinToString(" · ")
-                if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detail.isNotEmpty()) Text(detail, color = palette.muted, fontSize = 12.sp)
             }
             val color: Color = when {
                 entry.scheduled || entry.amount.signum() == 0 -> palette.muted

@@ -539,7 +539,8 @@ private fun PositionCard(asset: PortfolioAssetDto, viewModel: PosicaoViewModel) 
                     "${PrivacyText.quantity(formatQuantity(asset.quantity), hidden)} un."
                 }
                 val pm = if (hidden && fixed) HomeLogic.MASKED_CURRENCY else formatCurrency(asset.averagePrice)
-                Text("$first · PM $pm", color = palette.muted, fontSize = 12.sp, maxLines = 1)
+                // Quebra a linha: "CDB · 110% do CDI · PM" sem o valor era o que cabia.
+                Text("$first · PM $pm", color = palette.muted, fontSize = 12.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(moneyOrMasked(asset.currentValue, hidden), color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
