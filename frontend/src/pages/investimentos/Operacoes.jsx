@@ -21,7 +21,7 @@ import {
 } from '../../components/ui'
 import { investmentsApi } from '../../lib/dataApi'
 import { parseTreasuryUnits } from '../../lib/treasury'
-import { formatCurrency, formatSignedCurrency } from '../../lib/format'
+import { formatCurrency, formatQuantity, formatSignedCurrency } from '../../lib/format'
 import { moneyInputValue, parseMoneyInput } from '../../lib/monthlyPlan'
 import { MASKED_TEXT, usePrivateFormatter, useValuesHidden } from '../../lib/privacy'
 import {
@@ -48,8 +48,6 @@ import AportesChart from './AportesChart'
 import { countText, pluralWord } from '../../lib/plural'
 
 const EDIT_FORM_ID = 'investment-movement-edit'
-
-const formatUnits = (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 6 })
 
 // Leitura de uma linha do historico, usada pela tabela e pelos cartoes.
 // `money` escreve o valor do resgate no rotulo e `quantity`, as cotas (os dois
@@ -121,7 +119,7 @@ function describeMovement(mov, { money, quantity }) {
 export default function Operacoes() {
   // Todo valor em reais e as cotas somem no modo privado; percentuais ficam.
   const money = usePrivateFormatter(formatCurrency)
-  const quantity = usePrivateFormatter(formatUnits, MASKED_TEXT)
+  const quantity = usePrivateFormatter(formatQuantity, MASKED_TEXT)
   const signedMoney = usePrivateFormatter(formatSignedCurrency)
   const hidden = useValuesHidden()
   const {
@@ -161,7 +159,7 @@ export default function Operacoes() {
       is_sale: mov.quantity < 0 && mov.asset_class !== 'FIXED_INCOME',
       is_redemption: !!mov.metadata?.is_redemption,
       sale_price: moneyInputValue(mov.metadata?.sale_price || ''),
-      other_costs: mov.metadata?.other_costs ?? mov.fee_amount ?? '',
+      other_costs: moneyInputValue(mov.metadata?.other_costs ?? mov.fee_amount),
       fixed_income: fixedIncomeFormFromMetadata(mov.metadata || {}),
       // Compra do Tesouro: a quantidade de titulos do extrato da corretora.
       is_treasury_buy: mov.asset_category === 'TESOURO' && !mov.metadata?.is_redemption && Number(mov.quantity) > 0,
@@ -188,7 +186,7 @@ export default function Operacoes() {
         : parseNumberInput(editModal.average_price)
       const salePrice = parseNumberInput(editModal.sale_price)
       const finalQuantity = editModal.asset_class === 'FIXED_INCOME' ? 1 : parseNumberInput(editModal.quantity)
-      const otherCosts = editModal.other_costs === '' ? 0 : parseNumberInput(editModal.other_costs)
+      const otherCosts = parseMoneyInput(editModal.other_costs) ?? 0
       const metadata = { ...(editModal.metadata || {}) }
 
       if (!Number.isFinite(averagePrice) || averagePrice < 0) {
@@ -459,7 +457,7 @@ export default function Operacoes() {
             )}
 
             <Field label="Outros custos (R$)">
-              <input type="number" min="0" step="0.01" value={editModal.other_costs} onChange={(e) => setEditField('other_costs', e.target.value)} className="app-input" />
+              <input type="text" inputMode="decimal" autoComplete="off" value={editModal.other_costs} onChange={(e) => setEditField('other_costs', e.target.value)} className="app-input" />
             </Field>
 
             <Field label="Data da operação">

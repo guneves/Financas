@@ -58,12 +58,7 @@ export function parseNumberInput(value) {
   return Number.isFinite(parsed) ? parsed : NaN
 }
 
-export function movementDateValue(movement) {
-  return movement.metadata?.redemption_date
-    || movement.metadata?.sale_date
-    || movement.metadata?.purchase_date
-    || movement.created_at
-}
+export { movementDateValue } from '../../lib/investmentStatement'
 
 export function movementUnitPrice(movement) {
   if (movement.metadata?.is_redemption) return Number(movement.current_price || 0)
