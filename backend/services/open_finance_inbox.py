@@ -509,12 +509,21 @@ def take_over_retired(conn, current_user_id, old, row, account):
     return True
 
 
+def is_spending_or_income(row):
+    """A Pluggy diz que e gasto ou renda (a categoria), e nao transferencia,
+    boleto ou pagamento de fatura: nunca a ponta de uma transferencia do dono."""
+    return row["movement"] is None and bool(pluggy_category_names(row["pluggy_category_id"]))
+
+
 def recorded_transfer_for_row(conn, current_user_id, row, account_id, cents):
     """A transferencia ja gravada (esta conta deste lado, mesmo valor, ate
     TRANSFER_MATCH_DAYS dias) que so espera esta ponta: a outra conta nao tem
     Pluggy, entao ela nunca vem, ou o dono apontou como transferencia uma linha
     que a Pluggy trouxe da outra ponta. Uma por transacao: a que nenhuma outra
-    deste lado ja explica."""
+    deste lado ja explica. A linha com categoria de gasto ou de renda (a compra na
+    padaria do mesmo valor, o salario) nunca e esta ponta: ela sumia do app."""
+    if is_spending_or_income(row):
+        return None
     if row["direction"] == "OUT":
         side, other, value = "t.account_id", "t.transfer_account_id", "t.amount"
     else:
@@ -1229,6 +1238,8 @@ def new_item_for_row(conn, current_user_id, row, account=None, rules=None):
         conn, current_user_id, entry_type=entry_type, direction=direction, cents=cents, date_text=row["date"],
         account_id=account_id, card_id=card_id, claimed_by=inbox.CLAIM_PLUGGY,
     )
+    if is_spending_or_income(row):
+        candidates = [entry for entry in candidates if entry["kind"] != "transfer"]
     installments = int(row["total_installments"] or 1) if entry_type == "CARD" and direction == "OUT" else 1
     values = {
         "reason": "several_candidates" if len(candidates) > 1 else ("possible_duplicate" if candidates else "new"),
