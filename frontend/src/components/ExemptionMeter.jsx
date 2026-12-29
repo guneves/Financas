@@ -1,7 +1,7 @@
 import { taxReportApi } from '../lib/dataApi'
 import { formatCurrency, formatPercent, monthLabel } from '../lib/format'
 import { usePrivateFormatter } from '../lib/privacy'
-import { keepPreviousData, useQuery } from '../lib/queries'
+import { keepPreviousData, queryErrorMessage, useQuery } from '../lib/queries'
 import useDebouncedValue from '../lib/useDebouncedValue'
 import { AlertMessage, Badge, Panel, PanelHeader, Skeleton, cx } from './ui'
 
@@ -33,7 +33,9 @@ export function ExemptionMeter({ month, className = '' }) {
         ) : null}
       />
       <div className="px-5 py-4 sm:px-6">
-        {!data ? (
+        {!data && query.isError ? (
+          <AlertMessage message={queryErrorMessage(query, 'Não foi possível calcular a isenção do mês.')} onRetry={() => query.refetch()} />
+        ) : !data ? (
           <Skeleton className="h-10 w-full" />
         ) : (
           <>
