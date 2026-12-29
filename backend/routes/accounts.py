@@ -12,7 +12,7 @@ from flask import Blueprint, jsonify, request
 
 from auth import token_required
 from db import get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
-from money import parse_money, rounded_money
+from money import parse_money
 from services.accounts import (
     CLIENT_ID_OTHER_KIND_MESSAGE,
     account_balance_rows,
@@ -40,7 +40,6 @@ from validators import (
     optional_client_id,
     optional_string,
     parse_json_body,
-    parse_optional_number,
     require_choice,
     require_date,
     require_string,
@@ -78,8 +77,8 @@ def accounts(current_user_id):
         name = require_string(payload, "name", "Nome da conta")
         account_type = require_choice(payload, "type", "Tipo de conta", ALLOWED_ACCOUNT_TYPES)
         institution = optional_string(payload, "institution", max_length=255)
-        initial_balance = rounded_money(
-            parse_optional_number(payload, "initial_balance", "Saldo inicial") or 0
+        initial_balance = 0.0 if payload.get("initial_balance") in (None, "") else parse_money(
+            payload, "initial_balance", "Saldo inicial", allow_zero=True, allow_negative=True
         )
         currency = normalize_currency(optional_string(payload, "currency", max_length=3))
         if currency not in SUPPORTED_CURRENCIES:
