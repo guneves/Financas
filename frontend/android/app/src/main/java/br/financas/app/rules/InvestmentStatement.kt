@@ -110,6 +110,11 @@ object InvestmentStatement {
     private fun fees(movement: InvestmentMovementDto): BigDecimal =
         movement.realizedFeeAmount ?: movement.feeAmount ?: metaNumber(movement.metadata, "other_costs") ?: BigDecimal.ZERO
 
+    // O preco gravado de uma compra ja traz os custos dela (o formulario soma, e e o que a conta
+    // paga). A de renda variavel da Pluggy grava o preco do pregao, com a taxa a parte.
+    private fun feeOutsidePrice(movement: InvestmentMovementDto): Boolean =
+        metaText(movement.metadata, "source") == "open_finance" && movement.assetClass != "FIXED_INCOME"
+
     fun movementEntry(movement: InvestmentMovementDto): StatementEntry {
         val meta = movement.metadata
         val isFixed = movement.assetClass == "FIXED_INCOME"
@@ -122,7 +127,8 @@ object InvestmentStatement {
         val amount = when {
             isBonus -> BigDecimal.ZERO
             isSale -> movement.realizedNetProceeds ?: gross.subtract(cost).max(BigDecimal.ZERO)
-            else -> gross.add(cost).negate()
+            feeOutsidePrice(movement) -> gross.add(cost).negate()
+            else -> gross.negate()
         }
         val kind = when {
             isBonus -> "Bonificação"

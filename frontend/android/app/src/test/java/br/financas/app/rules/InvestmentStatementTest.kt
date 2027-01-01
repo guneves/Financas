@@ -26,9 +26,10 @@ class InvestmentStatementTest {
     private fun assertMoney(expected: String, actual: BigDecimal) =
         assertEquals("$actual", 0, money(expected).compareTo(actual))
 
+    // Uma compra da Pluggy: o preco do pregao, com a taxa a parte.
     private val buy = InvestmentMovementDto(
         id = "m1", assetClass = "STOCKS", tickerOrName = "BBAS3", quantity = money("10"), averagePrice = money("20"),
-        feeAmount = money("1"), metadata = buildJsonObject { put("purchase_date", "2026-03-01") },
+        feeAmount = money("1"), metadata = buildJsonObject { put("purchase_date", "2026-03-01"); put("source", "open_finance") },
     )
     private val sale = InvestmentMovementDto(
         id = "m2", assetClass = "STOCKS", tickerOrName = "BBAS3", quantity = money("-5"), averagePrice = money("20"),
@@ -65,6 +66,22 @@ class InvestmentStatementTest {
         id = date + amount, source = InvestmentStatement.MOVEMENT, date = date, title = "", kind = "",
         quantity = null, unitPrice = null, amount = money(amount), scheduled = scheduled,
     )
+
+    // node: 'a compra digitada ja traz a taxa no preco: 10 x 100 + 5 sai 1.005, como na conta'
+    @Test
+    fun aTypedBuyAlreadyHasTheFeeInThePrice() {
+        val typed = buy.copy(
+            averagePrice = money("100.5"), feeAmount = money("5"),
+            metadata = buildJsonObject { put("purchase_date", "2026-03-01"); put("other_costs", 5) },
+        )
+        assertMoney("-1005", movementEntry(typed).amount)
+        // A mesma, vinda da Pluggy: 100 no pregao e a taxa a parte.
+        assertMoney("-1005", movementEntry(typed.copy(averagePrice = money("100"), metadata = buy.metadata)).amount)
+        // Renda fixa: o valor gravado traz a taxa nos dois casos.
+        val bond = typed.copy(assetClass = "FIXED_INCOME", quantity = money("1"), averagePrice = money("1005"))
+        assertMoney("-1005", movementEntry(bond).amount)
+        assertMoney("-1005", movementEntry(bond.copy(metadata = buy.metadata)).amount)
+    }
 
     // node: 'a compra sai com a taxa, a venda entra pelo liquido, bonificacao e zero'
     @Test
