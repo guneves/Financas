@@ -605,6 +605,8 @@ def seed_investments(api, accounts):
             }])[0]["id"]
         elif kind == "redeem":
             _, _, name, cost, received = event
+            if name not in fixed_buy_ids:
+                continue  # a compra ficou antes da janela de 3 anos
             cost, received = scaled(cost), scaled(received)
             api.post("/api/investments", [{
                 "asset_class": "FIXED_INCOME", "ticker_or_name": name, "quantity": -1,
