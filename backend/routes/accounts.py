@@ -11,7 +11,7 @@ import sqlite3
 from flask import Blueprint, jsonify, request
 
 from auth import token_required
-from db import get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, serialize_transaction, utc_timestamp
 from money import parse_money
 from services.accounts import (
     CLIENT_ID_OTHER_KIND_MESSAGE,
@@ -63,6 +63,8 @@ def accounts(current_user_id):
             ensure_default_account(conn, current_user_id)
             apply_due_autopay(conn, current_user_id)
             apply_paid_proceeds(conn, current_user_id)
+            # O saldo em dolar pode buscar a PTAX no BCB: nunca com a escrita aberta.
+            conn.commit()
             rows = account_balance_rows(conn, current_user_id)
             items = [with_balance_in_brl(conn, current_user_id, serialize_account(row)) for row in rows]
             fed = manual_entries.bank_fed_account_ids(conn, current_user_id)
@@ -120,6 +122,7 @@ def accounts(current_user_id):
 @token_required
 def account_detail(current_user_id, account_id):
     with get_db() as conn:
+        begin_write(conn)  # a ultima conta ativa e a padrao sao conferidas sem ninguem no meio
         account = fetch_account(conn, current_user_id, account_id)
         if not account:
             return jsonify({"error": "Conta nao encontrada."}), 404
@@ -270,6 +273,8 @@ def create_transfer(current_user_id):
     """
     payload = parse_json_body()
     with get_db() as conn:
+        # Antes de procurar o client_id: entre as tabelas so a busca o recusa.
+        begin_write(conn)
         try:
             client_id = optional_client_id(payload)
             # Segunda entrega do mesmo envio (024): devolve a transferencia que
@@ -370,6 +375,7 @@ def categories(current_user_id):
 
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)  # a categoria pai nao e arquivada nem movida no meio
         try:
             name = require_string(payload, "name", "Nome da categoria")
             kind = require_choice(payload, "kind", "Tipo da categoria", ALLOWED_CATEGORY_KINDS)
@@ -403,6 +409,7 @@ def categories(current_user_id):
 @token_required
 def category_detail(current_user_id, category_id):
     with get_db() as conn:
+        begin_write(conn)
         category = fetch_category(conn, current_user_id, category_id)
         if not category:
             return jsonify({"error": "Categoria nao encontrada."}), 404

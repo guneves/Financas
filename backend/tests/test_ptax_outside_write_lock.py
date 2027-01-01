@@ -100,3 +100,15 @@ def fx_rate(conn, user):
     return conn.execute(
         "SELECT rate FROM fx_rates WHERE user_id = ? AND currency = 'USD' AND rate_date = ?", (user["id"], NOW),
     ).fetchone()["rate"]
+
+
+def test_the_accounts_list_waits_for_the_ptax_without_the_write_lock(client, user, auth, bcb, db_module):
+    """GET /api/accounts com uma conta em dolar: o debito automatico (ou um provento)
+    gravado no comeco da leitura ja foi confirmado quando o BCB e consultado. A PTAX
+    do dia so sai a tarde: de manha a consulta espera a rede em quase toda leitura."""
+    client.post("/api/accounts", json={"name": "Wise", "type": "CHECKING", "currency": "USD"}, headers=auth)
+    with db_module.get_db() as conn:  # sem padrao marcada: a leitura grava uma
+        conn.execute("UPDATE accounts SET is_default = 0 WHERE user_id = ?", (user["id"],))
+    names = [row["name"] for row in client.get("/api/accounts", headers=auth).get_json()]
+    assert "Wise" in names
+    assert bcb and not any(bcb), "o BCB foi consultado com a transacao de escrita aberta"

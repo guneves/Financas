@@ -9,7 +9,7 @@ proprio.
 from flask import Blueprint, jsonify, request
 
 from auth import token_required
-from db import get_db
+from db import begin_write, get_db
 from services.sharing import income_candidates, list_receivables, settle_receivables
 from validators import ValidationError, parse_json_body, validation_error
 
@@ -50,6 +50,7 @@ def settle(current_user_id):
         if income_id is not None and (not isinstance(income_id, str) or not income_id.strip()):
             raise ValidationError("Receita invalida.")
         with get_db() as conn:
+            begin_write(conn)  # a receita que pagava antes e lida e refeita sem ninguem no meio
             changed = settle_receivables(
                 conn, current_user_id, transaction_ids, cc_expense_ids, settled,
                 income_id=income_id.strip() if income_id else None,

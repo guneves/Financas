@@ -554,6 +554,13 @@ def apply_due_autopay(conn, current_user_id, today=None):
             balance = account_balance_until(conn, current_user_id, card["autopay_account_id"], due.strftime("%Y-%m-%d"))
             if Decimal(str(rounded_money(balance))) < Decimal(str(rounded_money(total))):
                 continue
+        elif total < 0:
+            continue  # ficou com credito: nada a debitar
+        if not conn.in_transaction:
+            # Ha o que pagar: confere tudo de novo com a escrita aberta. O dono pode
+            # ter desfeito este pagamento (ou desligado o debito) entre as leituras.
+            begin_write(conn)
+            return apply_due_autopay(conn, current_user_id, today)
         row = settle_invoice(
             conn,
             current_user_id,

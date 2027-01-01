@@ -11,7 +11,7 @@ from flask import Blueprint, jsonify, request
 
 from auth import token_required
 from dates import local_now, parse_iso_date
-from db import get_db, new_id, utc_timestamp
+from db import begin_write, get_db, new_id, utc_timestamp
 from services.recurring import (
     build_recurring_forecast,
     fetch_recurring,
@@ -58,6 +58,7 @@ def recurring_transactions(current_user_id):
 
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)
         try:
             fields = read_recurring_payload(conn, current_user_id, payload)
         except ValidationError as exc:
@@ -79,6 +80,7 @@ def recurring_transactions(current_user_id):
 @token_required
 def recurring_detail(current_user_id, recurring_id):
     with get_db() as conn:
+        begin_write(conn)  # um "Lancar" no meio muda a proxima data que a edicao le
         row = fetch_recurring(conn, current_user_id, recurring_id)
         if not row:
             return jsonify({"error": "Recorrencia nao encontrada."}), 404
@@ -132,6 +134,7 @@ def run_recurring(current_user_id):
     """
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)  # a recorrencia e lida como a ultima edicao a deixou
         try:
             through = optional_date(payload, "through", "Data limite")
         except ValidationError as exc:
