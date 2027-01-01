@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,6 +97,7 @@ fun LancamentosTopBar(
  * compacto para a lista comecar logo. Sao saldos: somem no modo privado, e o vermelho de
  * negativo some junto.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectionHeader(
     balance: BigDecimal,
@@ -108,10 +111,11 @@ fun ProjectionHeader(
     Panel {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column {
-                // "Movimentações confirmadas" ao lado do rotulo; a estimativa (mais longa) embaixo.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.lanc_balance), color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (!estimated) Text(stringResource(R.string.lanc_balance_confirmed), color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // "Movimentações confirmadas" ao lado do rotulo (embaixo quando nao cabe: com a fonte
+                // grande o rotulo ficava com uma letra por linha); a estimativa (mais longa) embaixo.
+                FlowRow(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.lanc_balance), color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+                    if (!estimated) Text(stringResource(R.string.lanc_balance_confirmed), color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterVertically))
                 }
                 FitText(text = moneyOrMasked(balance, hidden), maxSize = 26.sp, minSize = 18.sp, color = tone(balance))
                 if (estimated) Text(stringResource(R.string.lanc_balance_estimated), color = palette.muted, fontSize = 12.sp)

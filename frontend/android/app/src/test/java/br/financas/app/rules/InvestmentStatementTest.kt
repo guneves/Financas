@@ -145,12 +145,22 @@ class InvestmentStatementTest {
         assertEquals(listOf("mov:m1", "prov:p3"), ids)
     }
 
+    // node: 'sem data no metadata vale a gravada na operacao, nao o created_at em UTC'
+    @Test
+    fun withoutATypedDateTheSavedOneCountsNotCreatedAt() {
+        val late = buy.copy(metadata = buildJsonObject { }, transactionDate = "2026-06-30", createdAt = "2026-07-01T01:30:00.000Z")
+        assertEquals("2026-06-30", movementEntry(late).date)
+        assertEquals("2026-06-10", movementEntry(late.copy(metadata = buildJsonObject { put("purchase_date", "2026-06-10") })).date)
+    }
+
     // Sem par no node: o detailText de ExtratoInvestimentos.jsx.
     @Test
     fun theDetailLineHasQuantityPriceAndTax() {
         assertEquals("10 un. · R$ 20,00", InvestmentStatement.detailText(movementEntry(buy)))
         assertEquals("10 cotas · R$ 1,00/cota · IR R$ 1,75", InvestmentStatement.detailText(proceedEntry(paid, "2026-10-16")))
         assertEquals("", InvestmentStatement.detailText(movementEntry(redemption)))
+        // Cripto: 1 satoshi nao pode sair como 0.
+        assertEquals("0,00000001 un. · R$\u00A020,00", InvestmentStatement.detailText(movementEntry(buy.copy(quantity = BigDecimal("0.00000001")))))
     }
 
     /** O modo privado esconde as cotas tambem: com a cotacao, que e publica, elas dao o valor. */

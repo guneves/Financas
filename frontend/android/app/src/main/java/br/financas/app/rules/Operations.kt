@@ -6,8 +6,8 @@
 // venda) e o corpo de CorporateActionsPanel.jsx — tudo inline na web, sem teste de la. Aqui
 // OperationsTest.kt. Diferenca deliberada: dinheiro em BigDecimal (a web soma em float e arredonda
 // o preco medio com toFixed(6); aqui 6 casas HALF_UP, igual fora do ruido de float).
-// Outra: o valor da renda fixa e os outros custos leem "1.500" como 1500 (parseMoneyInput,
-// parseReais); na web os outros custos sao type="number".
+// O valor da renda fixa e os outros custos leem "1.500" como 1500 (parseReais), como o parseMoneyInput
+// da web.
 // Puro: nada de Android nem de Compose, roda nos testes de JVM.
 package br.financas.app.rules
 
@@ -16,6 +16,7 @@ import br.financas.app.core.MoneyInput
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.formatDecimal
+import br.financas.app.core.formatQuantity
 import br.financas.app.core.formatPercent
 import br.financas.app.core.localDateOfTimestamp
 import br.financas.app.core.parseMoneyInput
@@ -124,6 +125,7 @@ object Operations {
         val averagePrice: BigDecimal?,
         val currentPrice: BigDecimal?,
         val feeAmount: BigDecimal? = null,
+        val transactionDate: String? = null,
         val createdAt: String? = null,
         val metadata: JsonObject? = null,
         val realizedProfit: BigDecimal? = null,
@@ -134,11 +136,15 @@ object Operations {
         val assetCategory: String? = null,
     )
 
-    /** A data da operacao: resgate, venda ou compra digitada; senao o created_at. */
+    /**
+     * A data da operacao: resgate, venda ou compra digitada; senao a gravada (transaction_date): o
+     * created_at e UTC, e depois das 21h ele ja e o dia seguinte.
+     */
     fun movementDateValue(movement: Movement): String? =
         metaText(movement.metadata, "redemption_date")
             ?: metaText(movement.metadata, "sale_date")
             ?: metaText(movement.metadata, "purchase_date")
+            ?: movement.transactionDate?.ifEmpty { null }
             ?: movement.createdAt
 
     fun isSale(movement: Movement): Boolean = (movement.quantity ?: BigDecimal.ZERO).signum() < 0
@@ -213,7 +219,7 @@ object Operations {
             fixed -> if (sale) "Resgate" else "Aporte"
             else -> if (sale) "Venda" else "Compra"
         }
-        val quantityText = quantity(formatDecimal((movement.quantity ?: BigDecimal.ZERO).abs(), 6))
+        val quantityText = quantity(formatQuantity((movement.quantity ?: BigDecimal.ZERO).abs()))
         val inStatement = cashAccountOf(movement.metadata).isNotEmpty()
         return Description(
             isSale = sale,
@@ -477,7 +483,7 @@ object Operations {
     /**
      * O corpo da compra (createBuyMovement), um objeto so: a classe gravada, o ticker em caixa
      * alta, a quantidade (1 na renda fixa), o preco medio com os custos (6 casas), a cotacao da
-     * posicao que ja existe (senao o preco digitado) e o metadata com a data, os custos, a renda
+     * posicao cotada que ja existe (senao o preco digitado) e o metadata com a data, os custos, a renda
      * fixa e a conta. [existingCurrentPrice]: a cotacao da posicao de mesmo nome, se houver.
      */
     fun buyPayload(form: LaunchForm, existingCurrentPrice: BigDecimal?, existing: Boolean): Map<String, Any?> {
@@ -485,7 +491,7 @@ object Operations {
         if (ticker.isEmpty()) throw FormError("Informe o ativo do lançamento.")
         val price = launchPrice(form)
         val quantity = launchQuantity(form)
-        val costs = parseReais(form.otherCosts) ?: BigDecimal.ZERO
+        val costs = parseReais(form.otherCosts) ?: throw FormError("Informe custos válidos.")
         if (price.signum() <= 0) throw FormError("Informe um preço válido.")
         if (!form.isFixedIncome && quantity.signum() <= 0) throw FormError("Informe uma quantidade válida.")
         val finalQuantity = if (form.isFixedIncome) BigDecimal.ONE else quantity
@@ -513,7 +519,9 @@ object Operations {
             "ticker_or_name" to ticker,
             "quantity" to finalQuantity,
             "average_price" to averagePrice.stripTrailingZeros(),
-            "current_price" to if (existing) existingCurrentPrice else price,
+            // Na renda fixa a "cotacao" e o valor do titulo inteiro, e cada compra e um titulo: a de
+            // outro com o mesmo nome fazia um CDB de mil valer os doze mil dele.
+            "current_price" to if (existing && !form.isFixedIncome) existingCurrentPrice else price,
             "metadata" to metadata,
         )
     }
@@ -529,7 +537,7 @@ object Operations {
         val metadata = linkedMapOf<String, Any?>(
             "sale_date" to form.date,
             "sale_price" to price,
-            "other_costs" to (parseReais(form.otherCosts) ?: BigDecimal.ZERO),
+            "other_costs" to (parseReais(form.otherCosts) ?: throw FormError("Informe custos válidos.")),
         )
         metadata.putAll(PortfolioAccount.cashLinkMetadata(form.cashLink))
         metadata.putAll(InvestmentPrefill.opKeyMetadata(form.opKey))

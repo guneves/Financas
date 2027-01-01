@@ -73,6 +73,9 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
     private val graph = AppGraph.from(application)
     private val repo = graph.investimentos
 
+    /** Uma cotacao mudou por tras: a tela aberta rele. */
+    val quotesChanged get() = repo.quotesChanged
+
     val portfolio = ScreenLoad<PortfolioDto>()
     val accounts = ScreenLoad<List<AccountDto>>()
     val history = ScreenLoad<InvestmentHistoryDto>()
@@ -264,9 +267,8 @@ class PosicaoViewModel(application: Application) : AndroidViewModel(application)
             updatingAssetId = ""
             when (result) {
                 is InboxWrite.Done -> {
+                    // So refaz a tela se alguma cotacao mudou (quotesChanged).
                     quoteResult = result.value
-                    // So refaz as telas se alguma cotacao mudou (refreshQuotes).
-                    if (result.value.updatedCount > 0) reread()
                 }
                 else -> dataError = investWriteError(app, result, R.string.inv_quotes_failed).orEmpty()
             }

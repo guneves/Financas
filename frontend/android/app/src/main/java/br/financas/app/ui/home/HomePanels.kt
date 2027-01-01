@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.monthLabel
 import br.financas.app.data.BudgetMonthDto
@@ -264,23 +265,28 @@ internal fun BudgetStrip(budget: BudgetMonthDto, hidden: Boolean, onOpenWeb: (St
             } else {
                 shown.forEach { line ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                HomeRules.budgetCategoryName(line),
-                                color = palette["zinc-700"],
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                money(line.spent),
-                                color = if (line.status == HomeRules.OVER) palette.loss else palette.text,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
-                            Text(" / ${money(line.available)}", color = palette["zinc-600"], fontSize = 14.sp)
-                        }
+                        AmountRow(
+                            start = {
+                                Text(
+                                    HomeRules.budgetCategoryName(line),
+                                    color = palette["zinc-700"],
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                )
+                            },
+                            amount = {
+                                FlowRow(horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        money(line.spent),
+                                        color = if (line.status == HomeRules.OVER) palette.loss else palette.text,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                    )
+                                    Text(" / ${money(line.available)}", color = palette["zinc-600"], fontSize = 14.sp)
+                                }
+                            },
+                        )
                         ProgressBar(HomeRules.barFraction(line.percent), statusColor(line.status), height = 6)
                     }
                 }

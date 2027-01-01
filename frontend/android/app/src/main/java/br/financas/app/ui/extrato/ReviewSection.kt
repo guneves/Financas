@@ -17,6 +17,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.FitText
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.data.InboxItemDto
 import br.financas.app.rules.InboxRules
@@ -70,18 +72,26 @@ private fun WaitingItemRow(item: InboxItemDto, viewModel: ExtratoViewModel) {
     val computer = ReviewRules.waitingNeedsComputer(item)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(ReviewRules.waitingTitle(item), color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(ReviewRules.waitingLine(item), color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(PrivacyText.maskAmounts(ReviewRules.waitingReason(item), viewModel.hidden), color = palette["amber-800"], fontSize = 12.sp)
-            }
-            // Modo privado: o valor e o verde da entrada somem juntos.
-            val hidden = viewModel.hidden
-            Text(
-                PrivacyText.signed(item.amount, hidden, sign),
-                color = if (sign > 0 && !hidden) palette["emerald-700"] else palette.text,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
+            AmountRow(
+                gap = 10.dp,
+                start = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(ReviewRules.waitingTitle(item), color = palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ReviewRules.waitingLine(item), color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(PrivacyText.maskAmounts(ReviewRules.waitingReason(item), viewModel.hidden), color = palette["amber-800"], fontSize = 12.sp)
+                    }
+                },
+                amount = {
+                    // Modo privado: o valor e o verde da entrada somem juntos.
+                    val hidden = viewModel.hidden
+                    FitText(
+                        PrivacyText.signed(item.amount, hidden, sign),
+                        maxSize = 16.sp,
+                        minSize = 12.sp,
+                        color = if (sign > 0 && !hidden) palette["emerald-700"] else palette.text,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
             )
         }
         val accounts = ReviewRules.waitingAccountOptions(viewModel.activeAccounts, item).map { SelectOption(it.id, it.name) }

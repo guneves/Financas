@@ -42,7 +42,7 @@ object InvestmentPrefill {
     private fun numberText(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
 
     // Um valor em reais: com tres casas, o ponto seria lido como milhar ("1.234" e 1234 em
-    // parseMoneyInput), entao vai com virgula. Na web os campos sao type="number", sempre com ponto.
+    // parseMoneyInput), entao vai com virgula, como o moneyInputValue da web.
     private fun reaisText(value: BigDecimal): String = numberText(value).let { if (value.stripTrailingZeros().scale() > 2) it.replace('.', ',') else it }
 
     /** O formulario de "Registrar operação" ja preenchido, ou null (so `operation` abre o formulario). */

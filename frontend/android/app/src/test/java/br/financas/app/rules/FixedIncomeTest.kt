@@ -104,6 +104,17 @@ class FixedIncomeTest {
         assertEquals("", fixedIncomeFormFromMetadata().rate)
     }
 
+    // node: 'a rate with many decimals goes through the edit form unchanged'
+    @Test
+    fun aRateWithManyDecimalsGoesThroughTheEditFormUnchanged() {
+        for (cdi in listOf(1.10123456, 1.1, 0.07, 1.0333333)) {
+            val form = fixedIncomeFormFromMetadata(Metadata(fixedIncomeType = "CDB", cdiPercentage = cdi))
+            assertEquals(cdi, fixedIncomeMetadataFromForm(form)["cdi_percentage"])
+        }
+        val selic = fixedIncomeFormFromMetadata(Metadata("TESOURO", "POS", "SELIC", annualRate = 0.0007123))
+        assertEquals(0.0007123, fixedIncomeMetadataFromForm(selic)["annual_rate"])
+    }
+
     // node: 'rate modes, labels and placeholders'
     @Test
     fun rateModesLabelsAndPlaceholders() {

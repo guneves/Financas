@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.login.DeviceKeyDialog
 import br.financas.app.core.maskEmail
 import br.financas.app.data.AccountDto
@@ -212,7 +213,7 @@ private fun Collapsible(label: String, open: Boolean, onToggle: () -> Unit, cont
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle).expandedState(open).padding(horizontal = 16.dp),
         ) {
             Text(label, fontWeight = FontWeight.SemiBold, color = palette.text, modifier = Modifier.weight(1f))
             Icon(AppIcons.ChevronDown, null, tint = palette.muted, modifier = Modifier.size(18.dp).rotate(if (open) 180f else 0f))

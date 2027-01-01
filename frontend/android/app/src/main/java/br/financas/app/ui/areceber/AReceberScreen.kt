@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
 import br.financas.app.core.localDateOfTimestamp
@@ -193,18 +196,25 @@ private fun ChoiceRow(title: String, detail: String, amount: String?, selected: 
         shape = RoundedCornerShape(16.dp),
         color = if (selected) palette["emerald-50"] else palette.surface,
         border = BorderStroke(1.dp, if (selected) palette["emerald-500"] else palette["zinc-200"]),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
+            AmountRow(
+                gap = 10.dp,
+                start = {
+                    Column {
+                        Text(title, fontWeight = FontWeight.Medium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(detail, fontSize = 12.sp, color = palette.muted)
+                    }
+                },
+                amount = {
+                    if (amount != null) Text(amount, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, softWrap = false)
+                },
+            )
         }
     }
 }

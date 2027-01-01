@@ -59,6 +59,9 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
     private val graph = AppGraph.from(application)
     private val repo = graph.investimentos
 
+    /** Uma cotacao mudou por tras: a tela aberta rele. */
+    val quotesChanged get() = repo.quotesChanged
+
     val operations = ScreenLoad<List<OperationDto>>()
     val portfolio = ScreenLoad<PortfolioDto>()
     val accounts = ScreenLoad<List<AccountDto>>()
@@ -223,7 +226,7 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
                 error == null -> {
                     edit = null
                     notice(app.getString(R.string.inv_edit_saved))
-                    // A cotacao vai por tras (refreshQuotes); a tela nao espera por ela.
+                    // A cotacao vai por tras; a tela nao espera por ela e rele quando mudar (quotesChanged).
                     graph.appScope.launch { repo.updatePrices(mapOf("investment_id" to sheet.movement.id)) }
                     ProceedsSync.afterWrite(app, "/api/investments/${sheet.movement.id}") { reread() }
                     reread()
@@ -365,6 +368,7 @@ class OperacoesViewModel(application: Application) : AndroidViewModel(applicatio
             averagePrice = movement.averagePrice,
             currentPrice = movement.currentPrice,
             feeAmount = movement.feeAmount,
+            transactionDate = movement.transactionDate,
             createdAt = movement.createdAt,
             metadata = movement.metadata,
             realizedProfit = movement.realizedProfit,

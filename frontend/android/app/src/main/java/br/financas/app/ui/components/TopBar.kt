@@ -30,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,7 +138,10 @@ private fun TabChip(tab: TopTab) {
         color = if (tab.active) palette["zinc-900"] else palette.surface,
         contentColor = if (tab.active) palette["zinc-50"] else palette["zinc-700"],
         border = if (tab.active) null else BorderStroke(1.dp, palette.border),
-        modifier = Modifier.heightIn(min = 48.dp).bringIntoViewRequester(requester),
+        modifier = Modifier.heightIn(min = 48.dp).bringIntoViewRequester(requester).semantics {
+            role = Role.Tab
+            selected = tab.active
+        },
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(PaddingValues(horizontal = 16.dp))) {
             Text(tab.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)

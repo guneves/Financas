@@ -1,6 +1,9 @@
 package br.financas.app.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -87,8 +90,17 @@ class InvestimentosRepository(
 
     // ---- Escritas (online) ----
 
+    private val _quotesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Alguma cotacao mudou no servidor (o notifyMutation do refreshQuotes da web): a tela aberta
+     * rele. A busca corre por tras do Salvar, e a leitura logo depois dele traz o valor antigo.
+     */
+    val quotesChanged: SharedFlow<Unit> = _quotesChanged.asSharedFlow()
+
     suspend fun updatePrices(body: Map<String, Any?>): InboxWrite<QuoteUpdateDto> =
         decoded(send("POST", "/api/investments/update-prices", body), QuoteUpdateDto.serializer(), QuoteUpdateDto())
+            .also { if (it is InboxWrite.Done && it.value.updatedCount > 0) _quotesChanged.tryEmit(Unit) }
 
     suspend fun updatePriceByAsset(assetId: String, assetClass: String, price: java.math.BigDecimal): InboxWrite<Unit> =
         unit(send("PATCH", "/api/investments/price-by-asset/${enc(assetId)}", mapOf("asset_class" to assetClass, "current_price" to price)))

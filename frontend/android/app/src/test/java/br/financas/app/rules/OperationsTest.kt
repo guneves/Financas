@@ -77,7 +77,10 @@ class OperationsTest {
         // Sem data digitada: o created_at com a hora local.
         val noDate = Operations.describe(movement("0.333333333"), zone)
         assertEquals("22/10/2026 às 14:03", noDate.dateLabel)
-        assertEquals("Compra de 0,333333", noDate.kindLabel)
+        assertEquals("Compra de 0,33333333", noDate.kindLabel)
+        // Cripto: 1 satoshi nao pode sair como 0.
+        assertEquals("Compra de 0,00001234", Operations.describe(movement("0.00001234"), zone).kindLabel)
+        assertEquals("Compra de 0,00000001", Operations.describe(movement("0.00000001"), zone).kindLabel)
         val sale = Operations.describe(movement("-4", metadata = """{"sale_price":15,"other_costs":1}"""), zone)
         assertEquals("Venda de 4", sale.kindLabel)
         assertEquals(0, money("59").compareTo(sale.netProceeds))
@@ -183,6 +186,15 @@ class OperationsTest {
         assertEquals(0, money("1500").compareTo(Operations.editPayload(form, saved.metadata)["average_price"] as BigDecimal))
     }
 
+    /** Depois das 21h o created_at (UTC) ja e o dia seguinte, e salvar a edicao sem mexer gravava esse dia. */
+    @Test
+    fun withoutATypedDateTheSavedOneCountsNotCreatedAt() {
+        val late = movement("10").copy(transactionDate = "2026-06-30", createdAt = "2026-07-01T01:30:00.000Z")
+        assertEquals("30/06/2026", Operations.describe(late, zone).dateLabel)
+        assertEquals("2026-06-30", Operations.editForm(late, "PETR4", FixedIncome.Metadata()).movementDate)
+        assertEquals("2026-06-10", Operations.movementDateValue(late.copy(metadata = meta("""{"purchase_date":"2026-06-10"}"""))))
+    }
+
     @Test
     fun buyBodyLikeTheWeb() {
         val form = LaunchForm(tickerOrName = " petr4 ", date = "2026-10-22", quantity = "3", price = "10", otherCosts = "1", cashLink = PortfolioAccount.CashLink(true, "c1", false))
@@ -195,6 +207,23 @@ class OperationsTest {
         assertEquals(mapOf("purchase_date" to "2026-10-22", "other_costs" to money("1"), "cash_account_id" to "c1"), body["metadata"])
         // Ativo ja na carteira: a cotacao dele.
         assertEquals(money("31"), Operations.buyPayload(form, money("31"), existing = true)["current_price"])
+    }
+
+    /** Um custo ilegivel ("1,5,0") era gravado como zero, sem aviso. */
+    @Test
+    fun unreadableCostsAreRefused() {
+        val buy = LaunchForm(tickerOrName = "PETR4", date = "2026-10-22", quantity = "3", price = "10", otherCosts = "1,5,0", cashLink = PortfolioAccount.CashLink(false, "", false))
+        val asset = Operations.SaleAsset("STOCKS", "PETR4", money("10"), money("10"), money("12"))
+        assertEquals("Informe custos válidos.", assertThrows(Operations.FormError::class.java) { Operations.buyPayload(buy, null, existing = false) }.message)
+        assertEquals("Informe custos válidos.", assertThrows(Operations.FormError::class.java) { Operations.sellPayload(buy.copy(mode = "SELL"), asset) }.message)
+    }
+
+    // node: 'um segundo CDB de mesmo nome nao leva a cotacao do primeiro'
+    @Test
+    fun aSecondTitleOfTheSameNameDoesNotTakeTheFirstOnesValue() {
+        val base = Operations.changeAssetType(LaunchForm(date = "2026-10-22", cashLink = PortfolioAccount.CashLink(false, "", false)), "FIXED_INCOME")
+        val form = base.copy(tickerOrName = "CDB BANCO X", price = "1000", fixedIncome = base.fixedIncome.copy(rate = "110"))
+        assertEquals(money("1000"), Operations.buyPayload(form, money("12000"), existing = true)["current_price"])
     }
 
     @Test

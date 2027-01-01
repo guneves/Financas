@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.core.formatCurrency
 import br.financas.app.core.formatSignedCurrency
@@ -86,6 +87,7 @@ import br.financas.app.ui.components.Panel
 import br.financas.app.ui.components.Badge
 import br.financas.app.ui.components.BadgeTone
 import br.financas.app.ui.components.PrivacyText
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.theme.LocalPalette
 import java.math.BigDecimal
 
@@ -427,13 +429,13 @@ private fun AccountChip(account: HomeAccount, hidden: Boolean) {
             if (balance == null) {
                 Text(stringResource(R.string.home_no_rate), color = palette["brand-soft"], fontSize = 14.sp, fontWeight = FontWeight.Medium)
             } else {
-                Text(
+                FitText(
                     text = if (hidden) HomeLogic.MASKED_CURRENCY else formatCurrency(balance),
+                    maxSize = 14.sp,
+                    minSize = 10.sp,
                     // A cor do negativo some no modo privado: senao o sinal vaza.
                     color = if (!hidden && balance.signum() < 0) palette["rose-200"] else palette.brandInk,
-                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
                 )
             }
         }
@@ -509,28 +511,34 @@ private fun MonthSummary(summary: HomeSummary, hidden: Boolean, onOpenWeb: (Stri
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(row.label, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        val link = row.hintLink
-                        if (link != null) {
-                            Text(
-                                text = row.hint,
-                                color = palette["emerald-700"],
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { onOpenWeb(link) }.padding(vertical = 4.dp),
+                    AmountRow(
+                        gap = 12.dp,
+                        start = {
+                            Column {
+                                Text(row.label, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                val link = row.hintLink
+                                if (link != null) {
+                                    Text(
+                                        text = row.hint,
+                                        color = palette["emerald-700"],
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable { onOpenWeb(link) }.padding(vertical = 4.dp),
+                                    )
+                                } else {
+                                    Text(row.hint, color = palette.muted, fontSize = 12.sp)
+                                }
+                            }
+                        },
+                        amount = {
+                            FitText(
+                                text = row.value,
+                                maxSize = if (row.lead) 20.sp else 15.sp,
+                                minSize = 12.sp,
+                                color = row.color,
+                                fontWeight = if (row.lead) FontWeight.ExtraBold else FontWeight.Bold,
                             )
-                        } else {
-                            Text(row.hint, color = palette.muted, fontSize = 12.sp)
-                        }
-                    }
-                    Text(
-                        text = row.value,
-                        color = row.color,
-                        fontWeight = if (row.lead) FontWeight.ExtraBold else FontWeight.Bold,
-                        fontSize = if (row.lead) 20.sp else 15.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 12.dp),
+                        },
                     )
                 }
             }
@@ -604,7 +612,7 @@ private fun InvoiceDropdown(invoice: NextInvoiceDto, items: List<NextInvoiceItem
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().clickable { open = !open }.expandedState(open).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 val toPay = CardRules.toPay(invoice.total, invoice.paymentTotal)
                 Column(Modifier.weight(1f)) {
