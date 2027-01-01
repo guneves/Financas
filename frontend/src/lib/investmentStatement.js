@@ -35,6 +35,13 @@ function fees(movement) {
   return Number(movement.realized_fee_amount ?? movement.fee_amount ?? movement.metadata?.other_costs ?? 0) || 0
 }
 
+// O preco gravado de uma compra ja traz os custos dela (o formulario soma, e e o
+// que a conta paga). A de renda variavel da Pluggy grava o preco do pregao, com a
+// taxa a parte (backend open_finance_investments.py e open_finance_crypto.py).
+function feeOutsidePrice(movement) {
+  return movement.metadata?.source === 'open_finance' && movement.asset_class !== 'FIXED_INCOME'
+}
+
 export function movementEntry(movement) {
   const meta = movement.metadata || {}
   const isFixed = movement.asset_class === 'FIXED_INCOME'
@@ -48,7 +55,7 @@ export function movementEntry(movement) {
   else if (isSale) {
     const net = movement.realized_net_proceeds
     amount = net !== null && net !== undefined ? Number(net) : Math.max(gross - cost, 0)
-  } else amount = -(gross + cost)
+  } else amount = -(gross + (feeOutsidePrice(movement) ? cost : 0))
 
   const kind = isBonus ? 'Bonificação' : isFixed ? (isSale ? 'Resgate' : 'Aporte') : (isSale ? 'Venda' : 'Compra')
   return {

@@ -244,6 +244,7 @@ def import_preview(current_user_id):
                 continue
 
             item["source_id"] = import_source_id(account_id, row, seen)
+            item.pop("source_description", None)
             rule = statement_import.first_matching_rule(
                 rules, row.get("description"), row["type"], row.get("amount"), account_id
             )

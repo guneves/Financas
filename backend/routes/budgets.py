@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request
 
 from auth import token_required
 from dates import local_now, month_key
-from db import get_db, new_id, utc_timestamp
+from db import begin_write, get_db, new_id, utc_timestamp
 from money import rounded_money
 from services.accounts import fetch_category
 from services.budgets import (
@@ -110,6 +110,7 @@ def budgets(current_user_id):
 
     payload = parse_json_body()
     with get_db() as conn:
+        begin_write(conn)  # os 100% do Gastar e o mes herdado sao conferidos sem ninguem no meio
         try:
             month = require_month(payload, "month", "Mes do orcamento")
             planned_percent = parse_percent(payload, "planned_percent", PERCENT_LABEL)
@@ -154,6 +155,7 @@ def budgets(current_user_id):
 def budget_detail(current_user_id, budget_id):
     try:
         with get_db() as conn:
+            begin_write(conn)
             row = fetch_budget(conn, current_user_id, budget_id)
             if not row:
                 return jsonify({"error": "Orcamento nao encontrado."}), 404
@@ -303,6 +305,7 @@ def copy_budgets(current_user_id):
     payload = parse_json_body()
     try:
         with get_db() as conn:
+            begin_write(conn)
             to_month = require_month(payload, "to_month", "Mes de destino")
             raw_from = payload.get("from_month")
             from_month = (

@@ -26,6 +26,7 @@ from datetime import date
 
 import pytest
 
+from identity_check import assert_identity
 from open_finance_world import World, bank_tx, card_tx, connected, fake_pluggy, open_finance_module  # noqa: F401
 from test_auto_record import notifications_on
 from test_inbox import ITAU, detection, ms, send
@@ -361,3 +362,47 @@ class TestPortabilityCancelled:
         world.sync(item_id)
         assert flag() is None
         assert self._amounts(world, mine) == [("EXPENSE", 5.0), ("INCOME", 1680.0)]
+
+    @pytest.mark.parametrize("side, amounts", [
+        ("port-c", [("EXPENSE", 5.0), ("EXPENSE", 1675.0), ("INCOME", 1680.0)]),
+        ("sal-c", [("EXPENSE", 5.0), ("EXPENSE", 1680.0), ("INCOME", 1675.0)]),
+    ])
+    def test_a_side_that_changes_value_frees_the_other(self, world, monkeypatch, invoices_module, side, amounts):
+        """Com outro valor eles nao se anulam: o outro lado ficava fora do app para sempre."""
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        [raw] = [raw for raw in world.fake.transactions[pluggy_account] if raw["id"] == side]
+        raw["amount"] = 1675 if raw["amount"] > 0 else -1675
+        world.sync(item_id)
+        world.sync(item_id)
+        assert self._amounts(world, mine) == amounts
+
+    def test_the_salary_the_owner_approved_is_shown_when_it_leaves(self, world, monkeypatch, invoices_module):
+        """Aprovado a mao, o salario fica (e do dono), mas a Conferencia o aponta: o
+        repasse saia da conta sem nada no app dizer."""
+        item_id, pluggy_account, mine = on_day(world, monkeypatch, invoices_module)
+        world.call("patch", "/api/open-finance/settings", json={"auto_record": False})
+        world.fake.add_tx(pluggy_account, salary(status="POSTED", tx_id="sal-c"), bank_tx(-5, "2026-11-30", "CAFE"))
+        world.sync(item_id)
+        [item] = [item for item in world.pending() if item["amount"] == 1680]
+        world.approve(item)
+        world.fake.add_tx(pluggy_account, portability(tx_id="port-c"))
+        world.sync(item_id)
+        world.sync(item_id)
+        [account] = world.overview()["items"][0]["accounts"]
+        assert [row["reason"] for row in account["check"]["conflicts"]] == ["vanished"]
+        assert self._amounts(world, mine) == [("INCOME", 1680.0)]
+
+    def test_a_renewed_connection_records_neither_side(self, world, user, monkeypatch, invoices_module):
+        """Os dois lados esperavam o mapeamento: o repasse ja anulado virava uma despesa."""
+        item_id, pluggy_account, mine = self._pair(world, monkeypatch, invoices_module)
+        rows = [{**raw, "id": f"{raw['id']}-novo"} for raw in world.fake.transactions[pluggy_account]]
+        world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+        pluggy_item = world.fake.add_item("Itaú")
+        renewed = world.fake.add_account(pluggy_item, "BANK", number="9")
+        world.fake.add_tx(renewed, *rows)
+        body = world.connect(pluggy_item)
+        [account] = next(item for item in body["items"] if item["id"] == body["item_id"])["accounts"]
+        world.map(account["id"], account_id=mine)
+        world.sync(body["item_id"])
+        assert self._amounts(world, mine) == [("EXPENSE", 5.0)]
+        assert_identity(user["id"])

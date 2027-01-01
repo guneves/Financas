@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { transactionEditForm, transactionEditPayload, transferEditError } from './transactionEdit.js'
+import { changedFields, transactionEditForm, transactionEditPayload, transferEditError } from './transactionEdit.js'
 
 const transfer = {
   id: 't', type: 'TRANSFER', amount: 500, date: '2026-10-10', description: 'Reserva',
@@ -74,4 +74,15 @@ test('a conversion needs another account', () => {
   assert.match(transferEditError(row, form({ type: 'TRANSFER', transfer_account_id: 'a' })), /diferente/)
   assert.equal(transferEditError(row, form({ type: 'TRANSFER', transfer_account_id: 'b' })), '')
   assert.equal(transferEditError(row, form({ type: 'EXPENSE', transfer_account_id: '' })), '')
+})
+
+test('so vai o que mudou: corrigir a descricao em uma aba antiga nao desfaz o valor corrigido em outra', () => {
+  const row = { id: 'e', type: 'EXPENSE', amount: 100, date: '2026-12-28', description: 'Mercado', account_id: 'a', category_id: 'c' }
+  const edit = (change, amount = 100) => changedFields(row, transactionEditPayload(row, { ...transactionEditForm(row), ...change }, amount))
+  assert.deepEqual(edit({ description: 'Feira' }), { description: 'Feira' })
+  assert.deepEqual(edit({}, 150), { amount: 150 })
+  assert.deepEqual(edit({ date: '2026-12-27', type: 'INCOME', category_id: 'x' }), { date: '2026-12-27', type: 'INCOME', category_id: 'x' })
+  assert.deepEqual(edit({}), {})
+  // Virar transferencia continua levando as duas contas.
+  assert.deepEqual(edit({ type: 'TRANSFER', transfer_account_id: 'b' }), { type: 'TRANSFER', account_id: 'a', transfer_account_id: 'b' })
 })

@@ -95,12 +95,14 @@ export function useOutbox() {
   return useSyncExternalStore(subscribe, getSnapshot)
 }
 
+// A fila guardada e das abas todas: outra pode ter enviado, corrigido ou
+// descartado um item. Relida antes e depois de cada envio, nunca so da memoria.
 async function load() {
   try {
     setItems((await backend.all()) || [])
   } catch (error) {
     console.warn('Fila de envio indisponivel:', error)
-    setItems([])
+    if (!loaded) setItems([])
   }
   loaded = true
 }
@@ -118,7 +120,10 @@ async function removeItem(clientId) {
 // O resultado de um envio so vale para a versao enviada (OutboxSender.java no
 // APK): corrigido no meio do envio, o item fica pendente e a proxima rodada
 // compara com o que o servidor gravou; descartado, nao volta para a fila.
-const unchanged = (sent) => items.includes(sent)
+const unchanged = (sent) => {
+  const now = items.find((entry) => entry.client_id === sent.client_id)
+  return Boolean(now) && JSON.stringify(now) === JSON.stringify(sent)
+}
 
 async function markAttention(sent, message) {
   if (unchanged(sent)) await save({ ...sent, status: NEEDS_ATTENTION, last_error: message })
@@ -135,6 +140,7 @@ export async function enqueue({ kind, payload }) {
 // em outboxRules.js; o "+ Novo" nativo grava o mesmo item pelo OutboxRules.java).
 // null: o item saiu da fila (foi enviado) com o formulario aberto.
 export async function updateItem(clientId, { kind, payload }) {
+  await load()
   const current = items.find((entry) => entry.client_id === clientId)
   if (!current) return null
   const next = editedItem(current, { kind, payload })
@@ -152,7 +158,7 @@ export function flush({ retryAttention = false } = {}) {
   if (flushing) return flushing
   flushing = (async () => {
     const summary = { sent: 0, kept: 0, attention: 0, stopped: '' }
-    if (!loaded) await load()
+    await load()
     const queue = getSnapshot().filter((item) => item.status === PENDING || retryAttention)
     if (!queue.length) return summary
     if (!getStoredAuth()?.access_token) {
@@ -164,9 +170,11 @@ export function flush({ retryAttention = false } = {}) {
     for (let index = 0; index < queue.length; index += 1) {
       // A versao de agora: corrigido desde o comeco da rodada, vai o corrigido;
       // descartado, ou de quem ja saiu da sessao, nao vai.
+      if (index) await load()
       const item = getSnapshot().find((entry) => entry.client_id === queue[index].client_id)
       if (!item) continue
       const result = await backend.send(item)
+      await load()
       const outcome = outcomeOf(result)
       if (outcome === 'done' && item.edited && deliveredDiffers(item, result.data)) {
         // A primeira tentativa tinha chegado e a resposta se perdeu: o servidor
@@ -218,7 +226,8 @@ export async function startOutbox() {
   if (started) return
   started = true
   await load()
-  const tryFlush = () => {
+  const tryFlush = async () => {
+    await load()
     if (getSnapshot().some((item) => item.status === PENDING)) flush().catch(() => {})
   }
   window.addEventListener('online', tryFlush)

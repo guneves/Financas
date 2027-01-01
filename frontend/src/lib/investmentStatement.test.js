@@ -10,7 +10,8 @@ import {
   statementTotals,
 } from './investmentStatement.js'
 
-const buy = { id: 'm1', asset_class: 'STOCKS', ticker_or_name: 'BBAS3', quantity: 10, average_price: 20, fee_amount: 1, metadata: { purchase_date: '2026-03-01' } }
+// Uma compra da Pluggy: o preco do pregao, com a taxa a parte.
+const buy = { id: 'm1', asset_class: 'STOCKS', ticker_or_name: 'BBAS3', quantity: 10, average_price: 20, fee_amount: 1, metadata: { purchase_date: '2026-03-01', source: 'open_finance' } }
 const sale = { id: 'm2', asset_class: 'STOCKS', ticker_or_name: 'BBAS3', quantity: -5, average_price: 20, realized_net_proceeds: 120, metadata: { sale_date: '2026-05-01', sale_price: 25 } }
 const bonus = { id: 'm3', asset_class: 'STOCKS', ticker_or_name: 'ITSA4', quantity: 2, average_price: 0, metadata: { purchase_date: '2026-03-01', corporate_action_id: 'ca' } }
 const redemption = { id: 'm4', asset_class: 'FIXED_INCOME', ticker_or_name: 'LCI', quantity: -1, current_price: 1000, metadata: { is_redemption: true, redemption_date: '2026-04-01' } }
@@ -24,6 +25,17 @@ test('a compra sai com a taxa, a venda entra pelo liquido, bonificacao e zero', 
   assert.equal(movementEntry(sale).kind, 'Venda')
   assert.equal(movementEntry(bonus).amount, 0)
   assert.equal(movementEntry(bonus).kind, 'Bonificação')
+})
+
+test('a compra digitada ja traz a taxa no preco: 10 x 100 + 5 sai 1.005, como na conta', () => {
+  const typed = { id: 'm5', asset_class: 'STOCKS', ticker_or_name: 'BBAS3', quantity: 10, average_price: 100.5, fee_amount: 5, metadata: { purchase_date: '2026-03-01', other_costs: 5 } }
+  assert.equal(movementEntry(typed).amount, -1005)
+  // A mesma, vinda da Pluggy: 100 no pregao e a taxa a parte.
+  assert.equal(movementEntry({ ...typed, average_price: 100, metadata: { ...typed.metadata, source: 'open_finance' } }).amount, -1005)
+  // Renda fixa: o valor gravado traz a taxa nos dois casos.
+  const bond = { ...typed, asset_class: 'FIXED_INCOME', quantity: 1, average_price: 1005 }
+  assert.equal(movementEntry(bond).amount, -1005)
+  assert.equal(movementEntry({ ...bond, metadata: { source: 'open_finance' } }).amount, -1005)
 })
 
 test('a operacao leva o id para ser excluida; bonificacao nao se exclui', () => {

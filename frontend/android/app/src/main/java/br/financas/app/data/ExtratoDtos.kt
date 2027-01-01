@@ -95,6 +95,7 @@ data class InvestmentMovementDto(
     @SerialName("fee_amount") val feeAmount: Money? = null,
     @SerialName("realized_fee_amount") val realizedFeeAmount: Money? = null,
     @SerialName("realized_net_proceeds") val realizedNetProceeds: Money? = null,
+    @SerialName("transaction_date") val transactionDate: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val metadata: JsonObject? = null,
 )

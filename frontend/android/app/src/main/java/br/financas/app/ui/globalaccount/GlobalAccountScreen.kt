@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.financas.app.ui.components.AmountRow
 import br.financas.app.R
 import br.financas.app.data.AccountDto
 import br.financas.app.core.formatCurrency
@@ -221,42 +222,49 @@ private fun StatementRow(row: GlobalAccount.Row, currency: String, viewModel: Gl
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    transaction.description.orEmpty().ifBlank { row.counterpart.orEmpty() },
-                    fontWeight = FontWeight.Medium,
-                    color = palette.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-            val rate = GlobalAccount.impliedRate(row)
-            val from = stringResource(R.string.global_from)
-            val to = stringResource(R.string.global_to)
-            val detail = buildString {
-                append(formatDateBR(transaction.date))
-                if (transaction.type == "TRANSFER" && row.counterpart != null) {
-                    append(" · ")
-                    append(if (row.direction > 0) from else to)
-                    append(" ")
-                    append(row.counterpart)
+        AmountRow(
+            gap = 10.dp,
+            start = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            transaction.description.orEmpty().ifBlank { row.counterpart.orEmpty() },
+                            fontWeight = FontWeight.Medium,
+                            color = palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    val rate = GlobalAccount.impliedRate(row)
+                    val from = stringResource(R.string.global_from)
+                    val to = stringResource(R.string.global_to)
+                    val detail = buildString {
+                        append(formatDateBR(transaction.date))
+                        if (transaction.type == "TRANSFER" && row.counterpart != null) {
+                            append(" · ")
+                            append(if (row.direction > 0) from else to)
+                            append(" ")
+                            append(row.counterpart)
+                        }
+                        row.sourceAmount?.let { append(" · saiu ").append(PrivacyText.money(it, viewModel.hidden)) }
+                        rate?.let { append(" · ").append(formatCurrency(it)).append(" por ").append(currency) }
+                    }
+                    Text(detail, fontSize = 12.sp, color = palette.muted)
                 }
-                row.sourceAmount?.let { append(" · saiu ").append(PrivacyText.money(it, viewModel.hidden)) }
-                rate?.let { append(" · ").append(formatCurrency(it)).append(" por ").append(currency) }
-            }
-            Text(detail, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (row.pending) {
-            Text(stringResource(R.string.global_pending_value, currency), fontSize = 13.sp, color = palette.warning)
-        } else {
-            Text(
-                if (viewModel.hidden) MASKED_FOREIGN else formatSignedForeignCurrency(row.native, row.direction, currency),
-                fontWeight = FontWeight.SemiBold,
-                color = if (row.direction > 0) palette.gain else palette.text,
-                maxLines = 1,
-            )
-        }
+            },
+            amount = {
+                if (row.pending) {
+                    Text(stringResource(R.string.global_pending_value, currency), fontSize = 13.sp, color = palette.warning)
+                } else {
+                    Text(
+                        if (viewModel.hidden) MASKED_FOREIGN else formatSignedForeignCurrency(row.native, row.direction, currency),
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (row.direction > 0) palette.gain else palette.text,
+                        maxLines = 1,
+                    )
+                }
+            },
+        )
     }
 }

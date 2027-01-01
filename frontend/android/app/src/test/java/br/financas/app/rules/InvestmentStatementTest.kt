@@ -26,9 +26,10 @@ class InvestmentStatementTest {
     private fun assertMoney(expected: String, actual: BigDecimal) =
         assertEquals("$actual", 0, money(expected).compareTo(actual))
 
+    // Uma compra da Pluggy: o preco do pregao, com a taxa a parte.
     private val buy = InvestmentMovementDto(
         id = "m1", assetClass = "STOCKS", tickerOrName = "BBAS3", quantity = money("10"), averagePrice = money("20"),
-        feeAmount = money("1"), metadata = buildJsonObject { put("purchase_date", "2026-03-01") },
+        feeAmount = money("1"), metadata = buildJsonObject { put("purchase_date", "2026-03-01"); put("source", "open_finance") },
     )
     private val sale = InvestmentMovementDto(
         id = "m2", assetClass = "STOCKS", tickerOrName = "BBAS3", quantity = money("-5"), averagePrice = money("20"),
@@ -65,6 +66,22 @@ class InvestmentStatementTest {
         id = date + amount, source = InvestmentStatement.MOVEMENT, date = date, title = "", kind = "",
         quantity = null, unitPrice = null, amount = money(amount), scheduled = scheduled,
     )
+
+    // node: 'a compra digitada ja traz a taxa no preco: 10 x 100 + 5 sai 1.005, como na conta'
+    @Test
+    fun aTypedBuyAlreadyHasTheFeeInThePrice() {
+        val typed = buy.copy(
+            averagePrice = money("100.5"), feeAmount = money("5"),
+            metadata = buildJsonObject { put("purchase_date", "2026-03-01"); put("other_costs", 5) },
+        )
+        assertMoney("-1005", movementEntry(typed).amount)
+        // A mesma, vinda da Pluggy: 100 no pregao e a taxa a parte.
+        assertMoney("-1005", movementEntry(typed.copy(averagePrice = money("100"), metadata = buy.metadata)).amount)
+        // Renda fixa: o valor gravado traz a taxa nos dois casos.
+        val bond = typed.copy(assetClass = "FIXED_INCOME", quantity = money("1"), averagePrice = money("1005"))
+        assertMoney("-1005", movementEntry(bond).amount)
+        assertMoney("-1005", movementEntry(bond.copy(metadata = buy.metadata)).amount)
+    }
 
     // node: 'a compra sai com a taxa, a venda entra pelo liquido, bonificacao e zero'
     @Test
@@ -145,12 +162,22 @@ class InvestmentStatementTest {
         assertEquals(listOf("mov:m1", "prov:p3"), ids)
     }
 
+    // node: 'sem data no metadata vale a gravada na operacao, nao o created_at em UTC'
+    @Test
+    fun withoutATypedDateTheSavedOneCountsNotCreatedAt() {
+        val late = buy.copy(metadata = buildJsonObject { }, transactionDate = "2026-06-30", createdAt = "2026-07-01T01:30:00.000Z")
+        assertEquals("2026-06-30", movementEntry(late).date)
+        assertEquals("2026-06-10", movementEntry(late.copy(metadata = buildJsonObject { put("purchase_date", "2026-06-10") })).date)
+    }
+
     // Sem par no node: o detailText de ExtratoInvestimentos.jsx.
     @Test
     fun theDetailLineHasQuantityPriceAndTax() {
         assertEquals("10 un. · R$ 20,00", InvestmentStatement.detailText(movementEntry(buy)))
         assertEquals("10 cotas · R$ 1,00/cota · IR R$ 1,75", InvestmentStatement.detailText(proceedEntry(paid, "2026-10-16")))
         assertEquals("", InvestmentStatement.detailText(movementEntry(redemption)))
+        // Cripto: 1 satoshi nao pode sair como 0.
+        assertEquals("0,00000001 un. · R$\u00A020,00", InvestmentStatement.detailText(movementEntry(buy.copy(quantity = BigDecimal("0.00000001")))))
     }
 
     /** O modo privado esconde as cotas tambem: com a cotacao, que e publica, elas dao o valor. */

@@ -31,11 +31,12 @@ As chamadas a Pluggy acontecem fora da transacao do banco; a escrita vem
 depois, numa so.
 """
 
+import time
 from datetime import datetime, timedelta
 
 from applog import get_logger
 from dates import parse_iso_date
-from db import get_db, new_id, row_to_dict, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, utc_timestamp
 from money import rounded_money
 from services import (
     balance_yield,
@@ -219,10 +220,18 @@ def register_item(current_user_id, pluggy_item_id, first_pull=True):
         raise ValidationError("A Pluggy nao reconheceu esta conexao.")
     accounts = client().list_accounts(pluggy_item_id)
     with get_db() as conn:
+        begin_write(conn)  # dois usuarios ao mesmo tempo nao registram a mesma conexao
         existing = conn.execute(
             "SELECT id FROM open_finance_items WHERE user_id = ? AND pluggy_item_id = ?",
             (current_user_id, pluggy_item_id),
         ).fetchone()
+        if not existing and conn.execute(
+            "SELECT 1 FROM open_finance_items WHERE pluggy_item_id = ? AND user_id <> ?",
+            (pluggy_item_id, current_user_id),
+        ).fetchone():
+            # As chaves da Pluggy sao do servidor: o id bastava para ler o banco de outro
+            # usuario. A mensagem e a de um id desconhecido: nao diz que ele existe.
+            raise ValidationError("A Pluggy nao reconheceu esta conexao.")
         if existing:
             of_item_id = existing["id"]
             conn.execute(
@@ -584,11 +593,23 @@ def sync_user(current_user_id):
     return results
 
 
+# Uma conexao que nunca foi lida e cuja leitura falhou: de quanto em quanto tempo tentar.
+FIRST_PULL_RETRY_SECONDS = 15 * 60
+
+
+def _first_pull_is_due(item, pluggy_item):
+    """Nunca lida e o banco ja terminou: puxa agora, e, se a leitura falhou, de novo
+    a cada FIRST_PULL_RETRY_SECONDS (esperava a busca automatica, ate 6 h)."""
+    if pluggy_item.get("status") != "UPDATED":
+        return False
+    return not item["last_sync_error"] or time.time() - _seconds(item["updated_at"]) >= FIRST_PULL_RETRY_SECONDS
+
+
 def sync_fresh_items(current_user_id):
     """O que a Pluggy acabou de trazer do banco entra ja (dono, 2026-11-01:
     "toda transacao, no momento em que chega"): um GET /items/{id} por conexao
     (so leitura, nao gasta o limite do CPF como o PATCH) e, se `lastUpdatedAt`
-    andou desde o nosso ultimo pull, o pull dessa conexao. Devolve
+    andou desde o nosso ultimo pull (ou a conexao nunca foi lida), o pull dessa conexao. Devolve
     {of_item_id: resultado} so das puxadas."""
     if not is_configured():
         return {}
@@ -603,9 +624,10 @@ def sync_fresh_items(current_user_id):
             logger.warning(f"Open Finance: a Pluggy nao respondeu o item {item['id']}: {exc}")
             continue
         stamp = pluggy_item.get("lastUpdatedAt")
-        if not stamp or not item["last_sync_at"]:
-            continue
-        if _seconds(stamp) <= _seconds(item["pluggy_updated_at"]):
+        if not item["last_sync_at"]:
+            if not _first_pull_is_due(item, pluggy_item):
+                continue
+        elif not stamp or _seconds(stamp) <= _seconds(item["pluggy_updated_at"]):
             continue
         try:
             results[item["id"]] = sync_item(current_user_id, item["id"])
@@ -628,7 +650,7 @@ def _parse_history_days(value):
         raise ValidationError("Informe os dias do histórico.")
     try:
         days = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValidationError("Informe os dias do histórico.") from exc
     if not 1 <= days <= MAX_FIRST_SYNC_DAYS:
         raise ValidationError(f"O histórico vai de 1 a {MAX_FIRST_SYNC_DAYS} dias.")

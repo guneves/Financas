@@ -9,6 +9,7 @@
 """
 
 import importlib
+import time
 import threading
 
 import pytest
@@ -135,6 +136,51 @@ class TestConnect:
         monkeypatch.setattr(inbox, "ingest", original)
         assert item_id in service.sync_fresh_items(user["id"])
         assert sorted(entry["amount"] for entry in world.pending()) == [10, 11]
+
+    def test_a_connection_never_read_is_tried_again_soon_and_not_every_tick(self, world, user, monkeypatch):
+        """A primeira leitura falhou: com outro banco lido ha pouco, a conexao nova
+        esperava a busca de 6 h. Agora volta em FIRST_PULL_RETRY_SECONDS."""
+        connected(world)
+        service = importlib.import_module("services.open_finance")
+        inbox = importlib.import_module("services.open_finance_inbox")
+        refresh = importlib.import_module("services.open_finance_refresh")
+        refresh.reset_attempts()
+        start = time.time()
+        clock = [start]
+        monkeypatch.setattr(time, "time", lambda: clock[0])
+        refresh.refresh_all_users(start)
+        tries = []
+
+        def broken(*args, **kwargs):
+            tries.append(1)
+            raise KeyError("dado inesperado")
+
+        original = inbox.ingest
+        monkeypatch.setattr(inbox, "ingest", broken)
+        pluggy_item = world.fake.add_item("Banco do Brasil")
+        world.fake.add_tx(world.fake.add_account(pluggy_item, number="77"), bank_tx(-10, "2026-10-20", "CAFE"))
+        item_id = world.connect(pluggy_item)["item_id"]
+        assert len(tries) == 1
+        for minutes in (5, 10):
+            clock[0] = start + minutes * 60
+            refresh.refresh_all_users(clock[0])
+        assert len(tries) == 2  # ao conectar, e na busca automatica (nunca lida: vencida)
+        clock[0] = start + service.FIRST_PULL_RETRY_SECONDS + 60
+        monkeypatch.setattr(inbox, "ingest", original)
+        assert item_id in refresh.refresh_all_users(clock[0])[user["id"]]
+        item = next(entry for entry in world.overview()["items"] if entry["id"] == item_id)
+        assert item["last_sync_at"] and item["last_sync_error"] is None
+        assert item["accounts"][0]["unmapped_count"] == 1
+
+    def test_a_connection_still_updating_is_read_when_the_bank_ends(self, world, user):
+        service = importlib.import_module("services.open_finance")
+        pluggy_item = world.fake.add_item("Itaú")
+        world.fake.items[pluggy_item]["status"] = "UPDATING"
+        world.fake.add_account(pluggy_item)
+        item_id = world.connect(pluggy_item)["item_id"]
+        assert service.sync_fresh_items(user["id"]) == {}
+        world.fake.items[pluggy_item]["status"] = "UPDATED"
+        assert item_id in service.sync_fresh_items(user["id"])
 
     def test_a_connect_token_to_fix_an_item(self, world):
         pluggy_item = world.fake.add_item()
@@ -348,3 +394,35 @@ def test_an_id_that_is_not_text_is_refused_never_a_500(world, value):
     world.call("post", "/api/open-finance/connect-token", expected=400, json={"item_id": value})
     world.call("post", "/api/open-finance/check/record", expected=400, json={"row_id": value})
     world.call("post", "/api/open-finance/check/confirm", expected=400, json={"table": "transactions", "id": value})
+
+
+class TestAnotherUsersConnection:
+    """As chaves da Pluggy sao do servidor: o id de uma conexao bastava para outro
+    usuario ligar o banco de alguem e ler o extrato (2026-12-29)."""
+
+    def _theirs(self, world, other_user, pluggy_item):
+        return world.client.post("/api/open-finance/items", json={"pluggy_item_id": pluggy_item}, headers=other_user["headers"])
+
+    @pytest.mark.parametrize("disconnected", [False, True])
+    def test_it_is_refused_without_saying_whose_it_is(self, world, user, other_user, disconnected):
+        item_id, pluggy_item, made = connected(world)
+        world.fake.add_tx(made["bank"][0], bank_tx(-10, "2026-10-20", "SEGREDO"))
+        world.sync(item_id)
+        if disconnected:
+            kept = world.fake.items[pluggy_item]
+            world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+            world.fake.items[pluggy_item] = kept  # a Pluggy nao apagou
+        refused = self._theirs(world, other_user, pluggy_item)
+        assert refused.status_code == 400
+        assert user["id"] not in refused.get_data(as_text=True) and "usu" not in refused.get_data(as_text=True)
+        with importlib.import_module("db").get_db() as conn:
+            for table in ("open_finance_items", "open_finance_accounts", "open_finance_transactions"):
+                assert not conn.execute(f"SELECT 1 FROM {table} WHERE user_id = ?", (other_user["id"],)).fetchall()
+
+    def test_the_owner_connects_his_own_again(self, world):
+        item_id, pluggy_item, _made = connected(world)
+        assert world.connect(pluggy_item)["item_id"] == item_id
+        kept = world.fake.items[pluggy_item]
+        world.call("delete", f"/api/open-finance/items/{item_id}", json={"confirm": "Itaú"})
+        world.fake.items[pluggy_item] = kept
+        assert world.connect(pluggy_item)["item_id"] == item_id

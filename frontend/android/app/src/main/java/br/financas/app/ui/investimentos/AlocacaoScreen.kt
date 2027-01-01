@@ -48,6 +48,7 @@ import br.financas.app.ui.components.EmptyState
 import br.financas.app.ui.components.Field
 import br.financas.app.ui.components.ListSkeleton
 import br.financas.app.ui.components.Panel
+import br.financas.app.ui.components.expandedState
 import br.financas.app.ui.lancamentos.moneyOrMasked
 import br.financas.app.ui.components.HowItWorks
 import br.financas.app.ui.planejar.LoadAlerts
@@ -195,7 +196,7 @@ private fun ClassRow(item: AllocationClassDto, viewModel: AlocacaoViewModel, has
     val open = item.assetClass in viewModel.openClasses
     HorizontalDivider(color = palette.border, modifier = Modifier.padding(top = 12.dp))
     Column(
-        Modifier.fillMaxWidth().clickable { viewModel.toggleClass(item.assetClass) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable { viewModel.toggleClass(item.assetClass) }.expandedState(open).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,7 +293,7 @@ private fun SectorRow(sector: SectorDto, color: androidx.compose.ui.graphics.Col
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { viewModel.toggleSector(key) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { viewModel.toggleSector(key) }.expandedState(open),
     ) {
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Column(Modifier.weight(1f)) {

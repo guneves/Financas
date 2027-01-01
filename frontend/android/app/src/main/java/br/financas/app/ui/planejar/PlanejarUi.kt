@@ -64,6 +64,7 @@ import br.financas.app.ui.components.TopTab
 import br.financas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import java.math.BigDecimal
 
 /** As abas de Planejar (lib/navigation.js): Orcamento, Recorrentes, Metas. */
@@ -229,6 +230,7 @@ fun PlanejarScaffold(
     notices: SharedFlow<String>,
     onRefresh: () -> Unit,
     topBar: @Composable () -> Unit,
+    changes: Flow<Unit> = emptyFlow(),
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -236,7 +238,11 @@ fun PlanejarScaffold(
     val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { onRefresh() }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            onRefresh()
+            // Com a tela na frente, o que mudou por tras (a cotacao de um Salvar) relê na hora.
+            changes.collect { onRefresh() }
+        }
     }
     LaunchedEffect(notices) {
         notices.collect { message ->

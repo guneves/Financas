@@ -39,7 +39,8 @@ fun HowItWorks(text: String, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { open = !open },
+                .clickable(role = Role.Button) { open = !open }
+                .expandedState(open),
         ) {
             Icon(AppIcons.Info, null, tint = palette.muted, modifier = Modifier.size(16.dp))
             Text(stringResource(R.string.plan_how_it_works), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette["zinc-600"])

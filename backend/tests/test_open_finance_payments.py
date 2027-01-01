@@ -82,6 +82,35 @@ class TestWhichCard:
         assert_identity(user["id"])
 
 
+    def _paid_card(self, bank):
+        [payment] = bank.payments().values()
+        return next(number for number, card in bank.cards.items() if payment["source_id"].startswith(f"{card}:"))
+
+    def test_a_covered_invoice_of_the_first_card_does_not_take_it(self, world, user):
+        """Dois cartoes no mesmo banco: a fatura do primeiro, ja coberta por um credito,
+        ficava com o pagamento da do segundo, que continuava aberta."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10")],
+                    first=[refund(100, "2026-08-20"), bought(100, "2026-09-20")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+        assert_identity(user["id"])
+
+    def test_the_whole_invoice_comes_before_what_is_left_of_another(self, world, user):
+        bank = Bank(world, bank=[bill(100, "2026-10-10")],
+                    first=[refund(50, "2026-08-20"), bought(150, "2026-09-20")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+
+    def test_the_card_that_received_it_wins_over_an_equal_invoice(self, world, user):
+        """O credito no cartao prova qual foi pago: o mesmo valor na fatura do outro nao o toma."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10")], first=[bought(100, "2026-09-20")],
+                    second=[bought(101, "2026-09-20"), received(100, "2026-10-10")])
+        bank.sync()
+        assert self._paid_card(bank) == "2222"
+        assert rows_of("cc_expenses", "card_id = ?", (bank.cards["1111"],))[0]["status"] == "OPEN"
+        assert_identity(user["id"])
+
+
 def refund(amount, day):
     return card_tx(-amount, day, "ESTORNO LOJA", docs_sign=True)
 
@@ -280,6 +309,46 @@ class TestPaymentGoneFromTheBank:
         assert again["amount"] == 100
         assert rows_of("cc_expenses", "card_id = ?", (bank.cards["1111"],))[0]["paid_by"] == again["id"]
         assert self._warned(bank) == []
+        assert_identity(user["id"])
+
+    def test_undone_while_the_bank_listed_it_stays_undone(self, world, user):
+        """O dono desfez com o pagamento no banco: sumir e voltar depois nao muda a decisao."""
+        bank, payment = self._paid(world)
+        world.call("delete", f"/api/cc-expenses/payments/{payment['id']}")
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-10", tx_id="pago"))
+        self._bank_moves_on(bank, 2)
+        assert bank.payments() == {} and self._warned(bank) == []
+
+    def test_another_payment_of_that_day_does_not_take_its_entry(self, world, user):
+        """O de R$ 500, do outro cartao, ficava com o lancamento de R$ 100 que sumiu."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],
+                    first=[bought(100, "2026-09-20"), received(100, "2026-10-10")], second=[bought(500, "2026-09-20")])
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.second, received(500, "2026-10-10"))
+        world.fake.add_tx(bank.bank, bill(500, "2026-10-10", tx_id="outro"))
+        self._bank_moves_on(bank, 2)
+        paid = [(row["amount"], row["source_id"].split(":")[0]) for row in world.transactions(bank.account)
+                if row["source_type"] == "CC_INVOICE_PAYMENT"]
+        assert sorted(paid) == [(100, bank.cards["1111"]), (500, bank.cards["2222"])]
+        assert_identity(user["id"])
+
+    def test_back_after_an_equal_one_took_its_entry_both_count(self, world, user):
+        """O banco lista os dois: sao dois pagamentos, e o que voltou nao e engolido."""
+        bank = Bank(world, bank=[bill(100, "2026-10-10", tx_id="pago"), bank_tx(-5, "2026-10-12", "CAFE")],
+                    first=[bought(100, "2026-09-20"), received(100, "2026-10-10")], second=[bought(100, "2026-09-20")])
+        bank.sync()
+        self._gone(bank, times=3)
+        world.fake.add_tx(bank.second, received(100, "2026-10-12"))
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-12", tx_id="outro"))
+        self._bank_moves_on(bank, 2)
+        world.fake.add_tx(bank.bank, bill(100, "2026-10-10", tx_id="pago"))
+        self._bank_moves_on(bank, 2)
+        assert sorted(bank.payments()) == ["2026-10-10", "2026-10-12"]
+        for card in bank.cards.values():
+            assert rows_of("cc_expenses", "card_id = ?", (card,))[0]["status"] == "PAID"
         assert_identity(user["id"])
 
     def test_the_balance_proof_never_deletes_it(self, world):

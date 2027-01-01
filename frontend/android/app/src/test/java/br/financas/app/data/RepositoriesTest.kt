@@ -236,4 +236,27 @@ class RepositoriesTest {
             fetcher.paths,
         )
     }
+
+    /** Corrigir a taxa de um titulo refaz o valor por tras: a tela aberta so sabe por aqui. */
+    @Test
+    fun theOpenScreenHearsWhenAQuoteChanged() = runTest {
+        var answer = """{"updated_count":0}"""
+        val repo = InvestimentosRepository(
+            reader = reader(FakeFetcher { "{}" }, MemoryCache()),
+            fetcher = FakeFetcher { "{}" },
+            sender = Sender { _, _, _ -> answer },
+            files = object : FileApi {
+                override suspend fun upload(path: String, field: String, fileName: String, mimeType: String, bytes: ByteArray) = error("sem upload")
+                override suspend fun download(path: String) = error("sem download")
+            },
+        )
+        var changes = 0
+        val listening = launch(UnconfinedTestDispatcher(testScheduler)) { repo.quotesChanged.collect { changes++ } }
+        repo.updatePrices(mapOf("investment_id" to "m1"))
+        assertEquals(0, changes)
+        answer = """{"updated_count":1}"""
+        repo.updatePrices(mapOf("investment_id" to "m1"))
+        assertEquals(1, changes)
+        listening.cancel()
+    }
 }

@@ -10,6 +10,7 @@ as mesmas operacoes da corretora, com outras ids. O que estes testes protegem:
 """
 
 import importlib
+import time
 from datetime import date
 
 import pytest
@@ -251,3 +252,113 @@ def test_an_entry_the_owner_deleted_does_not_come_back_with_another_id(world, us
         itau.sync()
     assert [row["amount"] for row in world.transactions()] == [1.0]
     assert world.pending() == []
+
+
+@pytest.mark.parametrize("how", ["other_id", "gone_then_other_id", "renewed", "gone_then_renewed"])
+def test_an_expense_the_owner_called_a_transfer_stays_one(world, user, how):
+    """O dono disse que a saida "Servicos" foi para outra conta dele: de volta com
+    outra id, ou por uma conexao nova, ela nao vira tambem uma despesa."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "CAFE")])
+    auto_on(world)
+    service = bank_tx(-50, "2026-10-20", "PAGAMENTO", category_id="16000000", tx_id="servico")
+    world.fake.add_tx(itau.bank_pluggy, service)
+    itau.sync()
+    [row] = [row for row in world.transactions() if row["amount"] == 50]
+    world.call("patch", f"/api/transactions/{row['id']}", json={
+        "type": "TRANSFER", "account_id": itau.account, "transfer_account_id": world.account("Vale"),
+    })
+    everything = list(world.fake.transactions[itau.bank_pluggy])
+    if how != "renewed":
+        world.fake.drop_tx(itau.bank_pluggy, "servico")
+    if how.startswith("gone"):
+        itau.sync()
+    if how.endswith("renewed"):
+        itau.disconnect()
+        itau.connect(renewed(everything))
+    else:
+        world.fake.add_tx(itau.bank_pluggy, {**service, "id": "outra"})
+        itau.sync()
+    assert [(row["id"], row["type"]) for row in world.transactions() if row["amount"] == 50] == [(row["id"], "TRANSFER")]
+    assert_identity(user["id"])
+
+
+def test_a_purchase_another_equal_one_took_over_is_not_lost(world, user):
+    """Num pull sem o primeiro cafe, o segundo (igual) passou por ele com outra id. O
+    banco lista os dois de novo: sao dois, e o primeiro era ignorado para sempre."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "PAO")])
+    auto_on(world)
+    first = bank_tx(-10, "2026-10-20", "CAFE", tx_id="primeiro")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    world.fake.drop_tx(itau.bank_pluggy, "primeiro")
+    world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-21", "CAFE", tx_id="segundo"))
+    itau.sync()
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    assert sorted(row["amount"] for row in world.transactions()) == [5.0, 10.0, 10.0]
+    assert_identity(user["id"])
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_an_id_the_bank_takes_back_is_the_same_movement(world, user, pending):
+    itau = Itau(world)
+    itau.connect([bank_tx(-5, "2026-10-22", "PAO")])
+    auto_on(world)
+    first = bank_tx(-10, "2026-10-20", "CAFE", tx_id="primeiro", status="PENDING" if pending else "POSTED")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    [row] = [row for row in world.transactions() if row["amount"] == 10]
+    world.fake.drop_tx(itau.bank_pluggy, "primeiro")
+    world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-20", "CAFE", tx_id="segundo"))
+    itau.sync()
+    if not pending:
+        world.fake.drop_tx(itau.bank_pluggy, "segundo")
+    world.fake.add_tx(itau.bank_pluggy, first)
+    itau.sync()
+    assert [row["id"] for row in world.transactions() if row["amount"] == 10] == [row["id"]]
+    assert_identity(user["id"])
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="so o Unix troca o fuso do processo")
+def test_the_window_of_a_connection_made_at_night_counts_from_the_local_day(world, user, monkeypatch, invoices_module):
+    """Conectada as 22 h (ja amanha em UTC): o primeiro dia da janela ficava fora dela, e
+    o cafe que o banco passou para o dia seguinte entrava de novo."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-01", "CAFE"), bank_tx(-7, "2026-10-01", "PAO")])
+    auto_on(world)
+    itau.sync()
+    itau.disconnect()
+    freeze(monkeypatch, date(2026, 10, 31))
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    time.tzset()
+    try:
+        itau.connect([])
+        with importlib.import_module("db").get_db() as conn:
+            conn.execute("UPDATE open_finance_accounts SET created_at = '2026-11-01T01:00:00.000Z' WHERE of_item_id = ?",
+                         (itau.item_id,))
+        world.fake.add_tx(itau.bank_pluggy, bank_tx(-10, "2026-10-02", "CAFE"))
+        itau.sync()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert sorted(row["amount"] for row in world.transactions()) == [7.0, 10.0]
+
+
+def test_the_search_among_old_connections_reads_only_their_days(world, user):
+    """Ela lia todas as transacoes do dono a cada linha nova: com 20 mil, a primeira
+    leitura de um banco levava 18 s segurando o banco de dados."""
+    itau = Itau(world)
+    itau.connect([bank_tx(-10, "2026-10-20", "CAFE", tx_id="cafe")])
+    inbox = importlib.import_module("services.open_finance_inbox")
+    with importlib.import_module("db").get_db() as conn:
+        row = dict(conn.execute("SELECT * FROM open_finance_transactions WHERE user_id = ?", (user["id"],)).fetchone())
+        account = inbox.fetch_account(conn, user["id"], row["of_account_id"])
+        asked = []
+        conn.set_trace_callback(asked.append)
+        assert inbox._retired_twin(conn, user["id"], row, account) is None
+        conn.set_trace_callback(None)
+        [query] = asked
+        plan = [step["detail"] for step in conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()]
+    assert any("idx_open_finance_transactions_account" in step and "date>" in step for step in plan), plan

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,7 +182,11 @@ fun SelectField(
                 .heightIn(min = 56.dp)
                 .semantics {
                     role = Role.Button
-                    if (contentDescription != null) this.contentDescription = contentDescription
+                    if (contentDescription != null) {
+                        this.contentDescription = contentDescription
+                        // O rotulo toma o lugar do texto no leitor de tela: a escolha vai como estado.
+                        stateDescription = selected?.label ?: placeholder.orEmpty()
+                    }
                 },
         ) {
             Row(
@@ -258,7 +263,10 @@ fun DateField(
             .heightIn(min = 56.dp)
             .semantics {
                 role = Role.Button
-                if (contentDescription != null) this.contentDescription = contentDescription
+                if (contentDescription != null) {
+                    this.contentDescription = contentDescription
+                    stateDescription = formatDateBR(value, "").ifEmpty { placeholder.orEmpty() }
+                }
             },
     ) {
         Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {

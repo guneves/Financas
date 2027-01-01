@@ -20,7 +20,7 @@ manda NET_WORTH; vira PORTFOLIO na gravacao.
 
 from asset_classes import ALLOWED_ASSET_CLASSES, ASSET_CLASS_LABELS
 from dates import month_key
-from db import get_db, new_id, row_to_dict, utc_timestamp
+from db import begin_write, get_db, new_id, row_to_dict, utc_timestamp
 from money import parse_money, rounded_money
 from services.invoices import local_today
 from services.portfolio import build_portfolio_snapshot, invested_assets, invested_net_balance
@@ -252,6 +252,7 @@ def create_goal(current_user_id, payload):
 
 def update_goal(current_user_id, goal_id, payload):
     with get_db() as conn:
+        begin_write(conn)  # o que o pedido nao mandou sai da linha como ela esta agora
         existing = fetch_goal(conn, current_user_id, goal_id)
         if not existing:
             return None

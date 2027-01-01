@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.financas.app.R
 import br.financas.app.core.formatDateBR
-import br.financas.app.core.formatDecimal
 import br.financas.app.core.formatPercent
+import br.financas.app.core.formatQuantity
 import br.financas.app.core.formatUnitCurrency
 import br.financas.app.core.monthLabel
 import br.financas.app.core.shortMonthLabel
@@ -325,7 +325,7 @@ private fun ProceedCard(item: ProceedDto, viewModel: ProventosViewModel) {
                         stringResource(
                             R.string.inv_proceed_per_unit,
                             if (hidden) br.financas.app.ui.home.HomeLogic.MASKED_CURRENCY else formatUnitCurrency(item.amountPerUnit),
-                            PrivacyText.quantity(formatDecimal(item.eligibleQuantity ?: BigDecimal.ZERO, 6), hidden),
+                            PrivacyText.quantity(formatQuantity(item.eligibleQuantity), hidden),
                         ) + " · "
                     }
                     Text(

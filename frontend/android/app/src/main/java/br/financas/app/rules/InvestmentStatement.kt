@@ -86,11 +86,13 @@ object InvestmentStatement {
         return text != "false" && text.toBigDecimalOrNull()?.signum() != 0
     }
 
+    // Sem data no metadata, a gravada (transaction_date): o created_at e UTC, e depois das 21h ele
+    // ja e o dia seguinte.
     private fun movementDate(movement: InvestmentMovementDto): String {
         val meta = movement.metadata
         return day(
             metaText(meta, "redemption_date") ?: metaText(meta, "sale_date")
-                ?: metaText(meta, "purchase_date") ?: movement.createdAt,
+                ?: metaText(meta, "purchase_date") ?: movement.transactionDate?.ifEmpty { null } ?: movement.createdAt,
         )
     }
 
@@ -108,6 +110,11 @@ object InvestmentStatement {
     private fun fees(movement: InvestmentMovementDto): BigDecimal =
         movement.realizedFeeAmount ?: movement.feeAmount ?: metaNumber(movement.metadata, "other_costs") ?: BigDecimal.ZERO
 
+    // O preco gravado de uma compra ja traz os custos dela (o formulario soma, e e o que a conta
+    // paga). A de renda variavel da Pluggy grava o preco do pregao, com a taxa a parte.
+    private fun feeOutsidePrice(movement: InvestmentMovementDto): Boolean =
+        metaText(movement.metadata, "source") == "open_finance" && movement.assetClass != "FIXED_INCOME"
+
     fun movementEntry(movement: InvestmentMovementDto): StatementEntry {
         val meta = movement.metadata
         val isFixed = movement.assetClass == "FIXED_INCOME"
@@ -120,7 +127,8 @@ object InvestmentStatement {
         val amount = when {
             isBonus -> BigDecimal.ZERO
             isSale -> movement.realizedNetProceeds ?: gross.subtract(cost).max(BigDecimal.ZERO)
-            else -> gross.add(cost).negate()
+            feeOutsidePrice(movement) -> gross.add(cost).negate()
+            else -> gross.negate()
         }
         val kind = when {
             isBonus -> "Bonificação"
@@ -198,7 +206,7 @@ object InvestmentStatement {
 
     /**
      * A linha de baixo (o detailText de ExtratoInvestimentos.jsx): "10 un. · R$ 20,00 · IR R$ 1,75";
-     * proventos em "cotas" e "/cota". A quantidade com ate 6 casas, como o toLocaleString de la;
+     * proventos em "cotas" e "/cota". A quantidade com ate 8 casas (cripto), como na Posicao;
      * [quantity] a escreve (a tela passa o que mascara no modo privado).
      */
     fun detailText(entry: StatementEntry, quantity: (String) -> String = { it }): String {
@@ -206,8 +214,7 @@ object InvestmentStatement {
         val proceed = entry.source == PROCEED
         val units = entry.quantity
         if (units != null && units.signum() != 0) {
-            val rounded = units.setScale(6, java.math.RoundingMode.HALF_UP)
-            parts += "${quantity(br.financas.app.core.formatQuantity(rounded))} ${if (proceed) "cotas" else "un."}"
+            parts += "${quantity(br.financas.app.core.formatQuantity(units))} ${if (proceed) "cotas" else "un."}"
         }
         val price = entry.unitPrice
         if (price != null && price.signum() != 0) parts += br.financas.app.core.formatUnitCurrency(price) + if (proceed) "/cota" else ""

@@ -299,6 +299,7 @@ def normalize_transaction(raw, account_type, charge_sign=1, include_pending=Fals
         "posted_on": local_moment(raw.get("date"))[0] if raw.get("date") else date_text,
         "bill_month": _bill_month(metadata.get("billForecastDate")),
         "original_currency": original_currency,
+        "pending": pending,
     }
 
 

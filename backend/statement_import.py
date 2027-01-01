@@ -255,7 +255,7 @@ def resolve_mapping(requested, header):
     for role, column in (requested or {}).items():
         if column in (None, ""):
             continue
-        if isinstance(column, int) or str(column).lstrip("-").isdigit():
+        if isinstance(column, int) or re.fullmatch(r"-?[0-9]+", str(column)):
             resolved[role] = int(column)
             continue
         wanted = normalize_text(column)
@@ -394,13 +394,33 @@ def ofx_tag(block, tag):
     return match.group(1).strip() if match else ""
 
 
+# Os escapes do OFX (SGML e XML); o & por ultimo, para "&amp;lt;" dar "&lt;".
+OFX_ESCAPES = (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&apos;", "'"), ("&amp;", "&"))
+
+
+def ofx_text(value):
+    for escaped, char in OFX_ESCAPES:
+        value = value.replace(escaped, char)
+    return value
+
+
+# Um lancamento do OFX acaba no </STMTTRN>, no comeco do proximo ou no fim da
+# lista: no SGML ha arquivo que nao fecha a tag. Procurar so o </STMTTRN> lia
+# esses como vazios e, sem nenhum no arquivo, ia ate o fim dele a cada
+# lancamento (180 KB seguravam o servidor por 18 s). O que nao tem fim nenhum e
+# um arquivo cortado, e o valor pode estar pela metade: fica de fora.
+OFX_TRANSACTION = re.compile(
+    r"<STMTTRN>(.*?)(?=</?STMTTRN>|</BANKTRANLIST>|</OFX>)", re.IGNORECASE | re.DOTALL,
+)
+
+
 def parse_ofx(content, *, invert_sign=False):
     """Le os <STMTTRN> de um OFX/OFC. FITID vira a chave de deduplicacao."""
     text = content or ""
     if "<STMTTRN>" not in text.upper():
         raise ImportError_("Arquivo OFX sem lancamentos (<STMTTRN>).")
 
-    blocks = re.findall(r"<STMTTRN>(.*?)</STMTTRN>", text, re.IGNORECASE | re.DOTALL)
+    blocks = OFX_TRANSACTION.findall(text)
     bank_account = ofx_tag(text, "ACCTID")
     rows = []
     for index, block in enumerate(blocks[:MAX_IMPORT_ROWS]):
@@ -424,7 +444,10 @@ def parse_ofx(content, *, invert_sign=False):
             "date": date_value,
             "amount": abs(amount),
             "type": "INCOME" if amount > 0 else "EXPENSE",
-            "description": description,
+            "description": ofx_text(description),
+            # Sem FITID a chave sai do texto do arquivo, como sempre saiu: lida
+            # sem os escapes, reimportar um arquivo antigo duplicaria a linha.
+            "source_description": description,
             "fitid": ofx_tag(block, "FITID") or None,
             "error": None,
         })
