@@ -377,10 +377,13 @@ def test_an_id_of_another_user_in_the_query_of_every_read_is_an_unknown_id(
     theirs, _ = two_owners
     ghost = str(uuid.uuid4())
 
+    # Sem rede nenhuma: com o Yahoo no ar, a primeira leitura traz "yfinance" e a segunda "cache".
     def offline(*_args, **_kwargs):
-        raise RuntimeError("sem rede no teste")
+        raise OSError("sem rede no teste")
 
     monkeypatch.setattr(importlib.import_module("gov_http"), "get", offline)
+    monkeypatch.setattr("urllib.request.urlopen", offline)
+    monkeypatch.setattr(importlib.import_module("services.prices"), "yf", None)
     # O healthcheck das integracoes vai a rede; o status do banco nao e de um usuario.
     skipped = {"/api/health/integrations", "/api/database/status", "/api/health"}
     rules = sorted(
