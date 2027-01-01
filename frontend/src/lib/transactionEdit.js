@@ -62,3 +62,17 @@ export function transactionEditPayload(transaction, form, amount, { sharing = fa
   }
   return payload
 }
+
+// O que o dono mudou de fato: a linha pode ser de uma aba aberta ha horas, e
+// mandar de volta o que ele nao tocou desfazia o valor corrigido em outra aba ou
+// no celular. `{}` quando nada mudou (o servidor recusa um PATCH vazio).
+export function changedFields(transaction, payload) {
+  const cents = (value) => Math.round(Number(value) * 100)
+  const same = {
+    amount: cents(payload.amount) === cents(transaction.amount),
+    date: payload.date === (transaction.date || ''),
+    description: payload.description === (transaction.description || ''),
+    type: payload.type === transaction.type,
+  }
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => !same[key]))
+}

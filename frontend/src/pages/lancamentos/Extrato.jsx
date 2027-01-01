@@ -24,7 +24,7 @@ import { usePrivateFormatter } from '../../lib/privacy'
 import { parseMoneyInput } from '../../lib/monthlyPlan'
 import { INVESTMENT_SOURCE_TYPES, isInvestmentInflow, isInvestmentOutflow } from '../../lib/transactions'
 import { shareFormError, shareFormFrom, shareSummary } from '../../lib/sharing'
-import { becomesTransfer, transactionEditForm, transactionEditPayload, transferEditError } from '../../lib/transactionEdit'
+import { becomesTransfer, changedFields, transactionEditForm, transactionEditPayload, transferEditError } from '../../lib/transactionEdit'
 import ShareFields from '../../components/ShareFields'
 import { categoryLabel, getNow } from './helpers'
 import AttachmentsSheet from '../../components/AttachmentsSheet'
@@ -436,7 +436,11 @@ function ExtratoContas({ viewSwitch }) {
     }, { income: 0, expense: 0, investment: 0 })
   }, [filteredTotals, statementTransactions])
 
+  // A linha como estava ao abrir a edicao: o que mudou se mede contra ela, e nao
+  // contra a que uma releitura trouxe nesse meio.
+  const editingRow = useRef(null)
   const startEditing = (transaction) => {
+    editingRow.current = transaction
     setEditingId(transaction.id)
     setEditForm(transactionEditForm(transaction))
   }
@@ -461,10 +465,10 @@ function ExtratoContas({ viewSwitch }) {
     setSaving(true)
     setDataError('')
     try {
-      const payload = transactionEditPayload(transaction, editForm, amount, { sharing })
-      const updated = await transactionsApi.update(transaction.id, payload)
-      updateStatementRow(updated)
-      setEditingId('')
+      const payload = changedFields(editingRow.current, transactionEditPayload(editingRow.current, editForm, amount, { sharing }))
+      if (Object.keys(payload).length) updateStatementRow(await transactionsApi.update(transaction.id, payload))
+      // So a edicao desta linha fecha: com a resposta lenta, outra pode ter sido aberta.
+      setEditingId((current) => (current === transaction.id ? '' : current))
     } catch (error) {
       setDataError(error.message || 'Não foi possível atualizar o lançamento.')
     } finally {
